@@ -12,6 +12,10 @@ on:
         description: Publish the verified standalone skill from main
         type: boolean
         default: false
+      verify_only:
+        description: Verify the existing public version without submitting it again
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +27,7 @@ concurrency:
 jobs:
   release-skill:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -52,17 +56,32 @@ jobs:
       - name: Dry-run official ClawHub skill submission
         run: node packages/openclaw-agentos/scripts/publish-skill.mjs
       - name: Check public skill version before release
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish && !inputs.verify_only
         run: node packages/openclaw-agentos/scripts/check-drift.mjs skill
       - name: Publish the same verified skill and wait for ClawHub
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish && !inputs.verify_only
         env:
           CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
         run: node packages/openclaw-agentos/scripts/publish-skill.mjs --publish
       - name: Verify the public skill and repeat native installation
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.publish || inputs.verify_only)
         run: |
           version=$(jq -r .skill.version packages/openclaw-agentos/release.json)
-          clawhub skill verify sapienx/agentos --version "$version" --json |
-            jq -e --arg version "$version" '.version == $version and .decision == "pass" and .security.passed'
           pnpm --filter @sapienx/openclaw-agentos exec node scripts/verify-skill.mjs --registry
+          for attempt in {1..48}; do
+            report=$(clawhub skill verify sapienx/agentos --version "$version" --json || true)
+            if jq -e --arg version "$version" '.version == $version and .decision == "pass" and .security.passed' <<< "$report" >/dev/null; then
+              echo "ClawHub security and generated Skill Card verification passed."
+              exit 0
+            fi
+            if ! jq -e --arg version "$version" '.version == $version and .security.passed and .reasons == ["card.missing"]' <<< "$report" >/dev/null; then
+              jq -c '{version, decision, reasons, scan: .security.status}' <<< "$report"
+              exit 1
+            fi
+            if [[ "$attempt" == 1 ]]; then
+              echo "ClawHub security scan passed. Waiting for its generated Skill Card."
+            fi
+            sleep 15
+          done
+          echo "::error::ClawHub has not generated the public Skill Card yet. Run verify_only again later."
+          exit 1
