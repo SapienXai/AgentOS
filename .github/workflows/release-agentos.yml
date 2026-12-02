@@ -41,6 +41,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Report whether the ClawHub plugin or skill needs a release
+        continue-on-error: true
+        run: |
+          pnpm --filter @sapienx/openclaw-agentos build
+          npm install --global "clawhub@$(jq -r .clawHubVersion packages/openclaw-agentos/release.json)"
+          node packages/openclaw-agentos/scripts/check-artifact.mjs
+          node packages/openclaw-agentos/scripts/check-drift.mjs watch
+
       - name: Run release quality gates
         shell: bash
         run: |

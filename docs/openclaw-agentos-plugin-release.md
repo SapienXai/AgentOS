@@ -1,77 +1,53 @@
-# AgentOS OpenClaw plugin release
+# AgentOS releases on ClawHub
 
-AgentOS publishes an official, thin OpenClaw code plugin as `@sapienx/openclaw-agentos` under the `sapienx` ClawHub publisher. The plugin id is `agentos` and its bundled skill is `skills/agentos`.
+SapienX publishes the [AgentOS Plugin](https://clawhub.ai/plugins/@sapienx/openclaw-agentos) as `@sapienx/openclaw-agentos`, with runtime ID `agentos`. The [AgentOS Skill](https://clawhub.ai/sapienx/skills/agentos) uses the existing `sapienx/agentos` listing. Its canonical source is `packages/openclaw-agentos/skills/agentos`, which is also bundled byte for byte in the plugin.
 
-## Ownership decision
+## Ownership and compatibility
 
-- User outcome: open, start, inspect, and diagnose AgentOS from the native OpenClaw CLI.
-- OpenClaw ownership: plugin discovery, plugin loading, CLI registration, Gateway/runtime state, and skill execution.
-- AgentOS ownership: the canonical `agentos` CLI and the operator control plane it starts and diagnoses.
-- AgentOS responsibility: a small compatibility bridge only.
-- Source of truth: OpenClaw owns plugin/runtime state; AgentOS owns its own CLI and application state.
-- Fallback: the bridge resolves a separately installed AgentOS executable from `AGENTOS_BIN`, the installed package, or `PATH`. Missing AgentOS is an explicit exit-127 diagnostic.
-- Compatibility target: OpenClaw `2026.9.4`, the minimum plugin API/build version pinned by this published plugin release. AgentOS's current recommended runtime version advances independently.
-- Certification boundary: AgentOS application/Gateway certification is separate from this standalone plugin. The plugin has its own build, tests, exact OpenClaw API validation, and ClawHub dry-run; mixed changes to the AgentOS runtime still require fresh runtime certification.
+OpenClaw owns plugin discovery, demand-loading for the `agentos` CLI command, skill discovery, Gateway state, permissions, and workforce execution. The bridge delegates to the separately installed AgentOS CLI. It resolves an absolute `AGENTOS_BIN`, an installed package, or an executable on PATH, in that order. The bridge runs shell-free, ships without runtime dependencies or lifecycle scripts, and only forwards known CLI operations. Exit 127 means the executable is absent.
 
-The plugin intentionally has no runtime dependency on `@sapienx/agentos`; it must not embed a second copy of the AgentOS application. OpenClaw is not called from React or API routes, and the bridge does not create a parallel runtime, Gateway, task engine, or skill engine.
+The 0.1.3 bridge targets OpenClaw 2026.11.5 (AgentOS Core's recommended version), 2026.11.10 (previous bridge build target), and 2026.12.1 (SDK build and latest stable at preparation). OpenClaw's installer supports a bounded range. The API range uses `>=2026.11.5 <=2026.12.1`; only the versions in `release.json` run through the native matrix. This matrix certifies the plugin boundary. AgentOS Core has its own runtime and release certification.
 
-## Local release flow
+The current Core CLI is distributed through [GitHub Releases](https://github.com/SapienXai/AgentOS/releases), with per-platform SHA-256 checksums. The Core package on npm has its own release history. Use the published CLI pinned by `agentOsSmokeVersion` in `release.json` when reproducing the native checks below.
 
-From the repository root:
+## Prepare a release
 
-```bash
-pnpm install --frozen-lockfile
-pnpm --filter @sapienx/openclaw-agentos build
-pnpm --filter @sapienx/openclaw-agentos validate
-pnpm --filter @sapienx/openclaw-agentos test
-pnpm --filter @sapienx/openclaw-agentos pack:clawhub
-```
+1. Check the public plugin and skill versions and the latest stable OpenClaw release. Maintain their independent versions. Update the plugin package, manifest, SDK pin, lockfile, compatibility range, README, and changelog together. Set the standalone skill version and its release note in `packages/openclaw-agentos/release.json`. Set `previousPluginVersion` to the actual public plugin version for the upgrade test.
+2. Run these checks from the repository root after installing the ClawHub CLI version pinned in `release.json`.
 
-The ClawPack artifact is created in `/tmp/agentos-openclaw-artifacts` by default. Set `OPENCLAW_AGENTOS_PACK_DESTINATION` to use another disposable output directory.
+   ```sh
+   pnpm install --frozen-lockfile
+   pnpm --filter @sapienx/openclaw-agentos typecheck
+   pnpm --filter @sapienx/openclaw-agentos test
+   pnpm --filter @sapienx/openclaw-agentos pack:clawhub
+   node packages/openclaw-agentos/scripts/publish-skill.mjs
+   ```
 
-Validate the exact artifact and install it into a disposable OpenClaw profile before publishing:
+3. Pass the resulting tarball to the artifact checker and native test. Use the unpacked, checksummed Core release and the exact OpenClaw npm runtime for the version under test. The native test creates its own profiles and temporary directories.
 
-```bash
-clawhub package validate packages/openclaw-agentos --openclaw-version 2026.9.4 --json
-openclaw plugins install npm-pack:/absolute/path/to/sapienx-openclaw-agentos-0.1.2.tgz --force
-openclaw plugins inspect agentos --runtime --json
-```
+   ```sh
+   node packages/openclaw-agentos/scripts/check-artifact.mjs /path/to/clawpack.tgz
+   node packages/openclaw-agentos/tests/native-smoke.mjs \
+     /path/to/openclaw/openclaw.mjs /path/to/clawpack.tgz \
+     /path/to/agentos/package/bin/agentos.js 0.1.2
+   ```
 
-After installation, verify the command surface with `openclaw agentos version`, `openclaw agentos status`, and `openclaw agentos doctor --deep` against a separately installed AgentOS CLI.
+   Pass the public previous version as the final argument to also test a public-to-candidate upgrade and standalone skill discovery. Exercise the skill in an isolated OpenClaw agent session with a local model and limited tools. Confirm it reads the skill, recommends the actual diagnostic command, and reports unavailable evidence as unknown.
 
-## ClawHub publication
+4. Check local and Actions evidence before publication. Both release workflows default to dry-run and every pull request stays dry-run-only. The plugin workflow checks manifest/SDK compatibility, the packaged boundary, upstream runtime lint, and native installation on Linux, macOS, and Windows. The standalone workflow validates metadata, exact bundle parity, and native skill installation. The OpenClaw watcher probes newer stable releases and reports registry drift without advancing a dependency or publishing. The Core release workflow reports this evaluation independently.
 
-Use the authenticated `sapienx` publisher and the exact ClawPack artifact:
+## Publish and verify
 
-```bash
-clawhub package publish /absolute/path/to/sapienx-openclaw-agentos-0.1.2.tgz \
-  --family code-plugin \
-  --owner sapienx \
-  --wait
-```
+- Dispatch `openclaw-agentos-package-publish.yml` on `main` with `publish=true`. The existing trusted publisher binds `SapienXai/AgentOS` to that filename. The official ClawHub reusable workflow receives the exact tarball that passed the native matrix and dry-run. It waits for publication and the verification job checks public scan status, SHA-256, and a fresh OpenClaw install from the public registry.
+- Dispatch `openclaw-agentos-skill-publish.yml` on `main` with `publish=true`. ClawHub currently requires an Actions `CLAWHUB_TOKEN` with permission to publish under `sapienx` for standalone skills. The official CLI previews that exact skill version and fingerprint and compares the submission fingerprint. After ClawHub completes its scan, the workflow verifies the public version and installs it in a fresh OpenClaw profile to compare canonical bytes. Never print the credential or put it in the repository.
+- Verify the two public listings, report the commit and both workflow links, and keep any failed native or scan checks as blockers.
 
-Run a dry-run immediately before the real publish and stop if validation or security scanning is blocked:
+See the [ClawHub publishing guide](https://docs.openclaw.ai/clawhub/publishing) and [OpenClaw SDK setup](https://docs.openclaw.ai/plugins/sdk-setup).
 
-```bash
-clawhub package publish /absolute/path/to/sapienx-openclaw-agentos-0.1.2.tgz \
-  --family code-plugin \
-  --owner sapienx \
-  --dry-run
-```
+## 0.1.3 release acceptance blocker
 
-The manifest declares one active category, `other`. The OpenClaw `2026.9.4` manifest taxonomy and the current ClawHub taxonomy do not share a more specific control-plane category, so this is the honest compatibility intersection; do not pass `--categories` for plugin publication. If trusted publishing has not already been configured, set it against `SapienXai/AgentOS` and this workflow filename:
+With AgentOS Core 0.11.0, OpenClaw 2026.12.1, and a disposable config whose loopback Gateway port has no listener, `openclaw gateway status --json` exits zero and correctly returns `rpc.ok: false` and `rpc.connectFailure.kind: unreachable`. The published Core CLI interprets the command exit status and connection-related text as a healthy Gateway. As a result, `openclaw agentos doctor --deep --json` reports `Gateway: ok/reachable` even while deep protocol and required-method probes report warnings. The bridge forwards the Core CLI output verbatim.
 
-```bash
-clawhub package trusted-publisher set @sapienx/openclaw-agentos \
-  --repository SapienXai/AgentOS \
-  --workflow-filename openclaw-agentos-package-publish.yml
-```
+Reproduce with the native smoke command above, the exact OpenClaw 2026.12.1 npm runtime, and the checksummed AgentOS Core 0.11.0 CLI archive. The smoke test creates the offline loopback config and fails at the JSON Gateway assertion. Resolve this in AgentOS Core and verify the independently released CLI before promoting the plugin.
 
-The workflow keeps pull requests dry-run-only and limits real publication to a manual dispatch or an `openclaw-agentos-v*` tag. The standalone skill uses the official `skill-publish.yml` workflow and is published manually under the same `sapienx` publisher.
-
-## Security contract
-
-- `CLAWHUB_TOKEN` is read only by the local release command or the GitHub Actions secret store; it must never be committed or printed.
-- The plugin uses `spawn(..., { shell: false })` and forwards only known AgentOS options.
-- Missing AgentOS fails closed with an actionable nonzero result.
-- No OpenClaw credentials, browser profiles, cookies, Gateway tokens, or AgentOS runtime state are stored by the plugin.
+The same false healthy result was observed on OpenClaw 2026.11.5 and 2026.11.10.

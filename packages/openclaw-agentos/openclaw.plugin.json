@@ -1,11 +1,13 @@
 {
   "id": "agentos",
-  "name": "AgentOS",
-  "description": "Open the AgentOS control plane and inspect its local OpenClaw runtime.",
-  "version": "0.1.2",
+  "name": "AgentOS Plugin",
+  "description": "Native OpenClaw commands for launching AgentOS and checking runtime readiness.",
+  "version": "0.1.3",
   "activation": {
     "onStartup": false,
-    "onCommands": ["agentos"]
+    "onCommands": [
+      "agentos"
+    ]
   },
   "cliCommands": [
     {
@@ -14,8 +16,12 @@
       "hasSubcommands": true
     }
   ],
-  "categories": ["other"],
-  "skills": ["skills/agentos"],
+  "categories": [
+    "other"
+  ],
+  "skills": [
+    "skills/agentos"
+  ],
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

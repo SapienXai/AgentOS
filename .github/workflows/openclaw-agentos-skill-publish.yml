@@ -3,29 +3,66 @@ name: Publish AgentOS skill
 on:
   pull_request:
     paths:
-      - "packages/openclaw-agentos/skills/agentos/**"
+      - "packages/openclaw-agentos/**"
+      - "pnpm-lock.yaml"
       - ".github/workflows/openclaw-agentos-skill-publish.yml"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified standalone skill from main
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: agentos-clawhub-skill-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  dry-run:
-    if: github.event_name == 'pull_request'
-    uses: openclaw/clawhub/.github/workflows/skill-publish.yml@7c81d2c2656faf9395b779555d301c8b15a9086e
-    with:
-      skill_path: packages/openclaw-agentos/skills/agentos
-      owner: sapienx
-      dry_run: true
-
-  publish:
-    if: github.event_name == 'workflow_dispatch'
-    uses: openclaw/clawhub/.github/workflows/skill-publish.yml@7c81d2c2656faf9395b779555d301c8b15a9086e
-    with:
-      skill_path: packages/openclaw-agentos/skills/agentos
-      owner: sapienx
-      dry_run: false
-    secrets:
-      clawhub_token: ${{ secrets.CLAWHUB_TOKEN }}
+  release-skill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - name: Install pinned dependencies
+        run: |
+          pnpm install --frozen-lockfile --filter @sapienx/openclaw-agentos...
+          npm install --global "clawhub@$(jq -r .clawHubVersion packages/openclaw-agentos/release.json)"
+      - name: Check pull request version impact
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node packages/openclaw-agentos/scripts/check-drift.mjs changes "$BASE_SHA"
+      - name: Validate skill format, metadata, and exact plugin bundle parity
+        run: |
+          pnpm --filter @sapienx/openclaw-agentos build
+          clawhub package pack packages/openclaw-agentos --pack-destination "$RUNNER_TEMP" --json > "$RUNNER_TEMP/clawpack.json"
+          node packages/openclaw-agentos/scripts/check-artifact.mjs "$(jq -r .path "$RUNNER_TEMP/clawpack.json")"
+          pnpm --filter @sapienx/openclaw-agentos exec node scripts/verify-skill.mjs
+      - name: Dry-run official ClawHub skill submission
+        run: node packages/openclaw-agentos/scripts/publish-skill.mjs
+      - name: Check public skill version before release
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        run: node packages/openclaw-agentos/scripts/check-drift.mjs skill
+      - name: Publish the same verified skill and wait for ClawHub
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        env:
+          CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
+        run: node packages/openclaw-agentos/scripts/publish-skill.mjs --publish
+      - name: Verify the public skill and repeat native installation
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+        run: |
+          version=$(jq -r .skill.version packages/openclaw-agentos/release.json)
+          clawhub skill verify sapienx/agentos --version "$version" --json |
+            jq -e --arg version "$version" '.version == $version and .decision == "pass" and .security.passed'
+          pnpm --filter @sapienx/openclaw-agentos exec node scripts/verify-skill.mjs --registry

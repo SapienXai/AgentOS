@@ -16,8 +16,8 @@ const DESCRIPTION = "Open and inspect the AgentOS control plane";
 
 export default definePluginEntry({
   id: "agentos",
-  name: "AgentOS",
-  description: "Official AgentOS CLI bridge for OpenClaw",
+  name: "AgentOS Plugin",
+  description: "Native OpenClaw commands for launching AgentOS and checking runtime readiness.",
   register(api) {
     api.registerCli(
       ({ program }) => {

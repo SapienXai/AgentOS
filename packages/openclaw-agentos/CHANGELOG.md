@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Build against OpenClaw 2026.12.1 and declare exact bridge compatibility.
+- Resolve Windows AgentOS launchers without invoking a shell and improve launch failure diagnostics.
+- Bundle the updated AgentOS operator guide and refresh ClawHub installation and recovery instructions.
+
 ## 0.1.2
 
 - Remove the oversized duplicate logo from the ClawHub plugin and skill headers.

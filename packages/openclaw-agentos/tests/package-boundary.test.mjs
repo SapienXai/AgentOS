@@ -12,9 +12,8 @@ test("keeps the bridge thin and shell-free", () => {
   assert.match(launcher, /shell:\s*false/);
   assert.doesNotMatch(launcher, /from ["']@sapienx\/agentos/);
   assert.equal(packageJson.dependencies, undefined);
-  assert.equal(packageJson.openclaw.compat.pluginApi, ">=2026.9.4");
-  assert.equal(packageJson.openclaw.build.openclawVersion, "2026.11.10");
-  assert.equal(packageJson.openclaw.build.pluginSdkVersion, "2026.11.10");
+  assert.equal(packageJson.openclaw.build.openclawVersion, packageJson.devDependencies.openclaw);
+  assert.equal(packageJson.openclaw.build.pluginSdkVersion, packageJson.devDependencies.openclaw);
 });
 
 test("keeps the native manifest and package metadata aligned", () => {

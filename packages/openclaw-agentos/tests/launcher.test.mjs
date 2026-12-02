@@ -1,31 +1,16 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
 import test from "node:test";
-import ts from "typescript";
-
-const compiledSourceDir = mkdtempSync(path.join(os.tmpdir(), "agentos-plugin-source-test-"));
-const source = readFileSync(new URL("../src/launcher.ts", import.meta.url), "utf8");
-const compiledSource = ts.transpileModule(source, {
-  compilerOptions: {
-    module: ts.ModuleKind.ESNext,
-    target: ts.ScriptTarget.ES2022
-  }
-}).outputText;
-const compiledSourcePath = path.join(compiledSourceDir, "launcher.mjs");
-writeFileSync(compiledSourcePath, compiledSource);
-const {
+import {
   buildAgentOsDoctorArgs,
   buildAgentOsStartArgs,
   buildAgentOsStatusArgs,
   resolveAgentOsTarget,
   runAgentOsCommand
-} = await import(pathToFileURL(compiledSourcePath).href);
-
-test.after(() => rmSync(compiledSourceDir, { recursive: true, force: true }));
+} from "../src/launcher.ts";
 
 test("builds only the supported AgentOS start arguments", () => {
   assert.deepEqual(buildAgentOsStartArgs({ port: "3100", host: "127.0.0.1", plain: true }, true), [
@@ -62,17 +47,16 @@ test("requires an absolute usable executable for AGENTOS_BIN", () => {
 
 test("delegates to an explicit AgentOS executable and propagates its exit code", async () => {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "agentos-plugin-test-"));
-  const fakeAgentOs = path.join(tempDir, "agentos");
+  const fakeAgentOs = path.join(tempDir, "agentos.js");
 
   writeFileSync(
     fakeAgentOs,
-    `#!${process.execPath}\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)));\nprocess.exit(7);\n`,
-    { mode: 0o700 }
+    `process.exit(process.argv[4] === "literal;argument&value" ? 7 : 8);\n`,
+    { mode: 0o600 }
   );
-  chmodSync(fakeAgentOs, 0o700);
 
   try {
-    const exitCode = await runAgentOsCommand(["status", "--port", "3100"], {
+    const exitCode = await runAgentOsCommand(["status", "--host", "literal;argument&value"], {
       AGENTOS_BIN: fakeAgentOs,
       PATH: ""
     });
@@ -81,4 +65,48 @@ test("delegates to an explicit AgentOS executable and propagates its exit code",
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+test("rejects an unusable explicit path without falling through to PATH", () => {
+  assert.equal(resolveAgentOsTarget({ AGENTOS_BIN: "missing", PATH: process.env.PATH }), null);
+});
+
+test("returns a conventional exit code when the child exits on a signal", {
+  skip: process.platform === "win32"
+}, async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), "agentos-signal-test-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const entry = path.join(temp, "agentos.js");
+  writeFileSync(entry, 'process.kill(process.pid, "SIGTERM");\n');
+  assert.equal(await runAgentOsCommand(["version"], { AGENTOS_BIN: entry }), 143);
+});
+
+test("resolves Windows npm and pnpm shims to their Node entry without executing the shim", {
+  skip: process.platform !== "win32"
+}, (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), "agentos-shim-test-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const modules = path.join(temp, "node_modules");
+  const nodeEntry = path.join(modules, "@sapienx", "agentos", "bin", "agentos.js");
+  mkdirSync(path.dirname(nodeEntry), { recursive: true });
+  writeFileSync(nodeEntry, "process.exit(0);\n");
+  const projectBin = path.join(modules, ".bin");
+  mkdirSync(projectBin);
+  writeFileSync(path.join(temp, "agentos.cmd"), String.raw`"%dp0%\node_modules\@sapienx\agentos\bin\agentos.js" %*`);
+  writeFileSync(path.join(projectBin, "agentos.cmd"), String.raw`"%~dp0\..\@sapienx\agentos\bin\agentos.js" %*`);
+  for (const directory of [temp, projectBin]) {
+    assert.deepEqual(resolveAgentOsTarget({ Path: `"${directory}"` }), {
+      command: process.execPath, argsPrefix: [nodeEntry], source: "path"
+    });
+  }
+  const storeEntry = path.join(temp, "global", "5", "node_modules", "@sapienx", "agentos", "bin", "agentos.js");
+  mkdirSync(path.dirname(storeEntry), { recursive: true });
+  writeFileSync(storeEntry, "process.exit(0);\n");
+  writeFileSync(path.join(temp, "agentos.cmd"), String.raw`"%~dp0\global\5\node_modules\@sapienx\agentos\bin\agentos.js" %*`);
+  assert.deepEqual(resolveAgentOsTarget({ Path: temp }), {
+    command: process.execPath, argsPrefix: [storeEntry], source: "path"
+  });
+  const unrecognized = path.join(temp, "custom.cmd");
+  writeFileSync(unrecognized, "@echo off\n");
+  assert.equal(resolveAgentOsTarget({ AGENTOS_BIN: unrecognized }), null);
 });

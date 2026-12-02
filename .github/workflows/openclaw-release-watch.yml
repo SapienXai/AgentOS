@@ -37,6 +37,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  clawhub:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+      - name: Build the bridge and compare ClawHub with source
+        run: |
+          pnpm install --frozen-lockfile --filter @sapienx/openclaw-agentos...
+          pnpm --filter @sapienx/openclaw-agentos build
+          npm install --global "clawhub@$(jq -r .clawHubVersion packages/openclaw-agentos/release.json)"
+          node packages/openclaw-agentos/scripts/check-artifact.mjs
+          node packages/openclaw-agentos/scripts/check-drift.mjs watch
+
   intake:
     runs-on: ubuntu-latest
     steps:

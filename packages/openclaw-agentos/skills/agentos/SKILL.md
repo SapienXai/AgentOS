@@ -1,76 +1,36 @@
 ---
 name: agentos
-description: Use AgentOS as the operator control plane above OpenClaw for starting, inspecting, and diagnosing a digital workforce.
+description: Guide operators using AgentOS Mission Control to onboard, run, inspect, and recover an OpenClaw-powered workforce.
 user-invocable: true
-metadata: { "openclaw": { "emoji": "🧭" } }
+metadata: { "openclaw": { "emoji": "🧭", "homepage": "https://agentos.sapienx.app/" } }
 ---
-
-<div align="center">
-
-  <h1>AgentOS</h1>
-
-  <p>
-    <strong>Run AI agents like a company.</strong><br />
-    The human operating layer above OpenClaw.
-  </p>
-
-  <a href="https://youtu.be/ribFHZuKRos">
-    <img src="https://raw.githubusercontent.com/SapienXai/AgentOS/main/public/assets/screenshots/hero.jpeg" alt="AgentOS Mission Control product preview" width="100%" />
-  </a>
-
-  <sub>Operator guide · OpenClaw-native · Human-controlled</sub>
-
-</div>
 
 # AgentOS operator guide
 
-AgentOS is the operator-facing control plane above OpenClaw. OpenClaw remains authoritative for the Gateway, agents, sessions, tasks, models, channels, plugins, runtime skills, and native lifecycle.
+**Run AI agents like a company.** AgentOS is the human operating layer above OpenClaw. Use it when an operator needs to onboard a workforce, see what workers are doing, review outputs, or decide what to recover or approve. OpenClaw owns the Gateway, execution, agents, sessions, tasks, memory, permissions, models, tools, accounts, channels, plugins, and skills.
 
-## Start here
+[![AgentOS Mission Control](https://raw.githubusercontent.com/SapienXai/AgentOS/main/public/readme/agentos-core.webp)](https://youtu.be/ribFHZuKRos)
 
-Use the native OpenClaw plugin command when it is installed:
+## Inspect before acting
 
-~~~bash
-openclaw agentos
-~~~
+1. Resolve the operator's workspace, worker, task, and time window from the request and available state. Use the current OpenClaw session's native tools and permissions first. Ask only when missing context changes the target, authorization, or recovery decision.
+2. Inspect the selected OpenClaw runtime and AgentOS readiness. If host command execution is available and authorized, use the native AgentOS plugin commands below. With a standalone skill, use the corresponding `agentos` commands if the separately installed CLI is available. Otherwise give the operator the command or UI path to run. Discover tools and capabilities before relying on them.
+3. Report the observation, its source, the affected worker or task, and the next safe action. Use **available** for verified capability, **degraded** for a confirmed partial failure, **unavailable** for confirmed absence, and **unknown** when evidence is missing. Use **unsupported** for a capability the runtime explicitly lacks. If all you know is that the AgentOS page loads, report Gateway authentication and effective worker access as **unknown**.
 
-The command opens AgentOS in the default browser. For explicit operations:
+| Need | Host command when available |
+| --- | --- |
+| Open Mission Control with operator approval | `openclaw agentos open` |
+| Check AgentOS and OpenClaw status | `openclaw agentos status` |
+| Inspect Gateway, protocol, scopes, and model readiness | `openclaw agentos doctor --deep --json` |
+| Check the installed AgentOS CLI version | `openclaw agentos version` |
 
-~~~bash
-openclaw agentos start --open
-openclaw agentos status
-openclaw agentos doctor --deep
-openclaw agentos doctor --deep --json
-openclaw agentos version
-~~~
+Doctor reports host and runtime readiness. Verify a specific worker's effective permissions and tools in its OpenClaw session.
 
-## What this gives the operator
+## Operate the workforce
 
-- A visual Mission Control surface for workspaces and digital workers.
-- A direct path from OpenClaw runtime state to operator-facing diagnostics.
-- Clear visibility into ready, degraded, unavailable, and unknown states.
-- A safe place to inspect work before assigning more missions.
+- **Onboarding:** Open AgentOS and follow the in-app setup for the Gateway and model. Verify the intended instance, native auth, required scopes, and model readiness before assigning work. Let the owner enter credentials or approve device access through the supported UI.
+- **Workspaces and workers:** Select the workspace in Mission Control, inspect the worker's mission and assigned model, tools, channel, and accounts, then check effective access in OpenClaw. A configured setting or an installed skill is not proof that the active worker can use it.
+- **Tasks and sessions:** Inspect task state in Mission Control and correlate the linked OpenClaw session, last event, and visible output. Inspect the relevant error or approval before recommending a retry. Verify a completion claim against runtime evidence and the expected output. Use authorized native actions if available.
+- **Failures and permissions:** Trace the failing layer before acting. Check Gateway connectivity, authentication, scopes, provider or channel status, tool availability, and pending approvals as relevant. Summarize diagnostic evidence with credentials, tokens, cookies, private logs, and account data redacted. Never impersonate an owner or bypass approval.
 
-## Recovery
-
-If the command reports that AgentOS is unavailable:
-
-1. Check that <code>@sapienx/agentos</code> is installed separately.
-2. Confirm the <code>agentos</code> executable is on <code>PATH</code>, or set <code>AGENTOS_BIN</code> to an absolute executable path.
-3. Run <code>openclaw agentos doctor --deep</code> after AgentOS is available.
-4. Treat missing, degraded, or unknown OpenClaw state as a real diagnostic state; do not infer that a process is authenticated or healthy from liveness alone.
-
-If the plugin itself is missing, inspect the native OpenClaw plugin inventory and install the ClawHub package:
-
-~~~bash
-openclaw plugins list
-openclaw plugins install clawhub:@sapienx/openclaw-agentos
-~~~
-
-Do not create a second AgentOS runtime, a parallel skill engine, or a local substitute for OpenClaw Gateway state. Use the native OpenClaw capability when available and report unsupported or degraded behavior clearly.
-
-## Learn more
-
-- [AgentOS website](https://agentos.sapienx.app/)
-- [OpenClaw plugin on ClawHub](https://clawhub.ai/plugins/@sapienx/openclaw-agentos)
-- [AgentOS source repository](https://github.com/SapienXai/AgentOS)
+See [operator recovery and remote access](references/recovery.md) for supported next steps. [AgentOS website](https://agentos.sapienx.app/) · [Plugin](https://clawhub.ai/plugins/@sapienx/openclaw-agentos) · [Source](https://github.com/SapienXai/AgentOS)
