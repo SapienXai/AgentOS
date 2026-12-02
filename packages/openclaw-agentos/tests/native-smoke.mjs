@@ -105,7 +105,9 @@ try {
   assert.deepEqual(readFileSync(marker, "utf8").trim().split(/\r?\n/).map(JSON.parse), [
     ["start", "--open"], ["start", "--open", "--plain"], ["start", "--port", "3101"]
   ]);
-  const missing = openclaw({ ...env, [pathKey]: env.HOME }, ["agentos", "version"], 127);
+  const emptyPath = path.join(env.HOME, "empty-path");
+  mkdirSync(emptyPath);
+  const missing = openclaw({ ...env, [pathKey]: emptyPath }, ["agentos", "version"], 127);
   assert.match(missing.stderr, /AgentOS CLI is unavailable/);
 
   let installed = { ...env, AGENTOS_BIN: core };
