@@ -177,7 +177,6 @@ jobs:
       package_artifact_name: openclaw-agentos-clawpack
       publish_json_artifact_name: openclaw-agentos-publication
       family: code-plugin
-      owner: sapienx
       topics: ${{ needs.build-package.outputs.topics }}
       changelog: ${{ needs.build-package.outputs.changelog }}
       dry_run: false
