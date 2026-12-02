@@ -1,0 +1,37 @@
+{
+  "version": "0.11.1",
+  "candidateCommit": "23b548cadab4e0d23985f6cdca7c15245d81ad4e",
+  "desktopPreviewCandidates": [],
+  "releaseArtifact": {
+    "runId": 46838816117,
+    "id": 15585304652,
+    "sha256": "2d3da07c93769c70ea39acbde429fbf2e07867c68697b565a5fe133e208ac3b4",
+    "cliArchiveProofs": {}
+  },
+  "checks": {
+    "cli-macos-arm64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/46838816117/job/143316287610"
+      }
+    },
+    "cli-macos-x64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/46838816117/job/143316287515"
+      }
+    },
+    "cli-linux-x64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/46838816117/job/143316287399"
+      }
+    },
+    "cli-windows-x64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/46838816117/job/143316287487"
+      }
+    }
+  }
+}

@@ -8,7 +8,7 @@
 
 ## Install
 
-Install the [AgentOS CLI](https://github.com/SapienXai/AgentOS#install) on the OpenClaw host. Then install the bridge from [ClawHub](https://clawhub.ai/plugins/@sapienx/openclaw-agentos):
+Install [AgentOS CLI 0.11.1](https://github.com/SapienXai/AgentOS/releases/tag/agentos-v0.11.1) or later on the OpenClaw host. Then install the bridge from [ClawHub](https://clawhub.ai/plugins/@sapienx/openclaw-agentos):
 
 ```sh
 openclaw plugins install clawhub:@sapienx/openclaw-agentos

@@ -44,10 +44,8 @@ The current Core CLI is distributed through [GitHub Releases](https://github.com
 
 See the [ClawHub publishing guide](https://docs.openclaw.ai/clawhub/publishing) and [OpenClaw SDK setup](https://docs.openclaw.ai/plugins/sdk-setup).
 
-## 0.1.3 release acceptance blocker
+## Offline Gateway regression test
 
 With AgentOS Core 0.11.0, OpenClaw 2026.12.1, and a disposable config whose loopback Gateway port has no listener, `openclaw gateway status --json` exits zero and correctly returns `rpc.ok: false` and `rpc.connectFailure.kind: unreachable`. The published Core CLI interprets the command exit status and connection-related text as a healthy Gateway. As a result, `openclaw agentos doctor --deep --json` reports `Gateway: ok/reachable` even while deep protocol and required-method probes report warnings. The bridge forwards the Core CLI output verbatim.
 
-Reproduce with the native smoke command above, the exact OpenClaw 2026.12.1 npm runtime, and the checksummed AgentOS Core 0.11.0 CLI archive. The smoke test creates the offline loopback config and fails at the JSON Gateway assertion. Resolve this in AgentOS Core and verify the independently released CLI before promoting the plugin.
-
-The same false healthy result was observed on OpenClaw 2026.11.5 and 2026.11.10.
+Reproduce with the native smoke command above and the checksummed AgentOS Core 0.11.0 CLI archive. The test creates the offline loopback config and fails at the JSON Gateway assertion on OpenClaw 2026.11.5, 2026.11.10, and 2026.12.1. Core 0.11.1 uses the structured RPC result. The package workflow tests that Core version before publishing the bridge.

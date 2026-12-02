@@ -1,7 +1,7 @@
 {
   "clawHubVersion": "0.27.0",
   "openClawTestVersions": ["2026.11.5", "2026.11.10", "2026.12.1"],
-  "agentOsSmokeVersion": "0.11.0",
+  "agentOsSmokeVersion": "0.11.1",
   "previousPluginVersion": "0.1.2",
   "skill": {
     "version": "0.1.3",
