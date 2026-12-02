@@ -125,6 +125,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
+          package-manager-cache: false
       - uses: actions/download-artifact@v5
         with:
           name: openclaw-agentos-clawpack
@@ -198,6 +199,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24.22.1
+          package-manager-cache: false
       - name: Verify registry status and exact public bytes
         run: |
           npm install --global "clawhub@$CLAWHUB_VERSION"
