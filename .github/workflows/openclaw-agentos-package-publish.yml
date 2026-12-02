@@ -87,7 +87,7 @@ jobs:
         env:
           OPENCLAW_STATE_DIR: ${{ runner.temp }}/lint-openclaw
         run: |
-          pnpm --filter @sapienx/openclaw-agentos exec openclaw plugins lint --root "$RUNNER_TEMP/checked/package" --json |
+          node packages/openclaw-agentos/node_modules/openclaw/openclaw.mjs plugins lint --root "$RUNNER_TEMP/checked/package" --json |
             jq -e '.complete and .scannedPackages == 1 and .scannedFiles > 0 and (.warnings | length == 0)'
       - uses: actions/upload-artifact@v6
         with:

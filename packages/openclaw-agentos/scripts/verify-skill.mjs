@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+const openclaw = path.resolve(import.meta.dirname, "../node_modules/openclaw/openclaw.mjs");
 const canonical = path.resolve(import.meta.dirname, "../skills/agentos");
 const { skill } = JSON.parse(readFileSync(new URL("../release.json", import.meta.url)));
 const published = process.argv.includes("--registry");
@@ -16,7 +17,7 @@ const env = {
   OPENCLAW_CONFIG_PATH: path.join(state, "openclaw.json"),
   NO_COLOR: "1"
 };
-const cli = (...args) => execFileSync("openclaw", args, { env, cwd: home, encoding: "utf8", timeout: 120_000 });
+const cli = (...args) => execFileSync(process.execPath, [openclaw, ...args], { env, cwd: home, encoding: "utf8", timeout: 120_000 });
 try {
   cli("skills", "install", ...(published ? ["@sapienx/agentos", "--version", skill.version] : [canonical, "--as", "agentos"]));
   const info = JSON.parse(cli("skills", "info", "agentos", "--json"));
