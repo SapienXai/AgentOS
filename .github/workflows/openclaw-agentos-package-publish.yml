@@ -12,6 +12,10 @@ on:
         description: Publish the tested ClawPack from main
         type: boolean
         default: false
+      verify_only:
+        description: Verify the exact release in the public registry without submitting it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -67,7 +71,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node packages/openclaw-agentos/scripts/check-drift.mjs changes "$BASE_SHA"
       - name: Check the registry upgrade baseline
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.verify_only
         run: node packages/openclaw-agentos/scripts/check-drift.mjs plugin
       - name: Typecheck, build, and run unit and package boundary tests
         run: |
@@ -97,6 +101,7 @@ jobs:
           retention-days: 14
 
   native-smoke:
+    if: github.event_name == 'pull_request' || !inputs.verify_only
     needs: build-package
     strategy:
       fail-fast: false
@@ -165,7 +170,7 @@ jobs:
       dry_run: true
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish && !inputs.verify_only
     needs: [build-package, dry-run]
     permissions:
       actions: read
@@ -180,12 +185,16 @@ jobs:
       topics: ${{ needs.build-package.outputs.topics }}
       changelog: ${{ needs.build-package.outputs.changelog }}
       dry_run: false
-      wait_for_publication: true
+      # Poll with the public registry endpoint when the short-lived OIDC upload token is consumed.
+      wait_for_publication: false
 
   verify-registry:
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      needs.build-package.result == 'success' && (needs.publish.result == 'success' || inputs.verify_only)
     needs: [build-package, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     env:
       VERSION: ${{ needs.build-package.outputs.version }}
       OPENCLAW_VERSION: ${{ needs.build-package.outputs.stable }}
@@ -199,9 +208,24 @@ jobs:
         with:
           node-version: 24.22.1
           package-manager-cache: false
-      - name: Verify registry status and exact public bytes
+      - name: Wait for public release and security checks
         run: |
           npm install --global "clawhub@$CLAWHUB_VERSION"
+          for ((poll = 1; poll <= 60; poll++)); do
+            if publication=$(clawhub package publication @sapienx/openclaw-agentos --version "$VERSION" --json); then
+              jq -c '{state, stage}' <<< "$publication"
+              case "$(jq -r .state <<< "$publication")" in
+                published) exit 0 ;;
+                pending|absent) ;;
+                *) exit 1 ;;
+              esac
+            fi
+            if ((poll < 60)); then sleep 30; fi
+          done
+          echo "::error::ClawHub did not confirm public publication within 30 minutes."
+          exit 1
+      - name: Verify registry status and exact public bytes
+        run: |
           clawhub package publication @sapienx/openclaw-agentos --version "$VERSION" --json | jq -e '.state == "published"'
           clawhub package inspect @sapienx/openclaw-agentos --json |
             jq -e --arg version "$VERSION" '.package.latestVersion == $version and .package.scanStatus == "clean"'

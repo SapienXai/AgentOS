@@ -38,7 +38,7 @@ The current Core CLI is distributed through [GitHub Releases](https://github.com
 
 ## Publish and verify
 
-- Dispatch `openclaw-agentos-package-publish.yml` on `main` with `publish=true`. The existing trusted publisher binds `SapienXai/AgentOS` to that filename. The official ClawHub reusable workflow receives the exact tarball that passed the native matrix and dry-run. It waits for publication and the verification job checks public scan status, SHA-256, and a fresh OpenClaw install from the public registry.
+- Dispatch `openclaw-agentos-package-publish.yml` on `main` with `publish=true`. The existing trusted publisher binds `SapienXai/AgentOS` to that filename. The official ClawHub reusable workflow stages the exact tarball that passed the native matrix and dry-run. The verification job waits for a public release, then checks scan status, SHA-256, and a fresh OpenClaw install from the public registry. To repeat the public checks for the prepared version without submitting it again, dispatch with `verify_only=true`.
 - Dispatch `openclaw-agentos-skill-publish.yml` on `main` with `publish=true`. ClawHub currently requires an Actions `CLAWHUB_TOKEN` with permission to publish under `sapienx` for standalone skills. The official CLI previews that exact skill version and fingerprint and compares the submission fingerprint. After ClawHub completes its scan, the workflow verifies the public version and installs it in a fresh OpenClaw profile to compare canonical bytes. Never print the credential or put it in the repository.
 - Verify the two public listings, report the commit and both workflow links, and keep any failed native or scan checks as blockers.
 
@@ -49,6 +49,12 @@ See the [ClawHub publishing guide](https://docs.openclaw.ai/clawhub/publishing) 
 ClawHub published `sapienx/agentos` 0.1.3, and the public OpenClaw install matched both canonical skill files. In the December 2, 2026 verification run, `clawhub skill verify sapienx/agentos --version 0.1.3 --json` returned `security.status: clean` and `decision: fail` with `card.missing` as the only reason. The observed source fingerprint matched the publication dry-run.
 
 ClawHub generates and attaches the card. Its [Skill Card Worker](https://github.com/openclaw/clawhub/actions/workflows/skill-card-worker.yml) was disabled when inspected. Once ClawHub attaches the card, run the standalone skill workflow with `verify_only=true` to recheck the same public version and download without publishing again. [Verification run](https://github.com/SapienXai/AgentOS/actions/runs/46841103844)
+
+## Trusted-publisher status polling
+
+In the plugin 0.1.3 release, the ClawHub reusable workflow accepted the OIDC submission. Its `--wait` status check then tried to mint the same authorization transaction and failed with `This trusted publish authorization transaction was already minted`. The exact version remained pending in the public registry with security checks queued.
+
+The release workflow uses the reusable workflow's asynchronous submission mode and polls the public package publication endpoint separately. A release still requires a published state, a clean scan, an exact SHA-256 match, and a native install. [Original release run](https://github.com/SapienXai/AgentOS/actions/runs/46851744564/attempts/2)
 
 ## Offline Gateway regression test
 
