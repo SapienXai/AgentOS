@@ -127,6 +127,54 @@ test("agentos doctor deep mode can print OpenClaw compatibility JSON", async () 
   assert.match(checks.get("Config patch")?.detail ?? "", /config\.patch advertised/);
 });
 
+test("agentos doctor uses the structured Gateway result even when status exits zero", async () => {
+  const fixture = await createCliFixture();
+  const fakeOpenClaw = await writeFakeOpenClawGatewayBinary(fixture.installRoot, {
+    gatewayStatus: { rpc: { ok: false, connectFailure: { kind: "unreachable" }, error: "connect ECONNREFUSED" } }
+  });
+  const env = { ...createSmokeEnv(fixture.installRoot), OPENCLAW_BIN: fakeOpenClaw };
+  const result = runCli(fixture.cliPath, ["doctor", "--json"], { env });
+
+  assert.equal(result.status, 0, result.stderr);
+  const checks = JSON.parse(result.stdout).checks as Array<{ label: string; state: string; detail: string }>;
+  assert.deepEqual(checks.find(({ label }) => label === "Gateway"), {
+    label: "Gateway", state: "warning", detail: "Gateway is unreachable"
+  });
+  const status = runCli(fixture.cliPath, ["status"], { env });
+  assert.equal(status.status, 0, status.stderr);
+  assert.match(status.stdout, /OpenClaw Gateway\s+.*DEGRADED\s+Gateway is unreachable/);
+});
+
+test("agentos doctor keeps Gateway state unknown when the RPC result is absent", async () => {
+  const fixture = await createCliFixture();
+  const fakeOpenClaw = await writeFakeOpenClawGatewayBinary(fixture.installRoot, {
+    gatewayStatus: { service: { status: "running" } }
+  });
+  const result = runCli(fixture.cliPath, ["doctor", "--json"], {
+    env: { ...createSmokeEnv(fixture.installRoot), OPENCLAW_BIN: fakeOpenClaw }
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const checks = JSON.parse(result.stdout).checks as Array<{ label: string; state: string; detail: string }>;
+  assert.deepEqual(checks.find(({ label }) => label === "Gateway"), {
+    label: "Gateway", state: "warning", detail: "Gateway RPC status is unknown"
+  });
+});
+
+test("agentos doctor preserves scope warnings from the Gateway RPC probe", async () => {
+  const fixture = await createCliFixture();
+  const fakeOpenClaw = await writeFakeOpenClawGatewayBinary(fixture.installRoot, {
+    gatewayStatus: { rpc: { ok: false, auth: { capability: "connected_no_operator_scope" } } }
+  });
+  const result = runCli(fixture.cliPath, ["doctor", "--deep", "--json"], {
+    env: { ...createSmokeEnv(fixture.installRoot, { port: allocateSmokePort() }), OPENCLAW_BIN: fakeOpenClaw }
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const checks = JSON.parse(result.stdout).checks as Array<{ label: string; state: string; detail: string }>;
+  assert.deepEqual(checks.find(({ label }) => label === "Native auth"), {
+    label: "Native auth", state: "warning", detail: "operator scope needs repair"
+  });
+});
+
 test("agentos doctor warns when Gateway required method metadata is incomplete", async () => {
   const fixture = await createCliFixture();
   const fakeOpenClaw = await writeFakeOpenClawGatewayBinary(fixture.installRoot, {
@@ -583,7 +631,7 @@ async function writeFakeOpenClawBinary(installRoot: string) {
 
 async function writeFakeOpenClawGatewayBinary(
   installRoot: string,
-  options: { methods?: string[]; scopes?: string[]; configFailureMessage?: string } = {}
+  options: { methods?: string[]; scopes?: string[]; configFailureMessage?: string; gatewayStatus?: object } = {}
 ) {
   const binDir = path.join(installRoot, "fake-openclaw-gateway");
   const scriptPath = path.join(binDir, "openclaw-gateway.js");
@@ -622,11 +670,12 @@ async function writeFakeOpenClawGatewayBinary(
     `const methods = ${JSON.stringify(methods)};`,
     `const scopes = ${JSON.stringify(scopes)};`,
     `const configFailureMessage = ${JSON.stringify(options.configFailureMessage ?? null)};`,
+    `const gatewayStatus = ${JSON.stringify(options.gatewayStatus ?? null)};`,
     "const args = process.argv.slice(2);",
     "function print(value) { console.log(JSON.stringify(value)); }",
     `if (args[0] === '--version') { console.log('OpenClaw ${OPENCLAW_RECOMMENDED_VERSION}'); process.exit(0); }`,
     "if (args[0] === 'gateway' && args[1] === 'status') {",
-    "  print({ status: 'connected', rpc: { ok: true, protocolVersion: 4, methods, auth: { role: 'operator', scopes } } });",
+    "  print(gatewayStatus ?? { status: 'connected', rpc: { ok: true, protocolVersion: 4, methods, auth: { role: 'operator', scopes } } });",
     "  process.exit(0);",
     "}",
     "if (args[0] === 'gateway' && args[1] === 'call') {",

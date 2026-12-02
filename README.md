@@ -156,7 +156,7 @@ The initial password only creates the account when no Instance Protection state 
 
 ### Install
 
-The [AgentOS 0.11.0 GitHub release](https://github.com/SapienXai/AgentOS/releases/tag/agentos-v0.11.0) includes checksum-verified CLI packages for macOS, Windows, and Linux. Use the shell installers below. The [downloads page](https://agentos.sapienx.app/download) links to manual Desktop Public Preview installers for Windows x64 and Linux x64 DEB.
+The [AgentOS GitHub releases](https://github.com/SapienXai/AgentOS/releases) include checksum-verified CLI packages for macOS, Windows, and Linux. Use the shell installers below. The [downloads page](https://agentos.sapienx.app/download) links to manual Desktop Public Preview installers for Windows x64 and Linux x64 DEB.
 
 The npm registry has its own version history. To install the version currently on that registry:
 
@@ -180,18 +180,18 @@ Windows PowerShell:
 iwr https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.ps1 | iex
 ```
 
-Use these commands to pin the GitHub CLI install to 0.11.0.
+When the [AgentOS 0.11.1 release](https://github.com/SapienXai/AgentOS/releases/tag/agentos-v0.11.1) becomes available, use these commands to pin the GitHub CLI install to that version.
 
 macOS or Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.sh | AGENTOS_VERSION=0.11.0 bash
+curl -fsSL https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.sh | AGENTOS_VERSION=0.11.1 bash
 ```
 
 Windows PowerShell:
 
 ```powershell
-$env:AGENTOS_VERSION='0.11.0'; iwr https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.ps1 | iex
+$env:AGENTOS_VERSION='0.11.1'; iwr https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.ps1 | iex
 ```
 
 ### Start AgentOS
@@ -371,7 +371,7 @@ Several operations spawn local processes, inspect transcript files, or write to 
 
 ## Compatibility
 
-AgentOS `0.11.0` is the engineering candidate. Start with a clean AgentOS
+AgentOS `0.11.1` is the engineering candidate. Start with a clean AgentOS
 installation and keep any existing OpenClaw files and workspaces in place.
 
 - Recommended OpenClaw: `2026.11.5`.

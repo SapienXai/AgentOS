@@ -801,7 +801,7 @@ function applyOpenClawBootStatus(boot, openClawCheck) {
   }
 
   boot.updateStatus("openclawGateway", "warning", gatewayStatus.gatewayMessage);
-  boot.updateStatus("nativeGateway", "disabled", gatewayStatus.nativeMessage);
+  boot.updateStatus("nativeGateway", gatewayStatus.nativeState, gatewayStatus.nativeMessage);
 }
 
 function initializeBootVersionStatus(boot) {
@@ -926,15 +926,32 @@ function inspectOpenClawGatewayStatus(openClawCheck) {
     };
   }
 
-  const parsed = parseFirstJsonObject(output);
-  const capability = String(parsed?.capability || parsed?.Capability || "");
-  const connected = /connected|ok|reachable/i.test(output);
-  const missingOperatorScope = /no-operator-scope|operator scope/i.test(capability || output);
+  const payload = parseFirstJsonObject(result.stdout);
+  const rpc = payload?.rpc;
+  const capability = rpc?.auth?.capability ?? rpc?.capability;
+  const failureKind = rpc?.connectFailure?.kind;
+  const missingOperatorScope = capability === "connected_no_operator_scope" || failureKind === "scope-mismatch";
+
+  if (rpc?.ok !== true) {
+    return {
+      ok: false,
+      payload,
+      gatewayMessage: failureKind === "unreachable"
+        ? "Gateway is unreachable"
+        : rpc?.ok === false
+          ? "Gateway RPC check failed"
+          : "Gateway RPC status is unknown",
+      nativeState: missingOperatorScope ? "warning" : "disabled",
+      nativeMessage: missingOperatorScope
+        ? "operator scope needs repair"
+        : "verify Gateway connectivity and authorization in OpenClaw"
+    };
+  }
 
   return {
     ok: true,
-    payload: parsed,
-    gatewayMessage: connected ? "reachable" : "status available",
+    payload,
+    gatewayMessage: "reachable",
     nativeState: missingOperatorScope ? "warning" : "active",
     nativeMessage: missingOperatorScope ? "operator scope needs repair" : "native RPC available"
   };
