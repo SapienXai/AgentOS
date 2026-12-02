@@ -19,5 +19,5 @@ assert.equal(createHash("sha256").update(archive).digest("hex"), checksum.toStri
 mkdirSync(destination, { recursive: true });
 const filenameOnDisk = path.join(destination, filename);
 writeFileSync(filenameOnDisk, archive);
-execFileSync("tar", ["-xzf", filenameOnDisk, "-C", destination]);
+execFileSync("tar", ["-xzf", filename], { cwd: destination });
 console.log(`PASS: checksum verified for AgentOS ${version} ${process.platform}/${process.arch} acceptance fixture`);
