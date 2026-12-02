@@ -44,6 +44,12 @@ The current Core CLI is distributed through [GitHub Releases](https://github.com
 
 See the [ClawHub publishing guide](https://docs.openclaw.ai/clawhub/publishing) and [OpenClaw SDK setup](https://docs.openclaw.ai/plugins/sdk-setup).
 
+## Skill Card verification for 0.1.3
+
+ClawHub published `sapienx/agentos` 0.1.3, and the public OpenClaw install matched both canonical skill files. In the December 2, 2026 verification run, `clawhub skill verify sapienx/agentos --version 0.1.3 --json` returned `security.status: clean` and `decision: fail` with `card.missing` as the only reason. The observed source fingerprint matched the publication dry-run.
+
+ClawHub generates and attaches the card. Its [Skill Card Worker](https://github.com/openclaw/clawhub/actions/workflows/skill-card-worker.yml) was disabled when inspected. Once ClawHub attaches the card, run the standalone skill workflow with `verify_only=true` to recheck the same public version and download without publishing again. [Verification run](https://github.com/SapienXai/AgentOS/actions/runs/46841103844)
+
 ## Offline Gateway regression test
 
 With AgentOS Core 0.11.0, OpenClaw 2026.12.1, and a disposable config whose loopback Gateway port has no listener, `openclaw gateway status --json` exits zero and correctly returns `rpc.ok: false` and `rpc.connectFailure.kind: unreachable`. The published Core CLI interprets the command exit status and connection-related text as a healthy Gateway. As a result, `openclaw agentos doctor --deep --json` reports `Gateway: ok/reachable` even while deep protocol and required-method probes report warnings. The bridge forwards the Core CLI output verbatim.
