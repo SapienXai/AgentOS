@@ -407,6 +407,8 @@ export const OPENCLAW_STATIC_METHOD_SCOPES: Record<string, readonly string[]> = 
   "tools.effective": ["operator.read"],
   "templates.catalog.search": ["operator.read"],
   "templates.catalog.detail": ["operator.read"],
+  "templates.add.plan": ["operator.read"],
+  "templates.add.apply": ["operator.admin"],
   "tools.invoke": ["operator.write"],
   "node.list": ["operator.read"],
   "node.describe": ["operator.read"],

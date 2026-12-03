@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { DraftAbilities } from "@/components/workforce/draft-abilities";
+import { EmployeeTemplateHire } from "@/components/workforce/employee-template-hire";
 import { HireKnowledge } from "@/components/workforce/hire-knowledge";
 import { EMPLOYEE_PORTRAITS, EmployeeAvatar } from "@/components/workforce/employee-avatar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -118,6 +120,8 @@ export function CreateAgentDialog({
   const [createdAgentId, setCreatedAgentId] = useState<string | null>(null);
   const [createdAgentWarning, setCreatedAgentWarning] = useState<string | null>(null);
   const [inlineError, setInlineError] = useState<string | null>(null);
+  const [hireMode, setHireMode] = useState<"choose" | "template" | "custom">("choose");
+  const [templateBusy, setTemplateBusy] = useState(false);
   const [nameWasEdited, setNameWasEdited] = useState(false);
   const [draft, setDraft] = useState<AgentDraft>(() => buildAgentDraft(initialWorkspaceId, { name: initialAgentName }));
   const isSubmittingRef = useRef(false);
@@ -362,12 +366,13 @@ export function CreateAgentDialog({
   }, [createdAgentId, createdAgentVisible, createdAgentWarning, createProgress, onAgentCreated, setDialogOpen]);
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && (isSaving || createProgress !== "idle")) {
+    if (!nextOpen && (isSaving || templateBusy || createProgress !== "idle")) {
       return;
     }
 
     setDialogOpen(nextOpen);
     if (!nextOpen) {
+      setHireMode("choose");
       resetDialogState(initialWorkspaceId);
     }
   };
@@ -587,6 +592,8 @@ export function CreateAgentDialog({
     : createProgress === "complete"
       ? "The new specialist is ready for work."
       : "OpenClaw is provisioning the new specialist.";
+  const showHireChoices = workforce && hireMode === "choose";
+  const showNativeHire = hireMode === "template";
 
   return (
     <>
@@ -601,8 +608,10 @@ export function CreateAgentDialog({
         surfaceTheme={surfaceTheme}
         variant="quiet"
         trigger={trigger}
-        title={workforce ? "Add employee" : "Create agent"}
-        description={workforce ? "Give your employee a name, a role, and a clear responsibility." : headerDescription}
+        title={workforce || showNativeHire ? "Hire employee" : "Create agent"}
+        description={showHireChoices ? "Choose how to bring a new employee onto your team."
+          : showNativeHire ? "Choose and review an OpenClaw employee template."
+          : workforce ? "Give your employee a name, a role, and a clear responsibility." : headerDescription}
         contentClassName={cn("sm:h-[min(calc(100dvh-48px),760px)] sm:max-h-[calc(100dvh-48px)] sm:w-[min(92vw,720px)] sm:rounded-xl",
           workforce && "workforce-setup-card sm:w-[min(94vw,920px)]")}
         headerClassName="px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-7"
@@ -613,6 +622,15 @@ export function CreateAgentDialog({
         footerClassName="px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-7 sm:py-3"
         disableOutsideDismiss
         footer={
+        showHireChoices || showNativeHire ? (
+          <div className="flex w-full justify-between gap-2">
+            {showNativeHire ? (
+              <Button type="button" variant="secondary" disabled={templateBusy}
+                onClick={() => setHireMode(workforce ? "choose" : "custom")}>Hiring options</Button>
+            ) : <span />}
+            <Button type="button" variant="secondary" disabled={templateBusy} onClick={() => handleOpenChange(false)}>Close</Button>
+          </div>
+        ) : (
         <div className="w-full space-y-3">
           {progressMessage ? (
             <div className={cn("flex items-center gap-2 text-xs", isLight ? "text-[#806f63]" : "text-slate-300")} role="status" aria-live="polite">
@@ -676,9 +694,24 @@ export function CreateAgentDialog({
             </Button>
           </div>
         </div>
+        )
         }
       >
-      {createProgress !== "idle" ? (
+      {showHireChoices ? (
+        <div className="mx-auto grid max-w-2xl gap-3 sm:grid-cols-3">
+          <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4"
+            onClick={() => setHireMode("template")}>Ready-made employee</Button>
+          <Button asChild variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4">
+            <Link href="/?workspaceCreationReopen=1">
+              <span>Create with AI<span className="block text-xs text-muted-foreground">Plan a workspace and team</span></span>
+            </Link>
+          </Button>
+          <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4"
+            onClick={() => setHireMode("custom")}>Custom employee</Button>
+        </div>
+      ) : showNativeHire ? (
+        <EmployeeTemplateHire onBusyChange={setTemplateBusy} onRefresh={onRefresh} />
+      ) : createProgress !== "idle" ? (
         <AgentCreationProgress
           state={createProgress}
           agentName={agentNameForCreation}
@@ -689,6 +722,11 @@ export function CreateAgentDialog({
         />
       ) : (
       <div className={cn("mx-auto w-full max-w-[620px] space-y-6", workforce && "max-w-none")}>
+        {workforce ? (
+          <Button type="button" variant="ghost" size="sm" onClick={() => setHireMode("choose")}>Hiring options</Button>
+        ) : (
+          <Button type="button" variant="secondary" size="sm" onClick={() => setHireMode("template")}>Ready-made employee</Button>
+        )}
         {workforce ? (
           <div className="workforce-hire-layout">
           <div className="min-w-0">

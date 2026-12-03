@@ -1,0 +1,34 @@
+[
+  {
+    "id": "growth-manager",
+    "name": "Growth Manager",
+    "summary": "Research distribution opportunities, prepare listings, and track results.",
+    "portrait": "/assets/workforce/agent4.webp",
+    "tools": ["web_fetch", "write"],
+    "connections": "Listing submissions and inbox follow-up need a verified, authorized account. Public research and drafts can proceed independently.",
+    "fields": [
+      { "id": "product", "label": "Product name", "required": true },
+      { "id": "website", "label": "Official website", "kind": "url", "required": true },
+      { "id": "documentation", "label": "Product documentation or repository", "kind": "url" },
+      { "id": "audience", "label": "Target audience" },
+      { "id": "objectives", "label": "Marketing objectives", "kind": "textarea", "required": true },
+      { "id": "markets", "label": "Markets and languages" },
+      { "id": "budget", "label": "Budget and currency", "initial": "0 (no spend authorized)" },
+      { "id": "reporting", "label": "Reporting preferences", "kind": "textarea" }
+    ]
+  },
+  {
+    "id": "system-monitor",
+    "name": "System Monitor",
+    "summary": "Check public service availability and document incidents and recoveries.",
+    "portrait": "/assets/workforce/agent6.webp",
+    "tools": ["web_fetch", "write"],
+    "fields": [
+      { "id": "services", "label": "Service URLs", "kind": "urls", "required": true, "hint": "Enter one approved public HTTPS URL per line." },
+      { "id": "expected", "label": "Expected behavior", "kind": "textarea", "required": true },
+      { "id": "interval", "label": "Monitoring interval in minutes", "kind": "number", "initial": "30", "required": true, "routineInterval": { "id": "check-availability", "min": 5, "max": 1440 } },
+      { "id": "thresholds", "label": "Incident thresholds", "initial": "Report an incident after two consecutive failed checks." },
+      { "id": "reporting", "label": "Reporting preferences", "kind": "textarea" }
+    ]
+  }
+]

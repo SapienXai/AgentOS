@@ -35,7 +35,8 @@ const nextConfig = {
       "./node_modules/.pnpm/@openclaw+gateway-*@*/node_modules/@openclaw/gateway-*/{package.json,dist/**/*.mjs}"
     ],
     "/api/workspaces/*/knowledge": knowledgeParserTraceFiles,
-    "/api/workspaces/creation-runs": knowledgeParserTraceFiles
+    "/api/workspaces/creation-runs": knowledgeParserTraceFiles,
+    "/api/workspaces/templates": ["./employee-templates/*.tgz"]
   },
   output: "standalone",
   async headers() {

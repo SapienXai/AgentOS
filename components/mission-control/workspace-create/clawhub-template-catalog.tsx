@@ -26,7 +26,9 @@ type TemplateDetail = Template & {
 
 type Search = { q?: string; packageName?: string; version?: string };
 
-export function ClawHubTemplateCatalog() {
+export function ClawHubTemplateCatalog({ onSelect }: {
+  onSelect?: (entry: { packageName: string; version: string }) => void;
+} = {}) {
   const [search, setSearch] = useState<Search>();
   const [entries, setEntries] = useState<Template[]>();
   const [detail, setDetail] = useState<TemplateDetail>();
@@ -75,7 +77,7 @@ export function ClawHubTemplateCatalog() {
         </form>
         <p role="status" className={status ? "text-xs text-muted-foreground" : "sr-only"}>{status}</p>
         {entries?.length ? (
-          <ul className="max-h-48 space-y-2 overflow-y-auto">
+          <ul className={onSelect ? "space-y-2" : "max-h-48 space-y-2 overflow-y-auto"}>
             {entries.map((entry) => (
               <li key={entry.packageName} className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -106,7 +108,11 @@ export function ClawHubTemplateCatalog() {
                 {detail.contents.instructions.map(({ name, source }) => <li key={`${source}:${name}`}>{name}</li>)}
               </ul>
             ) : null}
-            <p className="text-xs text-muted-foreground">OpenClaw handles template installation from its Control UI.</p>
+            {onSelect ? (
+              <Button type="button" size="sm" variant="secondary" onClick={() => onSelect({
+                packageName: detail.packageName, version: detail.version
+              })}>Review installation</Button>
+            ) : <p className="text-xs text-muted-foreground">OpenClaw handles template installation from its Control UI.</p>}
           </div>
         ) : null}
       </div>

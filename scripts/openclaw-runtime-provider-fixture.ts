@@ -17,7 +17,7 @@ export type OpenClawRuntimeProviderFixture = {
 
 type FixtureToolCall = {
   id: string;
-  name: "read" | "write" | "sessions_spawn" | "dispatch_action";
+  name: "read" | "write" | "sessions_spawn" | "dispatch_action" | "web_fetch";
   arguments: Record<string, unknown>;
 };
 
@@ -30,6 +30,7 @@ type FixtureResponse = {
 
 export async function createOpenClawRuntimeProviderFixture(input: {
   modelId?: string;
+  resolveResponse?: (prompt: string, messages: unknown, tools: unknown) => FixtureResponse | undefined;
 } = {}): Promise<OpenClawRuntimeProviderFixture> {
   const modelId = input.modelId ?? OPENCLAW_RUNTIME_FIXTURE_MODEL_ID;
   const stats = {
@@ -41,7 +42,7 @@ export async function createOpenClawRuntimeProviderFixture(input: {
   };
 
   const server = createServer((request, response) => {
-    void handleRequest(request, response, modelId, stats);
+    void handleRequest(request, response, modelId, stats, input.resolveResponse);
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -76,7 +77,8 @@ async function handleRequest(
   request: IncomingMessage,
   response: ServerResponse,
   modelId: string,
-  stats: OpenClawRuntimeProviderFixture["stats"]
+  stats: OpenClawRuntimeProviderFixture["stats"],
+  resolveResponse?: (prompt: string, messages: unknown, tools: unknown) => FixtureResponse | undefined
 ) {
   stats.requestCount += 1;
 
@@ -121,7 +123,8 @@ async function handleRequest(
       writeJson(response, 400, { error: { message: "The controlled child source is unavailable.", type: "invalid_request_error" } });
       return;
     }
-    const fixtureResponse = resolveFixtureResponse(prompt, payload.messages, payload.tools);
+    const fixtureResponse = resolveResponse?.(prompt, payload.messages, payload.tools)
+      ?? resolveFixtureResponse(prompt, payload.messages, payload.tools);
     stats.completionCount += 1;
     if (stream) stats.streamingCompletionCount += 1;
 

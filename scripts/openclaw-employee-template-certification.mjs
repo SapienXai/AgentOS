@@ -1,0 +1,342 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { chromium, expect } from "@playwright/test";
+
+const require = createRequire(import.meta.url);
+require("../tests/register-paths.cjs");
+require("jiti/register.js");
+
+const { createOfficialBackedOpenClawGatewayClient } = require("../lib/openclaw/client/official-gateway-factory.ts");
+const { createOpenClawRuntimeProviderFixture } = require("./openclaw-runtime-provider-fixture.ts");
+const { createDisposableOpenClawEnvironment, stopDisposableProcess } = require("./lib/disposable-openclaw-env.ts");
+const { enableInstanceProtection, INSTANCE_PROTECTION_COOKIE } = require("../lib/security/instance-protection.ts");
+
+const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const packageRoot = process.env.OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE;
+assert.ok(packageRoot, "Set OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE to the disposable OpenClaw 2026.12.1 package root.");
+const metadata = JSON.parse(await readFile(path.resolve(packageRoot, "package.json"), "utf8"));
+const build = JSON.parse(await readFile(path.resolve(packageRoot, "dist/build-info.json"), "utf8"));
+assert.equal(metadata.version, "2026.12.1");
+assert.equal(build.commit, "6a27c358fd6ccffdaa274b0760eb99085835b588");
+const runtime = path.resolve(packageRoot, "openclaw.mjs");
+const artifacts = process.env.AGENTOS_EMPLOYEE_TEMPLATE_EVIDENCE
+  ?? await mkdtemp(path.join(os.tmpdir(), "agentos-employee-template-evidence-"));
+const root = await mkdtemp(path.join(os.tmpdir(), "agentos-employee-template-state-"));
+const gatewayPort = await reserveLoopbackPort();
+const webPort = await reserveLoopbackPort();
+const webUrl = `http://127.0.0.1:${webPort}`;
+const gatewayUrl = `ws://127.0.0.1:${gatewayPort}`;
+const token = randomBytes(32).toString("hex");
+await Promise.all([".", "tmp", "state", "workspace"].map(directory => mkdir(path.join(root, directory), { recursive: true, mode: 0o700 })));
+await mkdir(artifacts, { recursive: true, mode: 0o700 });
+
+const env = createDisposableOpenClawEnvironment({
+  homeDir: root,
+  overrides: {
+    TMPDIR: path.join(root, "tmp"),
+    OPENCLAW_CONFIG_PATH: path.join(root, "openclaw.json"),
+    OPENCLAW_STATE_DIR: path.join(root, "state"),
+    OPENCLAW_DISABLE_BONJOUR: "1",
+    OPENCLAW_GATEWAY_URL: gatewayUrl,
+    OPENCLAW_GATEWAY_TOKEN: token,
+    AGENTOS_OPENCLAW_GATEWAY_URL: gatewayUrl,
+    AGENTOS_OPENCLAW_GATEWAY_TOKEN: token,
+    AGENTOS_RUNTIME_DIR: path.join(root, "agentos"),
+    AGENTOS_MISSION_CONTROL_ROOT: path.join(root, "mission-control"),
+    NEXT_TELEMETRY_DISABLED: "1"
+  }
+});
+const provider = await createOpenClawRuntimeProviderFixture({
+  modelId: "employee-template-fixture", resolveResponse: monitorFixtureResponse
+});
+const { session } = await enableInstanceProtection({
+  username: "template-cert-owner", password: randomBytes(32).toString("hex")
+}, env);
+await writeFile(env.OPENCLAW_CONFIG_PATH, JSON.stringify({
+  gateway: {
+    mode: "local", port: gatewayPort, bind: "loopback", auth: { mode: "token", token },
+    controlUi: { experimental: { templates: true } }
+  },
+  agents: { defaults: { workspace: path.join(root, "workspace"), model: { primary: `agentos-fixture/${provider.modelId}` } } },
+  models: { mode: "merge", providers: {
+    "agentos-fixture": {
+      baseUrl: provider.baseUrl, api: "openai-completions", apiKey: "employee-template-fixture",
+      timeoutSeconds: 30, models: [{ id: provider.modelId, name: "Employee template fixture", input: ["text"], contextWindow: 32768, maxTokens: 512 }]
+    }
+  } },
+  cron: { enabled: true },
+  plugins: { allow: [] }
+}), { mode: 0o600 });
+
+let app;
+let gateway;
+let client;
+let browser;
+const gatewayArgs = [runtime, "gateway", "run", "--port", String(gatewayPort), "--bind", "loopback"];
+
+try {
+  gateway = startProcess(gatewayArgs, root, "gateway.log");
+  await waitForHttp(`http://127.0.0.1:${gatewayPort}/healthz`, gateway);
+  client = createClient();
+  assert.equal((await rpc("status")).runtimeVersion, "2026.12.1");
+  const originalAgents = (await rpc("agents.list")).agents.map(({ id }) => id);
+
+  const { entries } = await rpc("templates.catalog.search", { query: "research", limit: 5 });
+  assert.ok(entries.length);
+  const { packageName, latestVersion } = entries[0];
+  const { detail } = await rpc("templates.catalog.detail", { packageName, version: latestVersion });
+  assert.equal(detail.version, latestVersion);
+
+  app = startProcess([
+    require.resolve("next/dist/bin/next"), "dev", "--port", String(webPort), "--hostname", "127.0.0.1"
+  ], project, "agentos.log");
+  await waitForHttp(`${webUrl}/login`, app);
+  browser = await chromium.launch({ executablePath: process.env.AGENTOS_EMPLOYEE_TEMPLATE_CHROME });
+  const unauthorized = await fetch(`${webUrl}/api/workspaces/templates`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+  });
+  assert.equal(unauthorized.status, 401);
+
+  const desktop = await openTeam({ viewport: { width: 1440, height: 960 }, colorScheme: "light" });
+  await desktop.getByRole("button", { name: "Ready-made employee", exact: true }).click();
+  await expect(desktop.getByRole("heading", { name: "Ready-made employees" })).toBeVisible();
+  await expect.poll(() => desktop.getByRole("dialog").locator("img").evaluateAll(images =>
+    images.filter(image => image.complete && image.naturalWidth > 0).length
+  )).toBe(2);
+  await capture(desktop, "desktop-catalog.png");
+  await desktop.getByRole("button", { name: /System Monitor Check public/ }).click();
+  await desktop.getByLabel("Service URLs").fill("https://example.com/");
+  await desktop.getByLabel("Expected behavior").fill("HTTP 200 with the Example Domain title.");
+  await desktop.getByLabel("Monitoring interval in minutes").fill("17");
+  const monitorReview = await review(desktop);
+  await desktop.getByRole("checkbox", { name: /Enable the reviewed routines/ }).check();
+  const monitor = await hire(desktop);
+  const monitorAgent = (await rpc("agents.list")).agents.find(({ id }) => id === monitor.agentId);
+  assert.ok(monitorAgent?.workspace);
+  assert.match(await contextFor(monitor.agentId), /https:\/\/example.com/);
+  const [nativeJob] = await jobsFor(monitor.agentId);
+  assert.ok(nativeJob.enabled);
+  assert.equal(nativeJob.payload.timeoutSeconds, 120);
+  assert.ok(nativeJob.payload.toolsAllow.includes("web_fetch"));
+  assert.equal(nativeJob.schedule.everyMs, 17 * 60_000);
+
+  const first = await terminalRun(nativeJob.id);
+  await rpc("cron.update", { id: nativeJob.id, patch: { schedule: { kind: "every", everyMs: 6000 } } });
+  const second = await terminalRun(nativeJob.id, first.runId);
+  await rpc("cron.update", { id: nativeJob.id, patch: { schedule: nativeJob.schedule } });
+  assert.notEqual(first.runId, second.runId);
+  const availability = await readFile(path.join(monitorAgent.workspace, "monitor-availability.md"), "utf8");
+  assert.equal(availability.split("\n").filter(line => line.startsWith("- Verified ")).length, 2, availability);
+  await writeFile(path.join(artifacts, "system-monitor-availability.md"), availability);
+  const replay = await desktop.request.post(`${webUrl}/api/workspaces/templates`, {
+    data: { intent: "apply", reviewId: monitorReview.reviewId, confirm: true, dependencyConsent: true }
+  });
+  assert.deepEqual(await replay.json(), monitor);
+  assert.equal((await rpc("agents.list")).agents.filter(({ id }) => id === monitor.agentId).length, 1);
+  await capture(desktop, "desktop-result.png");
+  await desktop.getByRole("link", { name: "Open employee" }).click();
+  await expect(desktop.getByText("System Monitor", { exact: true }).first()).toBeVisible({ timeout: 40_000 });
+  const snapshot = await (await desktop.request.get(`${webUrl}/api/snapshot?force=true`)).json();
+  const projected = snapshot.agents.find(({ id }) => id === monitor.agentId);
+  assert.ok(projected?.workspaceId);
+  await desktop.evaluate(({ rootPath, workspaceId }) => {
+    sessionStorage.setItem(`mission-control-active-workspace-id:${rootPath}`, workspaceId);
+  }, { rootPath: snapshot.diagnostics.workspaceRoot, workspaceId: projected.workspaceId });
+  await desktop.goto(`${webUrl}/mission-control`, { waitUntil: "domcontentloaded" });
+  await expect(desktop.locator(`.react-flow__node[data-id="${monitor.agentId}"]`)).toBeVisible({ timeout: 40_000 });
+  await capture(desktop, "mission-control.png");
+
+  const phone = await openTeam({ viewport: { width: 390, height: 844 }, colorScheme: "dark", isMobile: true, hasTouch: true });
+  await phone.getByRole("button", { name: "Ready-made employee", exact: true }).click();
+  await phone.getByRole("button", { name: /Growth Manager Research distribution/ }).click();
+  await expect(phone.getByText("Needs connection.", { exact: true })).toBeAttached();
+  assert.equal(await phone.getByRole("dialog").evaluate(element => element.scrollWidth > element.clientWidth + 1), false);
+  await capture(phone, "mobile-growth-configuration.png");
+  await phone.getByLabel("Product name").fill("Growth certification fixture");
+  await phone.getByLabel("Official website").fill("https://example.com/");
+  await phone.getByLabel("Marketing objectives").fill("Verify the native hiring contract in disposable state.");
+  await review(phone);
+  const growth = await hire(phone);
+  const growthJobs = await jobsFor(growth.agentId);
+  assert.equal(growthJobs.length, 5);
+  assert.ok(growthJobs.every(({ enabled }) => !enabled));
+  assert.match(await contextFor(growth.agentId), /Growth certification fixture/);
+  assert.doesNotMatch(await contextFor(growth.agentId), /HTTP 200/);
+
+  const source = {
+    kind: "upload",
+    archiveBase64: (await readFile(path.join(project, "employee-templates/system-monitor.tgz"))).toString("base64")
+  };
+  const secondPlan = await rpc("templates.add.plan", { source, agentId: "system-monitor-secondary-cert" });
+  const other = await rpc("templates.add.apply", { source, agentId: secondPlan.target.agentId, planIntegrity: secondPlan.planIntegrity });
+  assert.equal(other.status, "complete");
+  assert.notEqual(other.workspace, monitorAgent.workspace);
+  await rpc("agents.files.set", { agentId: other.agentId, name: "USER.md", content: "Service URLs\nhttps://www.iana.org/" });
+  assert.match(await contextFor(other.agentId), /iana.org/);
+  assert.notEqual((await jobsFor(other.agentId))[0].id, nativeJob.id);
+
+  const tablet = await openTeam({ viewport: { width: 820, height: 1100 }, colorScheme: "light" });
+  await tablet.getByRole("button", { name: "Custom employee", exact: true }).click();
+  await expect(tablet.getByLabel("Start with a role")).toBeVisible();
+  await capture(tablet, "tablet-custom.png");
+
+  client.close();
+  await stopDisposableProcess(gateway);
+  gateway = startProcess(gatewayArgs, root, "gateway-restart.log");
+  await waitForHttp(`http://127.0.0.1:${gatewayPort}/healthz`, gateway);
+  client = createClient();
+  const ids = (await rpc("agents.list")).agents.map(({ id }) => id);
+  assert.ok([...originalAgents, monitor.agentId, growth.agentId, other.agentId].every(id => ids.includes(id)));
+  assert.equal((await rpc("cron.get", { id: nativeJob.id })).enabled, true);
+  assert.match(await contextFor(monitor.agentId), /example.com/);
+  console.log(`OpenClaw ${metadata.version} verified browser hiring, native runs, and restart persistence with an isolated model fixture.`);
+  console.log(`Evidence: ${artifacts}`);
+} catch (error) {
+  console.error(String(error.stack ?? error).replaceAll(token, "[redacted]").replaceAll(session, "[redacted]"));
+  console.error(`Evidence: ${artifacts}`);
+  process.exitCode = 1;
+} finally {
+  await browser?.close().catch(() => {});
+  client?.close();
+  await Promise.all([stopDisposableProcess(app), stopDisposableProcess(gateway), provider.close()]);
+  await rm(root, { recursive: true, force: true });
+}
+
+function startProcess(args, cwd, logName) {
+  const child = spawn(process.execPath, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+  const log = createWriteStream(path.join(artifacts, logName), { mode: 0o600 });
+  child.stdout.pipe(log, { end: false });
+  child.stderr.pipe(log, { end: false });
+  child.once("close", () => log.end());
+  return child;
+}
+
+function createClient() {
+  return createOfficialBackedOpenClawGatewayClient({
+    url: gatewayUrl, token, stateDir: env.OPENCLAW_STATE_DIR, configPath: env.OPENCLAW_CONFIG_PATH,
+    role: "operator", scopes: ["operator.admin", "operator.read", "operator.write"],
+    clientName: "gateway-client", includeDeviceIdentityWithExplicitAuth: true, sharedStateMode: "managed-write"
+  });
+}
+
+function rpc(method, params = {}) {
+  return client.callNative(method, params, { timeoutMs: 60_000, allowCliFallback: false });
+}
+
+async function openTeam(options) {
+  const context = await browser.newContext(options);
+  await context.addCookies([{
+    name: INSTANCE_PROTECTION_COOKIE, value: encodeURIComponent(session), url: webUrl,
+    httpOnly: true, sameSite: "Strict"
+  }]);
+  const page = await context.newPage();
+  await page.goto(`${webUrl}/agents`, { waitUntil: "domcontentloaded", timeout: 120_000 });
+  await page.getByRole("button", { name: "Add employee", exact: true }).last().click({ timeout: 40_000 });
+  return page;
+}
+
+async function capture(page, name) {
+  await page.screenshot({ path: path.join(artifacts, name), style: "nextjs-portal { display: none; }" });
+}
+
+async function review(page) {
+  const response = templateResponse(page);
+  await page.getByRole("button", { name: "Review permissions" }).click();
+  const result = await response;
+  assert.equal(result.status(), 200);
+  await expect(page.getByRole("button", { name: "Hire employee", exact: true })).toBeDisabled();
+  await page.getByRole("checkbox", { name: /reviewed the source/ }).check();
+  return result.json();
+}
+
+async function hire(page) {
+  const response = templateResponse(page);
+  await page.getByRole("button", { name: "Hire employee", exact: true }).click();
+  const result = await (await response).json();
+  assert.equal(result.state, "complete", JSON.stringify(result));
+  assert.equal(result.visible, true);
+  await expect(page.getByRole("link", { name: "Open employee" })).toBeVisible();
+  return result;
+}
+
+function templateResponse(page) {
+  return page.waitForResponse(response =>
+    response.url().endsWith("/api/workspaces/templates") && response.request().method() === "POST",
+  { timeout: 130_000 });
+}
+
+async function contextFor(agentId) {
+  return (await rpc("agents.files.get", { agentId, name: "USER.md" })).file.content;
+}
+
+async function jobsFor(agentId) {
+  return (await rpc("cron.list", { includeDisabled: true })).jobs.filter(job => job.agentId === agentId);
+}
+
+async function terminalRun(id, previousRunId) {
+  const latest = async () => {
+    const { entries } = await rpc("cron.runs", { id, limit: 10 });
+    return entries.find(entry => entry.runId !== previousRunId);
+  };
+  await expect.poll(async () => {
+    return (await latest())?.status;
+  }, { timeout: 40_000 }).toBe("ok");
+  return latest();
+}
+
+function monitorFixtureResponse(prompt, messages, tools) {
+  if (!/check the approved service URLs and record availability/i.test(prompt) || !Array.isArray(messages)) return;
+  const filename = "monitor-availability.md";
+  const endpoint = "https://example.com/";
+  const results = new Map(messages.filter(message => message.role === "tool")
+    .map(message => [message.tool_call_id, message.content]));
+  const toolCall = (id, name, args) => ({ toolCall: { id, name, arguments: args } });
+  if (results.has("monitorwrite")) return { content: "The workspace report was updated with the observed availability evidence." };
+  if (!results.has("monitorread")) return toolCall("monitorread", "read", { path: filename });
+  if (!results.has("monitorfetch")) {
+    const args = { url: endpoint, extractMode: "text", maxChars: 2000 };
+    return tools?.some(tool => tool.function?.name === "web_fetch")
+      ? toolCall("monitorfetch", "web_fetch", args)
+      : toolCall("monitorfetch", "dispatch_action", { id: "web_fetch", args });
+  }
+  const priorRows = String(results.get("monitorread")).split("\n")
+    .filter(line => line.startsWith("- Verified ") || line.startsWith("- Unknown "));
+  const response = String(results.get("monitorfetch")).replaceAll('\\\"', '"');
+  const verified = /"status"\s*:\s*200/.test(response) && response.includes("Example Domain");
+  const evidence = verified ? "HTTP 200 with Example Domain" : "expected response could not be verified";
+  return toolCall("monitorwrite", "write", {
+    path: filename,
+    content: ["# System Monitor availability evidence", "", ...priorRows,
+      `- ${verified ? "Verified" : "Unknown"} ${new Date().toISOString()} ${endpoint} · ${evidence}`, ""].join("\n")
+  });
+}
+
+async function waitForHttp(url, child) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    assert.equal(child.exitCode, null, "The disposable process exited during startup.");
+    const response = await fetch(url, { signal: AbortSignal.timeout(4_000) }).catch(() => null);
+    if (response?.ok) return;
+    await wait(500);
+  }
+  throw new Error("The disposable process did not become ready.");
+}
+
+async function reserveLoopbackPort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const { port } = server.address();
+  await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  return port;
+}

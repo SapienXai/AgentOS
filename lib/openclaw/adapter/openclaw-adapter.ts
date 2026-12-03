@@ -174,6 +174,12 @@ export interface OpenClawAdapter {
   capture?(): OpenClawAdapter;
   /** Expose a read-only native probe port without exposing the Gateway client. */
   getGatewaySurfacePort?(): OpenClawGatewaySurfacePort;
+  callNativeGateway?<TPayload>(
+    method: string,
+    params: Record<string, unknown>,
+    options: OpenClawCommandOptions,
+    safety: "read" | "mutation"
+  ): Promise<TPayload>;
   /** Identity used to prevent answers crossing a Gateway reconnect. */
   getConnectionIdentity?(): { client: OpenClawGatewayClient; connectionId: string | null };
   /** Read the official transport generation without creating a new connection. */
@@ -436,7 +442,7 @@ type NativeCallableOpenClawGatewayClient = OpenClawGatewayClient & {
     params?: Record<string, unknown>,
     options?: OpenClawCommandOptions,
     policy?: {
-      safety: "read";
+      safety: "read" | "mutation";
       timeoutMs?: number;
       allowCliFallback?: boolean;
     }
@@ -481,13 +487,22 @@ export class GatewayBackedOpenClawAdapter implements OpenClawAdapter, OpenClawGa
     params: Record<string, unknown> = {},
     options: OpenClawCommandOptions = {}
   ) {
+    return this.callNativeGateway<TPayload>(method, params, options, "read");
+  }
+
+  callNativeGateway<TPayload>(
+    method: string,
+    params: Record<string, unknown>,
+    options: OpenClawCommandOptions,
+    safety: "read" | "mutation"
+  ) {
     const client = this.getClient() as NativeCallableOpenClawGatewayClient;
     if (!this.canProbeNativeGateway() || !client.callNative) {
       return Promise.reject(nativeMethodUnavailable(method));
     }
 
     return client.callNative<TPayload>(method, params, options, {
-      safety: "read",
+      safety,
       timeoutMs: options.timeoutMs,
       allowCliFallback: false
     });

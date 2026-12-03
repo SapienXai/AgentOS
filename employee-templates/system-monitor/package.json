@@ -1,0 +1,5 @@
+{
+  "name": "agentos-system-monitor",
+  "version": "1.0.0",
+  "openclaw": { "template": "CLAW.md" }
+}

@@ -1,0 +1,5 @@
+{
+  "name": "agentos-growth-manager",
+  "version": "1.0.0",
+  "openclaw": { "template": "CLAW.md" }
+}

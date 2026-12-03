@@ -432,7 +432,7 @@ test("cloning seeds supported profile data without credentials or sessions", () 
   assert.equal("sessions" in sameWorkspaceDraft, false);
 });
 
-test("Create Agent uses one quick-create form without wizard or import placeholder UI", () => {
+test("Hiring adds native template discovery and preserves the quick-create form", () => {
   const createDialogSource = readFileSync(
     path.join(rootDir, "components/mission-control/create-agent-dialog.wizard.tsx"),
     "utf8"
@@ -442,7 +442,10 @@ test("Create Agent uses one quick-create form without wizard or import placehold
     "utf8"
   );
 
-  assert.match(createDialogSource, /title=\{workforce \? "Add employee" : "Create agent"\}/);
+  assert.match(createDialogSource, /Ready-made employee/);
+  assert.match(createDialogSource, /Create with AI/);
+  assert.match(createDialogSource, /Custom employee/);
+  assert.match(createDialogSource, /<EmployeeTemplateHire/);
   assert.match(createDialogSource, /What should this agent own\?/);
   assert.match(createDialogSource, /aria-expanded=\{advancedOpen\}/);
   assert.match(createDialogSource, /Clone existing agent/);

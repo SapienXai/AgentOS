@@ -2,6 +2,14 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import {
+  EmployeeTemplateError,
+  employeeTemplateRequest,
+  employeeTemplateService,
+  MAX_EMPLOYEE_TEMPLATE_REQUEST_BYTES
+} from "@/lib/openclaw/application/employee-template-service";
+import { requireAgentOsActorContext } from "@/lib/security/agentos-actor";
+import { recordAgentOsAuditEvent } from "@/lib/security/agentos-audit";
 import { requireAgentOsOpenClawPreflight } from "@/lib/security/agentos-openclaw-request";
 
 export const runtime = "nodejs";
@@ -61,5 +69,83 @@ export async function GET(request: Request) {
     return NextResponse.json({
       error: "OpenClaw could not read the ClawHub template catalog. Check template availability in OpenClaw."
     }, { status: 503, headers });
+  }
+}
+
+export async function POST(request: Request) {
+  const actor = await requireAgentOsActorContext(request);
+  if ("response" in actor) return actor.response;
+  if (!actor.actor.authenticated) {
+    return NextResponse.json({ error: "Sign in to AgentOS to hire from a native template." }, { status: 401, headers });
+  }
+
+  try {
+    const input = employeeTemplateRequest.safeParse(await readTemplateRequest(request));
+    if (!input.success) throw new EmployeeTemplateError("Invalid employee template request.");
+    const data = input.data;
+    const method = data.intent === "review" ? "templates.add.plan"
+      : data.intent === "apply" ? "templates.add.apply" : "agents.list";
+    const operation = `workspace.templates.${data.intent}`;
+    const access = await requireAgentOsOpenClawPreflight(request, {
+      operation, method, targetKind: "employee-template",
+      securityClass: data.intent === "apply" ? "privileged-mutation" : "read",
+      requireNativeIdentity: true,
+      productPermission: "workspace.manage"
+    });
+    if ("response" in access) return access.response;
+    const connectionId = access.authorization.identity.connectionId;
+    if (!connectionId) {
+      throw new EmployeeTemplateError("OpenClaw could not verify the active connection.", 503);
+    }
+    const scope = { actorId: access.actor.actorId, connectionId };
+    if (data.intent === "review") {
+      return NextResponse.json(await employeeTemplateService.review(data, scope), { headers });
+    }
+    if (data.intent === "status") {
+      return NextResponse.json(await employeeTemplateService.status(data.reviewId, scope), { headers });
+    }
+
+    const result = await employeeTemplateService.apply(
+      data.reviewId, scope, data.dependencyConsent, access.commandOptions, data.activateRoutines
+    );
+    await recordAgentOsAuditEvent({
+      actor: access.actor, operation, targetKind: "agent", targetId: result.agentId,
+      result: result.state === "complete" ? "succeeded" : result.state === "installing" ? "started"
+        : result.state === "partial" ? "partial" : result.state === "uncertain" ? "unknown" : "failed"
+    }).catch(() => {});
+    return NextResponse.json(result, { headers, status: result.state === "installing" ? 202 : 200 });
+  } catch (error) {
+    if (error instanceof EmployeeTemplateError) {
+      return NextResponse.json({ error: error.message }, { status: error.status, headers });
+    }
+    return NextResponse.json({
+      error: "OpenClaw could not review this template. Check that Templates is enabled and this Gateway supports the selected source."
+    }, { status: 503, headers });
+  }
+}
+
+async function readTemplateRequest(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      length += chunk.value.byteLength;
+      if (length > MAX_EMPLOYEE_TEMPLATE_REQUEST_BYTES) {
+        await reader.cancel();
+        throw new EmployeeTemplateError("The template request is too large.", 413);
+      }
+      chunks.push(chunk.value);
+    }
+    try {
+      return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+    } catch {
+      return null;
+    }
+  } finally {
+    reader.releaseLock();
   }
 }
