@@ -543,7 +543,7 @@ export function AgentModelPickerDialog({
                     <Database className="h-3 w-3" />
                   </span>
                   <span>
-                    <span className={cn("block text-[0.72rem] font-medium", isLight ? "text-foreground" : "text-white")}>Open Model Library</span>
+                    <span className={cn("block text-[0.72rem] font-medium", isLight ? "text-foreground" : "text-white")}>Browse catalog</span>
                     <span className={cn("block text-[0.62rem]", isLight ? "text-muted-foreground" : "text-slate-400")}>Manage providers & models</span>
                   </span>
                 </span>
@@ -615,7 +615,7 @@ export function AgentModelPickerDialog({
               </div>
               <Button type="button" variant="secondary" onClick={handleOpenAddModels} className="h-8 rounded-[11px] px-3">
                 <Library className="h-3.5 w-3.5" />
-                <span className="ml-1.5 text-[0.72rem] lg:hidden">Library</span>
+                <span className="ml-1.5 text-[0.72rem] lg:hidden">Catalog</span>
               </Button>
               {setupRequiredCount > 0 ? (
                 <Button
@@ -766,7 +766,7 @@ export function AgentModelPickerDialog({
                     <p className={cn("text-sm", isLight ? "text-muted-foreground" : "text-slate-300")}>{search.trim() ? "No models matched this search." : "No usable models are available yet."}</p>
                     <Button type="button" className="mt-4 rounded-full" onClick={handleOpenAddModels}>
                       <Plus className="mr-2 h-4 w-4" />
-                      Open Model Library
+                      Browse catalog
                     </Button>
                   </div>
                 )}
@@ -1096,17 +1096,17 @@ function resolveModelSetupHint(model: AgentModelRecord) {
     }
 
     return descriptor
-      ? `${descriptor.shortLabel} does not have this model available yet. Open Add Models > Providers to connect or refresh it.`
+      ? `${descriptor.shortLabel} does not have this model available yet. Open Models → Providers to connect or refresh it.`
       : "This model is not available yet.";
   }
 
   if (model.available === false) {
     if (descriptor?.connectKind === "apiKey") {
-      return `Connect your ${descriptor.shortLabel} API key in Add Models > Providers to use this model.`;
+      return `Connect your ${descriptor.shortLabel} API key in Models → Providers to use this model.`;
     }
 
     if (descriptor?.connectKind === "oauth") {
-      return `Connect your ${descriptor.shortLabel} account in Add Models > Providers to use this model.`;
+      return `Connect your ${descriptor.shortLabel} account in Models → Providers to use this model.`;
     }
 
     if (descriptor?.connectKind === "local") {
@@ -1114,8 +1114,8 @@ function resolveModelSetupHint(model: AgentModelRecord) {
     }
 
     return descriptor
-      ? `Open Add Models > Providers to finish setup for ${descriptor.shortLabel}.`
-      : "Open Add Models > Providers to finish setup.";
+      ? `Open Models → Providers to finish setup for ${descriptor.shortLabel}.`
+      : "Open Models → Providers to finish setup.";
   }
 
   return "This model is not ready for assignment.";

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
+  addModelManagementCatalogEntries,
   logoutModelProvider,
   readModelManagementState,
   setModelManagementDefault,
@@ -12,9 +13,18 @@ import {
   advanceModelSetupWizardSession,
   cancelModelSetupWizardSession,
   readModelSetupWizardStatus,
-  startModelSetupWizard
+  startModelSetupWizard,
+  startSavedChatGptSignIn
 } from "@/lib/openclaw/application/model-setup-wizard-service";
-import { persistOpenClawExplicitProviderConfig } from "@/lib/openclaw/application/model-provider-state-service";
+import {
+  persistOpenClawExplicitProviderConfig,
+  replaceOpenClawProviderCredential,
+  readOpenClawExplicitProviderConfig,
+  updateOpenClawProviderSettings
+} from "@/lib/openclaw/application/model-provider-state-service";
+import { disconnectModelProvider, inspectModelProviderDisconnect } from "@/lib/openclaw/application/model-provider-disconnect-service";
+import { isBuiltInAddModelsProviderId } from "@/lib/openclaw/model-provider-registry";
+import type { ModelManagementSnapshot } from "@/lib/openclaw/domains/model-management";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 import {
   canAgentOsActorUseProductPermission,
@@ -27,6 +37,7 @@ export const dynamic = "force-dynamic";
 const viewSchema = z.enum(["default", "configured", "provider-config", "all"]);
 const providerIdSchema = z.string().trim().min(2).max(63).regex(/^[a-z0-9][a-z0-9_-]{1,62}$/);
 const modelRefSchema = z.string().trim().min(1).max(512);
+const customApiSchema = z.enum(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]);
 const activationKindSchema = z.string().trim().min(1).max(256).refine(
   (value) => [
     "existing-model",
@@ -41,6 +52,7 @@ const activationKindSchema = z.string().trim().min(1).max(256).refine(
 );
 
 const actionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("add-models"), provider: providerIdSchema, modelIds: z.array(modelRefSchema).min(1).max(32) }),
   z.object({ action: z.literal("set-default"), modelId: modelRefSchema }),
   z.object({ action: z.literal("set-fallbacks"), modelIds: z.array(modelRefSchema).max(32) }),
   z.object({ action: z.literal("set-policy"), allow: z.array(modelRefSchema).max(128).nullable() }),
@@ -79,18 +91,27 @@ const actionSchema = z.discriminatedUnion("action", [
     workspace: z.string().trim().min(1).max(2048).optional()
   }),
   z.object({
+    action: z.literal("resume-chatgpt-sign-in"),
+    profileId: z.string().trim().min(1).max(256),
+    agentId: z.string().trim().min(1).max(128).optional()
+  }),
+  z.object({
     action: z.literal("wizard-next"),
     sessionId: z.string().trim().min(1).max(256),
     answer: z.object({ stepId: z.string().trim().min(1).max(256), value: z.unknown().optional() }).optional()
   }),
   z.object({ action: z.literal("wizard-cancel"), sessionId: z.string().trim().min(1).max(256) }),
   z.object({ action: z.literal("wizard-status"), sessionId: z.string().trim().min(1).max(256) }),
+  z.object({ action: z.literal("update-custom-provider"), provider: providerIdSchema, endpoint: z.string().url().max(2048), api: customApiSchema.optional() }),
+  z.object({ action: z.literal("replace-custom-credential"), provider: providerIdSchema, apiKey: z.string().trim().min(1).max(4096) }),
+  z.object({ action: z.literal("inspect-custom-provider-removal"), provider: providerIdSchema }),
+  z.object({ action: z.literal("remove-custom-provider"), provider: providerIdSchema, confirmed: z.literal(true) }),
   z.object({
     action: z.literal("create-custom-provider"),
     providerId: providerIdSchema,
     baseUrl: z.string().url().max(2048),
     apiKey: z.string().min(1).max(4096),
-    api: z.enum(["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]).optional(),
+    api: customApiSchema.optional(),
     models: z.array(z.object({
       id: modelRefSchema,
       name: z.string().trim().min(1).max(256).optional(),
@@ -120,21 +141,8 @@ export async function GET(request: Request) {
 
   try {
     const state = await readModelManagementState({ view, includeSetup, refresh, agentId, sessionKey });
-    return NextResponse.json(
-      redactSecrets({
-        ...(canManageSecrets ? state : {
-          checkedAt: state.checkedAt,
-          models: state.models,
-          selection: state.selection,
-          diagnostics: { catalogWarning: state.diagnostics.catalogWarning }
-        }),
-        permissions: {
-          canManageModels: canAgentOsActorUseProductPermission(permission.actor, "models.manage"),
-          canManageSecrets
-        }
-      }),
-      { status: 200, headers }
-    );
+    const canManageModels = canAgentOsActorUseProductPermission(permission.actor, "models.manage");
+    return NextResponse.json(presentManagementState(state, canManageSecrets, canManageModels), { status: 200, headers });
   } catch (error) {
     return NextResponse.json(
       { error: redactErrorMessage(error, "OpenClaw model management is temporarily unavailable.") },
@@ -145,8 +153,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const rawAction = await request.clone().json().catch(() => null) as { action?: unknown } | null;
-  const requiredPermission = (["set-default", "set-fallbacks", "set-policy"] as const).includes(
-    rawAction?.action as "set-default" | "set-fallbacks" | "set-policy"
+  const requiredPermission = (["add-models", "set-default", "set-fallbacks", "set-policy"] as const).includes(
+    rawAction?.action as "add-models" | "set-default" | "set-fallbacks" | "set-policy"
   )
     ? ("models.manage" as const)
     : ("secrets.manage" as const);
@@ -166,6 +174,10 @@ export async function POST(request: Request) {
   try {
     let message = "OpenClaw model settings updated.";
     switch (input.action) {
+      case "add-models":
+        await addModelManagementCatalogEntries(input.provider, input.modelIds);
+        message = "Models added to OpenClaw.";
+        break;
       case "set-default":
         await setModelManagementDefault(input.modelId);
         message = "Default model updated.";
@@ -201,6 +213,7 @@ export async function POST(request: Request) {
           actorId: permission.actor.actorId,
           method: "openclaw.setup.auth.start",
           authChoice: input.authChoice,
+          presentDeviceCodes: true,
           agentId: input.agentId,
           workspace: input.workspace,
           signal: request.signal
@@ -232,6 +245,11 @@ export async function POST(request: Request) {
         });
         return NextResponse.json(redactSecrets({ ok: true, message: "OpenClaw model activation started.", sessionId, wizard }), { status: 200 });
       }
+      case "resume-chatgpt-sign-in": {
+        const wizard = await startSavedChatGptSignIn({ profileId: input.profileId, actorId: permission.actor.actorId,
+          agentId: input.agentId, signal: request.signal });
+        return NextResponse.json(redactSecrets(wizard), { headers: { "Cache-Control": "private, no-store" } });
+      }
       case "wizard-next": {
         const wizard = await advanceModelSetupWizardSession(input.sessionId, input.answer, request.signal, permission.actor.actorId);
         return NextResponse.json(redactSecrets({ ok: true, message: "OpenClaw setup advanced.", sessionId: input.sessionId, wizard }), { status: 200 });
@@ -245,7 +263,38 @@ export async function POST(request: Request) {
         message = status.status === "cancelled" ? "OpenClaw provider setup cancelled." : "OpenClaw setup is no longer running.";
         break;
       }
+      case "update-custom-provider":
+        await requireCustomConnection(input.provider);
+        await updateOpenClawProviderSettings(input.provider, { endpoint: input.endpoint, api: input.api });
+        message = "Provider settings saved in OpenClaw.";
+        break;
+      case "replace-custom-credential":
+        await requireCustomConnection(input.provider);
+        await replaceOpenClawProviderCredential(input.provider, input.apiKey);
+        message = "Provider credential saved in OpenClaw.";
+        break;
+      case "inspect-custom-provider-removal": {
+        await requireCustomConnection(input.provider);
+        const impact = await inspectModelProviderDisconnect(input.provider);
+        return NextResponse.json(redactSecrets({
+          impact: {
+            blockedReason: impact.blockedReason,
+            modelCount: impact.providerModelIds.length,
+            employeeCount: impact.affectedAgents.length,
+            defaultModelAffected: impact.defaultModelAffected,
+            replacementModel: impact.replacementModelId
+          }
+        }), { headers: { "Cache-Control": "private, no-store" } });
+      }
+      case "remove-custom-provider":
+        await requireCustomConnection(input.provider);
+        await disconnectModelProvider(input.provider);
+        message = "Custom provider removed from OpenClaw.";
+        break;
       case "create-custom-provider":
+        if (isBuiltInAddModelsProviderId(input.providerId) || await readOpenClawExplicitProviderConfig(input.providerId)) {
+          throw new Error("This provider ID is already in use. Open the existing provider to manage it.");
+        }
         await persistOpenClawExplicitProviderConfig(input.providerId, {
           baseUrl: input.baseUrl,
           apiKey: input.apiKey,
@@ -256,14 +305,33 @@ export async function POST(request: Request) {
         break;
     }
 
-    return NextResponse.json(
-      redactSecrets({ ok: true, message, state: await readModelManagementState({ includeSetup: true, refresh: true }) }),
-      { status: 200 }
-    );
+    const canManageSecrets = canAgentOsActorUseProductPermission(permission.actor, "secrets.manage");
+    const canManageModels = canAgentOsActorUseProductPermission(permission.actor, "models.manage");
+    const state = await readModelManagementState({ includeSetup: canManageSecrets, refresh: true });
+    return NextResponse.json({ ok: true, message, state: presentManagementState(state, canManageSecrets, canManageModels) });
   } catch (error) {
     return NextResponse.json(
       { error: redactErrorMessage(error, "OpenClaw could not complete this model management action.") },
       { status: 500 }
     );
   }
+}
+
+async function requireCustomConnection(provider: string) {
+  if (isBuiltInAddModelsProviderId(provider) || !await readOpenClawExplicitProviderConfig(provider)) {
+    throw new Error("OpenClaw has not configured this custom provider.");
+  }
+}
+
+function presentManagementState(state: ModelManagementSnapshot, canManageSecrets: boolean, canManageModels: boolean) {
+  return redactSecrets({
+    ...(canManageSecrets ? state : {
+      checkedAt: state.checkedAt,
+      models: state.models,
+      selection: state.selection,
+      ...(canManageModels ? { defaultModel: state.defaultModel, fallbackModels: state.fallbackModels, modelPolicy: state.modelPolicy } : {}),
+      diagnostics: { catalogWarning: state.diagnostics.catalogWarning }
+    }),
+    permissions: { canManageModels, canManageSecrets }
+  });
 }

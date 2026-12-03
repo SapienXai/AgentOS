@@ -73,6 +73,7 @@ export type ModelManagementProvider = {
   source: "openclaw";
   setupAvailable: boolean;
   canLogout: boolean;
+  customConnection?: { baseUrl: string | null; api: string | null };
   nativeOutcome?: "ready" | "auth-rejected" | "unavailable" | string;
   presentation: {
     accent?: string;

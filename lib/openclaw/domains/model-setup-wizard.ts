@@ -62,6 +62,20 @@ export type ModelSetupWizardStartResult = ModelSetupWizardResult & {
   sessionId: string;
 };
 
+export function resolveModelSetupSignInUrl(step: ModelSetupWizardStep, providerId?: string) {
+  // Some OpenClaw versions expose a Codex code without its verification URL.
+  const fallback = providerId === "openai" && step.deviceCode ? "https://auth.openai.com/codex/device" : undefined;
+  const destination = step.externalUrl || fallback;
+  if (!destination) return undefined;
+  try {
+    const url = new URL(destination);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.href;
+  } catch {
+    // Malformed provider destinations stay inert.
+  }
+  return undefined;
+}
+
 const wizardStepSchema = z
   .object({
     id: z.string().min(1),
@@ -272,12 +286,12 @@ export type ModelSetupWizardAdvanceOptions = {
   primeRunningWithoutStep?: boolean;
   signal?: AbortSignal;
   status?: ModelSetupWizardStatusTransport;
-  onGatewayStep?: (step: ModelSetupWizardStep) => void;
+  onGatewayStep?: (step: ModelSetupWizardStep) => "pause" | void;
 };
 
 /**
  * Mirrors OpenClaw's ModelSetupWizardRunner: gateway-owned steps are
- * acknowledged automatically; client-owned steps are returned to the UI.
+ * acknowledged automatically unless the caller needs to present a step.
  */
 export async function advanceModelSetupWizard(
   initial: ModelSetupWizardResult,
@@ -364,7 +378,7 @@ export async function advanceModelSetupWizard(
       continue;
     }
     if (current.step?.executor !== "gateway") return current;
-    options.onGatewayStep?.(current.step);
+    if (options.onGatewayStep?.(current.step) === "pause") return current;
     current = await requestNext();
   }
 }

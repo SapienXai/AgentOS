@@ -8,10 +8,26 @@ import {
   isSuccessfulModelSetupWizardResult,
   modelSetupWizardResultPhase,
   parseModelSetupWizardResult,
+  resolveModelSetupSignInUrl,
   sanitizeModelSetupWizardResult,
   toggleModelSetupWizardSelection,
   wizardStateFromResult
 } from "@/lib/openclaw/domains/model-setup-wizard";
+
+test("an OpenAI device code has a sign-in link even when the Gateway omits it", () => {
+  const step = {
+    id: "device-code",
+    type: "progress" as const,
+    executor: "gateway" as const,
+    deviceCode: { code: "TEST-CODE" }
+  };
+
+  assert.equal(resolveModelSetupSignInUrl(step, "openai"), "https://auth.openai.com/codex/device");
+  assert.equal(resolveModelSetupSignInUrl(step, "other-provider"), undefined);
+  assert.equal(resolveModelSetupSignInUrl({ id: "note", type: "note" }, "openai"), undefined);
+  assert.equal(resolveModelSetupSignInUrl({ ...step, externalUrl: "https://provider.example/device" }, "openai"), "https://provider.example/device");
+  assert.equal(resolveModelSetupSignInUrl({ ...step, externalUrl: "javascript:void(0)" }, "openai"), undefined);
+});
 
 test("wizard terminal success requires done status, not done alone", () => {
   assert.equal(isSuccessfulModelSetupWizardResult({ done: true, status: "done" }), true);

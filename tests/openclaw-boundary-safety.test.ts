@@ -204,20 +204,12 @@ test("model provider API route keeps ChatGPT OAuth behind the application servic
   assert.doesNotMatch(routeSource, /models\s+auth\s+login\s+--provider\s+openai-codex\s+--set-default/);
 });
 
-test("Model Library preserves discovery results across provider status refreshes", () => {
-  const source = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"),
-    "utf8"
-  );
-  const statusHandler = source.match(
-    /async function runStatus[\s\S]*?\n  async function connectProvider/
-  )?.[0] ?? "";
-
-  assert.match(source, /discoveryLoaded:\s*boolean/);
-  assert.match(source, /result\.action === "status" && result\.models\.length === 0/);
-  assert.match(source, /result\.action === "discover" \|\| result\.models\.length > 0/);
-  assert.doesNotMatch(statusHandler, /models:\s*currentDraft/);
-  assert.match(source, /Discovery state" value=\{activeDraft\.discoveryLoaded/);
+test("the Models catalog keeps its own results while providers refresh", () => {
+  const source = readFileSync(path.join(rootDir, "components/operations/models/models-page-content.tsx"), "utf8");
+  const management = source.slice(source.indexOf("const loadManagement"), source.indexOf("const loadCatalog"));
+  assert.doesNotMatch(management, /setCatalog\(/);
+  assert.match(source, /readManagement\(\{ view: "all", force \}\)/);
+  assert.match(source, /setCatalog\(payload\.models\)/);
 });
 
 test("Model Library catalog requests are bounded and retain real OpenClaw fallback data", () => {
@@ -248,13 +240,13 @@ test("model onboarding route installs the Codex plugin before provider login whe
   assert.doesNotMatch(routeSource, /readOpenClawCodexPluginReady\(\)\.catch\(\(\) => true\)/);
 });
 
-test("agent chat recovery forces ChatGPT auth refresh instead of trusting stale connected state", () => {
-  const shellSource = readFileSync(path.join(rootDir, "components/mission-control/mission-control-shell.tsx"), "utf8");
-  const chatRouteSource = readFileSync(path.join(rootDir, "app/api/agents/[agentId]/chat/route.ts"), "utf8");
-
-  assert.match(shellSource, /force:\s*options\.forceAuth\s*\|\|\s*undefined/);
-  assert.match(shellSource, /autoOpenTerminal:\s*true,\s*forceAuth:\s*true/);
-  assert.match(chatRouteSource, /recoverSilentOpenAiChatFailure/);
+test("agent chat recovery opens the scoped Models connection flow", () => {
+  const shell = readFileSync(path.join(rootDir, "components/mission-control/mission-control-shell.tsx"), "utf8");
+  const chat = readFileSync(path.join(rootDir, "components/workforce/chat-page.tsx"), "utf8");
+  const route = readFileSync(path.join(rootDir, "app/api/agents/[agentId]/chat/route.ts"), "utf8");
+  assert.match(shell, /onConnectModelProvider=\{openAgentModelProvider\}/);
+  assert.match(chat, /modelsHref\(provider, employee\.id\)/);
+  assert.match(route, /recoverSilentOpenAiChatFailure/);
 });
 
 test("local Gateway port probes do not claim authenticated RPC readiness", () => {
@@ -881,7 +873,7 @@ test("model setup exposes explicit providers and the custom provider creation fl
     "utf8"
   );
   const librarySource = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"),
+    path.join(rootDir, "components/operations/models/connect-provider-dialog.tsx"),
     "utf8"
   );
 
@@ -889,10 +881,7 @@ test("model setup exposes explicit providers and the custom provider creation fl
   assert.match(setupSource, /providerDescriptors\.filter\(provider => provider.id !== "ollama"\)\.map\(provider => <option key=\{provider.id\}/);
   assert.match(setupSource, /<label[\s\S]*<span>AI provider<\/span>[\s\S]*<select/);
   assert.match(setupSource, /onOpenAddModels\("custom"\)/);
-  assert.match(librarySource, /isInitialCustomProvider = normalizedInitialProvider === "custom"/);
-  assert.match(librarySource, /!open \|\| isInitialCustomProvider \|\| activeProviderId \|\| !defaultProviderId/);
-  assert.match(librarySource, /setActiveSetupMode\("custom-openai-compatible"\)/);
-  assert.match(librarySource, /custom: initialDraftState\(\)/);
+  assert.match(librarySource, /useState\(initialProviderId === "custom"\)/);
 });
 
 test("setup wizard rehydrates the verified default model when reopened", () => {
@@ -1190,22 +1179,17 @@ test("context engine memory uses real file reading and editing flows", () => {
 
 test("model dialogs use mobile fullscreen layouts with reachable actions", () => {
   const pickerSource = readFileSync(path.join(rootDir, "components/mission-control/agent-model-picker-dialog.tsx"), "utf8");
-  const librarySource = readFileSync(path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"), "utf8");
+  const librarySource = readFileSync(path.join(rootDir, "components/operations/models/connect-provider-dialog.tsx"), "utf8");
 
   assert.match(pickerSource, /h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none border-0/);
   assert.match(pickerSource, /hidden min-h-0 overflow-y-auto rounded-\[18px\] border p-2\.5 lg:block/);
-  assert.match(pickerSource, /<span className="ml-1\.5 text-\[0\.72rem\] lg:hidden">Library<\/span>/);
+  assert.match(pickerSource, /<span className="ml-1\.5 text-\[0\.72rem\] lg:hidden">Catalog<\/span>/);
   assert.match(pickerSource, /const \[mobileFiltersOpen, setMobileFiltersOpen\] = useState\(false\)/);
   assert.match(pickerSource, /Filters\{activeFilterCount > 0/);
   assert.match(pickerSource, /radial-gradient\(circle_at_10%_0%,rgba\(124,58,237,0\.20\)/);
   assert.match(pickerSource, /bg-\[linear-gradient\(135deg,#8b5cf6,#6d28d9\)\]/);
   assert.match(pickerSource, /<PikoLoader[\s\S]*open=\{saving \|\| Boolean\(removingModelId\) \|\| deleteImpactLoading\}/);
-  assert.match(librarySource, /h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none border-0/);
-  assert.match(librarySource, /<PikoLoader[\s\S]*open=\{isModelOperationInProgress\}/);
-  assert.match(librarySource, /isLoadingDangerImpact \|\|[\s\S]*isApplyingDangerAction \|\|[\s\S]*showLoadingHero/);
-  assert.doesNotMatch(librarySource, /agentos-light-modal border-border bg-card text-card-foreground shadow-\[0_35px_100px/);
-  assert.match(librarySource, /max-lg:\[&>button\]:w-auto/);
-  assert.match(librarySource, /safe-area-inset-top/);
+  assert.match(librarySource, /<MissionControlDialogShell/);
 });
 
 test("agent capability and connection dialogs use mobile fullscreen layouts", () => {
@@ -1269,96 +1253,26 @@ test("agent capability and connection dialogs use mobile fullscreen layouts", ()
   assert.match(accountsSource, /AgentOS does not store raw passwords\. Complete login manually/);
 });
 
-test("model library keeps selected-model actions visible while browsing", () => {
-  const pickerSource = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/global-model-picker.tsx"),
-    "utf8"
-  );
-  const librarySource = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"),
-    "utf8"
-  );
-
-  assert.match(pickerSource, /sticky bottom-0 z-10/);
-  assert.match(pickerSource, /ready to add/);
-  assert.match(pickerSource, /onClearSelected/);
-  assert.match(librarySource, /function clearCatalogSelection\(\)/);
-  assert.match(librarySource, /onClearSelected=\{clearCatalogSelection\}/);
+test("the Models catalog keeps batch actions and errors visible", () => {
+  const catalog = readFileSync(path.join(rootDir, "components/operations/models/model-catalog-panel.tsx"), "utf8");
+  assert.match(catalog, /sticky bottom-0 z-10/);
+  assert.match(catalog, /Add selected/);
+  assert.match(catalog, /role="alert"/);
 });
 
-test("model library focuses provider setup after a model selection", () => {
-  const source = readFileSync(path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"), "utf8");
-
-  assert.match(source, /const providerSettingsRef = useRef<HTMLElement \| null>\(null\)/);
-  assert.match(source, /providerSettingsRef\.current\?\.scrollIntoView\(\{ behavior: "smooth", block: "start" \}\)/);
-  assert.match(source, /void selectProvider\(provider\.id, \{ scrollToSettings: true \}\)/);
-  assert.match(source, /!wasSelected && isAddModelsProviderId\(providerId\)/);
-  assert.match(source, /max-lg:\[&>button\]:w-auto/);
-});
-
-test("model library returns to change model when opened from its picker", () => {
-  const librarySource = readFileSync(path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"), "utf8");
-  const shellSource = readFileSync(path.join(rootDir, "components/mission-control/mission-control-shell.tsx"), "utf8");
-
-  assert.match(librarySource, /onBack\?: \(\) => void/);
-  assert.match(librarySource, /aria-label="Back to Change Model"/);
-  assert.match(librarySource, /<ChevronLeft className="h-5 w-5" \/>/);
-  assert.match(shellSource, /const \[returnToAgentModelId, setReturnToAgentModelId\] = useState<string \| null>\(null\)/);
-  assert.match(shellSource, /const handleBackToAgentModelPicker = \(\) =>/);
-  assert.match(shellSource, /onBack=\{returnToAgentModelId \? handleBackToAgentModelPicker : undefined\}/);
-});
-
-test("model library catalog fills the available dialog space", () => {
-  const librarySource = readFileSync(path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"), "utf8");
-  const pickerSource = readFileSync(path.join(rootDir, "components/mission-control/add-models/global-model-picker.tsx"), "utf8");
-
-  assert.match(librarySource, /TabsContent value="catalog" className="!mt-0 m-0 flex h-full min-h-0 flex-col"/);
-  assert.match(librarySource, /flex min-h-0 flex-1 flex-col space-y-2 px-3 py-3/);
-  assert.match(pickerSource, /flex min-h-0 flex-1 flex-col rounded-\[15px\] border p-3/);
-  assert.match(pickerSource, /mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto/);
-});
-
-test("model library keeps OpenClaw catalog failures visible and supports explicit providers", () => {
-  const hookSource = readFileSync(path.join(rootDir, "hooks/use-model-catalog.ts"), "utf8");
-  const routeSource = readFileSync(path.join(rootDir, "app/api/models/catalog/route.ts"), "utf8");
-  const dialogSource = readFileSync(path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"), "utf8");
-
-  assert.match(hookSource, /setError\(error instanceof Error \? error\.message : "OpenClaw catalog could not be loaded\."\)/);
-  assert.match(routeSource, /import \{ isAddModelsProviderId \} from "@\/lib\/openclaw\/model-provider-registry"/);
-  assert.doesNotMatch(routeSource, /return \[\s*"openai-codex"/);
-  assert.match(dialogSource, /const CATALOG_PAGE_SIZE = 15/);
-  assert.match(dialogSource, /setExplicitProviderIds\(\(current\) => current\.includes\(providerId\) \? current : \[\.\.\.current, providerId\]\)/);
-  assert.match(dialogSource, /catalog model\{activeCatalogSelectedCount === 1 \? "" : "s"\} selected/);
-  assert.match(dialogSource, /void refreshGlobalCatalog\(true\)/);
-});
-
-test("model library separates provider editing, credential disconnect, and custom deletion", () => {
-  const dialogSource = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"),
-    "utf8"
-  );
-  const routeSource = readFileSync(path.join(rootDir, "app/api/models/providers/route.ts"), "utf8");
-
-  assert.match(dialogSource, /Connection settings/);
-  assert.match(dialogSource, /const result = await adapter\.getConnectionStatus\(\{ agentId \}\)/);
-  assert.match(dialogSource, /Leave blank to keep the current credential/);
-  assert.match(dialogSource, /Disconnect credential/);
-  assert.match(dialogSource, /Keep configured models and remove API access/);
-  assert.match(dialogSource, /Delete custom provider/);
-  assert.match(dialogSource, /Review the OpenClaw impact before applying this change/);
-  assert.doesNotMatch(dialogSource, /window\.confirm/);
-  assert.match(routeSource, /action === "disconnect-credential"/);
-  assert.match(routeSource, /action === "delete-provider"/);
-  assert.match(routeSource, /Bundled OpenClaw providers cannot be deleted/);
-  assert.match(
-    readFileSync(path.join(rootDir, "lib/openclaw/model-provider-adapters.ts"), "utf8"),
-    /disconnect-credential-impact"[\s\S]*allowNotOk: true/
-  );
+test("Models keeps credential and custom provider removal in one confirmation surface", () => {
+  const dialog = readFileSync(path.join(rootDir, "components/operations/models/connect-provider-dialog.tsx"), "utf8");
+  const api = readFileSync(path.join(rootDir, "app/api/models/management/route.ts"), "utf8");
+  assert.equal(dialog.match(/<MissionControlDialogShell\b/g)?.length, 1);
+  assert.match(dialog, /action: "inspect-custom-provider-removal"/);
+  assert.match(dialog, /action: "remove-custom-provider", confirmed: true/);
+  assert.match(api, /z\.literal\("remove-custom-provider"\)[^\n]*confirmed: z\.literal\(true\)/);
+  assert.match(api, /await requireCustomConnection\(input\.provider\)/);
 });
 
 test("ChatGPT provider connection stays in-app and clears legacy terminal handoff state", () => {
   const dialogSource = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"),
+    path.join(rootDir, "components/operations/models/connect-provider-dialog.tsx"),
     "utf8"
   );
   const setupSource = readFileSync(
@@ -1379,8 +1293,8 @@ test("ChatGPT provider connection stays in-app and clears legacy terminal handof
   );
   const routeSource = readFileSync(path.join(rootDir, "app/api/models/providers/route.ts"), "utf8");
 
-  assert.match(dialogSource, /manualCommand: null,[\s\S]*Opening ChatGPT authorization/);
-  assert.match(dialogSource, /Complete the OpenClaw authorization page in your browser/);
+  assert.match(dialogSource, /action: "start-auth"/);
+  assert.match(dialogSource, /Open provider sign-in/);
   assert.match(setupSource, /<PikoLoader/);
   assert.match(setupSource, /manualCommand: null,[\s\S]*Opening ChatGPT authorization/);
   assert.match(setupSource, /agentId\?: string \| null/);
@@ -1389,7 +1303,7 @@ test("ChatGPT provider connection stays in-app and clears legacy terminal handof
   assert.match(setupSource, /discoverModels\(\{ agentId \}\)/);
   assert.match(stageSource, /agentId=\{selectedAgentId\}/);
   assert.match(onboardingSource, /selectedAgentId\?: string \| null/);
-  assert.match(shellSource, /selectedAgentId=\{resolveChatGptAuthAgentId\(returnToAgentModelId \?\? selectedAgent\?\.id\)\}/);
+  assert.match(shellSource, /selectedAgentId=\{resolveChatGptAuthAgentId\(selectedAgent\?\.id\)\}/);
   assert.match(routeSource, /connectOpenClawChatGptProvider/);
   assert.match(routeSource, /manualCommand: null/);
   assert.doesNotMatch(routeSource, /manualCommand:\s*authHandoff\.command/);
@@ -1401,7 +1315,7 @@ test("phase three model surfaces separate setup, assignment, and session scope",
     "utf8"
   );
   const catalogSource = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/global-model-picker.tsx"),
+    path.join(rootDir, "components/operations/models/model-catalog-panel.tsx"),
     "utf8"
   );
   const inspectorSource = readFileSync(
@@ -1417,8 +1331,7 @@ test("phase three model surfaces separate setup, assignment, and session scope",
   assert.match(pickerSource, /Show setup needed/);
   assert.doesNotMatch(pickerSource, /Model Settings/);
   assert.doesNotMatch(pickerSource, /Sort: Recent/);
-  assert.match(catalogSource, /Provider credentials are managed in Providers/);
-  assert.match(catalogSource, /Set up provider/);
+  assert.match(catalogSource, /onAdd: \(provider: string, ids: string\[\]\)/);
   assert.match(inspectorSource, /Use agent model/);
   assert.match(routeSource, /action: z\.literal\("inherit"\)/);
 });
@@ -1426,7 +1339,7 @@ test("phase three model surfaces separate setup, assignment, and session scope",
 test("global Models surface stays separate from session overrides", () => {
   const hookSource = readFileSync(path.join(rootDir, "hooks/use-model-catalog.ts"), "utf8");
   const dialogSource = readFileSync(
-    path.join(rootDir, "components/mission-control/add-models/add-models-dialog.tsx"),
+    path.join(rootDir, "components/operations/models/connect-provider-dialog.tsx"),
     "utf8"
   );
   const modelsSource = readFileSync(
@@ -1440,8 +1353,7 @@ test("global Models surface stays separate from session overrides", () => {
   );
 
   assert.match(hookSource, /MODEL_CATALOG_RECONCILE_INTERVAL_MS = 60_000/);
-  assert.match(dialogSource, /Reconcile library/);
-  assert.match(dialogSource, /OpenClaw verified/);
+  assert.match(dialogSource, /<MissionControlDialogShell/);
   assert.match(hookSource, /view = "default"/);
   assert.match(modelsSource, /action: "set-default"/);
   assert.match(modelsSource, /action: "set-fallbacks"/);

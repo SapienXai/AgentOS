@@ -8,7 +8,8 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { AddModelsDialog } from "@/components/mission-control/add-models/add-models-dialog";
+import { useRouter } from "next/navigation";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import { AgentConnectionsDialog } from "@/components/mission-control/agent-connections-dialog";
 import { AgentModelPickerDialog } from "@/components/mission-control/agent-model-picker-dialog";
 import { AgentCapabilityEditorDialog } from "@/components/mission-control/agent-capability-editor-dialog";
@@ -533,6 +534,7 @@ export function MissionControlShell({
 
     window.localStorage.setItem(openClawCertificationScorecardStorageKey, JSON.stringify(updateCertificationScorecard));
   }, [updateCertificationScorecard]);
+  const router = useRouter();
   const [selectedOnboardingModelId, setSelectedOnboardingModelId] = useState<string>("");
   const [selectedOnboardingThinking, setSelectedOnboardingThinking] = useState<OpenClawThinkingLevel>(ONBOARDING_DEFAULT_THINKING);
   const [discoveredModels, setDiscoveredModels] = useState<DiscoveredModelCandidate[]>([]);
@@ -557,11 +559,8 @@ export function MissionControlShell({
   const [hasSeenMissionReady, setHasSeenMissionReady] = useState(false);
   const [gatewayControlAction, setGatewayControlAction] = useState<GatewayControlAction | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<number | null>(null);
-  const [isAddModelsDialogOpen, setIsAddModelsDialogOpen] = useState(false);
-  const [returnToAgentModelId, setReturnToAgentModelId] = useState<string | null>(null);
   const [isSidebarCreateAgentDialogOpen, setIsSidebarCreateAgentDialogOpen] = useState(false);
   const [isSidebarAgentActionModalOpen, setIsSidebarAgentActionModalOpen] = useState(false);
-  const [initialAddModelsProvider, setInitialAddModelsProvider] = useState<AddModelsProviderId | null>(null);
 
   useEffect(() => {
     if (isSidebarCreateAgentDialogOpen && !isSidebarPinned) {
@@ -1129,14 +1128,12 @@ export function MissionControlShell({
     (!isOnboardingDismissed || needsWorkspaceSetup) &&
     (needsChatGptSetup || ((!isOpenClawOnboardingModelReady || needsWorkspaceSetup) && !shouldShowLaunchpadReadyState));
   const shouldShowOnboarding =
-    !isAddModelsDialogOpen &&
     (shouldAutoShowOnboarding || showOnboardingReadyState || isOnboardingForcedOpen || resumeSiwc);
   const isFloatingHeaderHidden =
     shouldShowOnboarding ||
     isWorkspaceWizardOpen ||
     isWorkspaceAccountsOpen ||
     isConnectAccountDialogOpen ||
-    isAddModelsDialogOpen ||
     isSidebarCreateAgentDialogOpen ||
     isSidebarAgentActionModalOpen ||
     resetDialogTarget !== null ||
@@ -3032,59 +3029,6 @@ export function MissionControlShell({
     });
   };
 
-  const runModelProviderLogin = async (provider: string, options: ModelOnboardingRunOptions = {}) => {
-    const providerId = normalizeAddModelsProviderId(provider);
-
-    if (!providerId) {
-      toast.error("Unknown model provider.", {
-        description: "AgentOS could not match this auth request to a supported provider."
-      });
-      return;
-    }
-
-    if (providerId === "ollama") {
-      setIsOnboardingForcedOpen(false);
-      setShowOnboardingReadyState(false);
-      setIsOnboardingDismissed(true);
-      openAddModelsDialog(providerId);
-      return;
-    }
-
-    setIsOnboardingForcedOpen(true);
-
-    const snapshotProvider = snapshot.diagnostics.modelReadiness.authProviders.find(
-      (entry) => entry.provider === providerId
-    );
-
-    if (!options.forceAuth && snapshotProvider?.connected) {
-      markModelProviderConnected(providerId, snapshotProvider.detail, snapshot);
-      return;
-    }
-
-    if (!options.forceAuth) {
-      try {
-        const status = await readModelProviderStatus(providerId, { timeoutMs: 2500 });
-
-        if (status.connection.connected) {
-          markModelProviderConnected(providerId, status.connection.detail, status.snapshot);
-          return;
-        }
-      } catch {
-        // Fall through to the OpenClaw auth handoff if status cannot be read.
-      }
-    }
-
-    await runModelOnboarding({
-      intent: "login-provider",
-      provider: providerId,
-      force: options.forceAuth || undefined
-    }, {
-      forceOpen: true,
-      verifyProvider: providerId,
-      ...options
-    });
-  };
-
   const runChatGptOnboarding = async (force = false, agentId?: string | null) => {
     if (chatGptOnboardingRunRef.current) {
       return chatGptOnboardingRunRef.current;
@@ -3672,74 +3616,10 @@ export function MissionControlShell({
     }
   };
 
-  const openAddModelsDialog = (provider?: AddModelsProviderId | null) => {
-    setReturnToAgentModelId(null);
-    setInitialAddModelsProvider(normalizeAddModelsProviderId(provider));
-    setIsAddModelsDialogOpen(true);
-  };
-
-  const handleChatGptAccountSwitch = () => {
-    const agentId = resolveChatGptAuthAgentId(returnToAgentModelId ?? selectedAgent?.id);
-    setIsAddModelsDialogOpen(false);
-    setReturnToAgentModelId(null);
-    setInitialAddModelsProvider(null);
-    void runChatGptOnboarding(true, agentId);
-  };
-
-  const handleChatGptConnection = (force = false) => {
-    const agentId = resolveChatGptAuthAgentId(returnToAgentModelId ?? selectedAgent?.id);
-    setIsAddModelsDialogOpen(false);
-    setReturnToAgentModelId(null);
-    setInitialAddModelsProvider(null);
-    void runChatGptOnboarding(force, agentId);
-  };
-
-  const handleAddModelsProviderSnapshotReady = (nextSnapshot: MissionControlSnapshot) => {
-    setSnapshot(nextSnapshot);
-
-    if (!resolveOpenClawModelReady(nextSnapshot)) {
-      return;
-    }
-
-    setIsOnboardingForcedOpen(false);
-    setShowOnboardingReadyState(false);
-    setIsOnboardingDismissed(true);
-    setOnboardingStatusMessage(null);
-    setOnboardingResultMessage(null);
-    setModelOnboardingStatusMessage(null);
-    setModelOnboardingResultMessage(null);
-  };
-
-  const openAddModelsFromModelPicker = () => {
-    const agentId = agentModelRequest?.agentId ?? null;
-
-    setReturnToAgentModelId(agentId);
-    setAgentModelRequest(null);
-    setInitialAddModelsProvider(null);
-    setIsAddModelsDialogOpen(true);
-  };
-
-  const handleBackToAgentModelPicker = () => {
-    const agentId = returnToAgentModelId;
-
-    setIsAddModelsDialogOpen(false);
-    setReturnToAgentModelId(null);
-
-    if (agentId) {
-      setAgentModelRequest({
-        requestId: `agent-model-return:${agentId}:${Date.now()}`,
-        agentId
-      });
-    }
-  };
-
-  const handleAddModelsDialogOpenChange = (open: boolean) => {
-    setIsAddModelsDialogOpen(open);
-
-    if (!open) {
-      setReturnToAgentModelId(null);
-    }
-  };
+  const openAddModelsDialog = (provider?: string | null) => router.push(modelsHref(provider));
+  const openAgentModelProvider = (provider: string) => router.push(modelsHref(provider, selectedAgent?.id));
+  const openAddModelsFromModelPicker = (provider?: string | null) =>
+    router.push(modelsHref(provider, agentModelRequest?.agentId));
 
   const checkForUpdates = async () => {
     setIsCheckingForUpdates(true);
@@ -4409,7 +4289,7 @@ export function MissionControlShell({
             docsUrl: modelOnboardingDocsUrl
           }}
           modelSwitchFeedback={modelSwitchFeedback}
-          selectedAgentId={resolveChatGptAuthAgentId(returnToAgentModelId ?? selectedAgent?.id)}
+          selectedAgentId={resolveChatGptAuthAgentId(selectedAgent?.id)}
           selectedModelId={selectedOnboardingModelId}
           selectedThinking={selectedOnboardingThinking}
           discoveredModels={discoveredModels}
@@ -4469,19 +4349,6 @@ export function MissionControlShell({
         }}
       /> : null}
 
-      <AddModelsDialog
-        open={isAddModelsDialogOpen}
-        onOpenChange={handleAddModelsDialogOpenChange}
-        snapshot={snapshot}
-        initialProvider={initialAddModelsProvider}
-        agentId={returnToAgentModelId ?? selectedAgent?.id ?? null}
-        onConnectChatGPT={handleChatGptConnection}
-        onSwitchChatGptAccount={handleChatGptAccountSwitch}
-        onSnapshotChange={setSnapshot}
-        onProviderSnapshotReady={handleAddModelsProviderSnapshotReady}
-        onBack={returnToAgentModelId ? handleBackToAgentModelPicker : undefined}
-        surfaceTheme={surfaceTheme}
-      />
 
       <CreateAgentDialog
         open={isSidebarCreateAgentDialogOpen}
@@ -4657,7 +4524,7 @@ export function MissionControlShell({
             onRunModelRefresh={runModelRefresh}
             onRunModelDiscover={runModelDiscover}
             onRunModelSetDefault={runModelSetDefault}
-            onConnectModelProvider={runModelProviderLogin}
+            onConnectModelProvider={openAddModelsDialog}
             onOpenModelSetup={() => openSetupWizard()}
             onOpenAddModels={openAddModelsDialog}
             onOpenCreateAgent={() => {
@@ -4762,7 +4629,7 @@ export function MissionControlShell({
             onRunModelRefresh={runModelRefresh}
             onRunModelDiscover={runModelDiscover}
             onRunModelSetDefault={runModelSetDefault}
-            onConnectModelProvider={runModelProviderLogin}
+            onConnectModelProvider={openAddModelsDialog}
             onOpenModelSetup={() => openSetupWizard()}
             onOpenAddModels={openAddModelsDialog}
             onOpenCreateAgent={() => {
@@ -5133,7 +5000,7 @@ export function MissionControlShell({
             onRunModelRefresh={runModelRefresh}
             onRunModelDiscover={runModelDiscover}
             onRunModelSetDefault={runModelSetDefault}
-            onConnectModelProvider={runModelProviderLogin}
+            onConnectModelProvider={openAddModelsDialog}
             onOpenModelSetup={() => openSetupWizard()}
             onOpenAddModels={openAddModelsDialog}
             onOpenCreateAgent={() => {
@@ -5211,7 +5078,7 @@ export function MissionControlShell({
             onRunModelRefresh={runModelRefresh}
             onRunModelDiscover={runModelDiscover}
             onRunModelSetDefault={runModelSetDefault}
-            onConnectModelProvider={runModelProviderLogin}
+            onConnectModelProvider={openAddModelsDialog}
             onOpenModelSetup={() => openSetupWizard()}
             onOpenAddModels={openAddModelsDialog}
             onOpenCreateAgent={() => {
@@ -5304,9 +5171,7 @@ export function MissionControlShell({
             onRefresh={refresh}
             onSnapshotChange={setSnapshot}
             onConfigureAgentCapabilities={handleConfigureAgentCapabilities}
-            onConnectModelProvider={(provider) => {
-              void runModelProviderLogin(provider, { autoOpenTerminal: true, forceAuth: true });
-            }}
+            onConnectModelProvider={openAgentModelProvider}
             collapsed={!isInspectorOpen}
             onToggleCollapsed={() => setIsInspectorOpen((current) => !current)}
             onSelectScope={selectInspectorScope}
@@ -5668,7 +5533,7 @@ export function MissionControlShell({
               docsUrl: modelOnboardingDocsUrl
             }}
             modelSwitchFeedback={modelSwitchFeedback}
-            selectedAgentId={resolveChatGptAuthAgentId(returnToAgentModelId ?? selectedAgent?.id)}
+            selectedAgentId={resolveChatGptAuthAgentId(selectedAgent?.id)}
             selectedModelId={selectedOnboardingModelId}
             selectedThinking={selectedOnboardingThinking}
             discoveredModels={discoveredModels}
@@ -5737,19 +5602,6 @@ export function MissionControlShell({
           }}
         /> : null}
 
-      <AddModelsDialog
-        open={isAddModelsDialogOpen}
-        onOpenChange={handleAddModelsDialogOpenChange}
-        snapshot={snapshot}
-        initialProvider={initialAddModelsProvider}
-        agentId={returnToAgentModelId ?? selectedAgent?.id ?? null}
-        onConnectChatGPT={handleChatGptConnection}
-          onSwitchChatGptAccount={handleChatGptAccountSwitch}
-          onSnapshotChange={setSnapshot}
-          onProviderSnapshotReady={handleAddModelsProviderSnapshotReady}
-          onBack={returnToAgentModelId ? handleBackToAgentModelPicker : undefined}
-          surfaceTheme={surfaceTheme}
-        />
 
         <CreateAgentDialog
           open={isSidebarCreateAgentDialogOpen}

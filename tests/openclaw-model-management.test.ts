@@ -14,9 +14,41 @@ import {
   resolveModelAvailability
 } from "@/lib/openclaw/domains/model-management";
 import { normalizeModelsPayload } from "@/lib/openclaw/client/native-ws-gateway-payloads";
+import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { addModelManagementCatalogEntries } from "@/lib/openclaw/application/model-management-service";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import { formatModelProviderLabel, modelProviderPresentationRegistry } from "@/lib/openclaw/model-provider-registry";
 
 const rootDir = process.cwd();
+
+test("provider and catalog entry points preserve a safe employee context", () => {
+  const target = new URL(modelsHref("openai", "employee?x=1"), "https://agentos.example");
+  assert.equal(target.pathname, "/models");
+  assert.deepEqual([...target.searchParams.entries()], [["connect", "openai"], ["agent", "employee?x=1"]]);
+  assert.equal(modelsHref(), "/models?view=all");
+});
+
+test("Models registers only ready native catalog models from the selected provider", async (context) => {
+  const writes: Array<{ key: string; value: unknown }> = [];
+  setOpenClawAdapterForTesting({
+    listModels: async () => ({ models: [
+      { key: "openai/test-ready", available: true },
+      { key: "openai/test-disabled", available: true, disabled: true },
+      { key: "anthropic/test-other", available: true }
+    ] }),
+    getConfig: async () => ({ model: { primary: "openai/existing" } }),
+    setConfig: async (key: string, value: unknown) => { writes.push({ key, value }); }
+  } as unknown as OpenClawAdapter);
+  context.after(() => setOpenClawAdapterForTesting(null));
+
+  await assert.rejects(() => addModelManagementCatalogEntries("openai", ["openai/test-disabled", "anthropic/test-other"]), /could not verify/);
+  assert.deepEqual(writes, []);
+  await addModelManagementCatalogEntries("openai", ["openai/test-ready"]);
+  assert.deepEqual(writes, [{
+    key: "agents.defaults",
+    value: { model: { primary: "openai/existing" }, models: { "openai/test-ready": {} } }
+  }]);
+});
 
 test("provider registrations use the native scoped model identity", () => {
   assert.deepEqual(
@@ -363,7 +395,7 @@ test("the global Models UX does not use agents.defaults.models as an allowlist",
   );
 
   assert.match(serviceSource, /reserved for the native[\s\S]*OpenClaw alias\/settings surface/);
-  assert.match(pageSource, /Connect Provider/);
+  assert.match(pageSource, /Connect provider/);
   assert.match(pageSource, /Fallbacks/);
   assert.match(pageSource, /Model access policy/);
   assert.doesNotMatch(pageSource, /Session Model Overrides/);

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 
 import {
   getOpenClawAdapter,
@@ -42,6 +43,7 @@ type SetupStartInput = {
   workspace?: string;
   signal?: AbortSignal;
   nativeOnly?: boolean;
+  presentDeviceCodes?: boolean;
   onGatewayStep?: (step: ModelSetupWizardStep) => void;
 };
 
@@ -73,13 +75,21 @@ export async function startModelSetupWizard(input: SetupStartInput) {
     ...(input.agentId ? { agentId: input.agentId } : {}),
     ...(input.workspace ? { workspace: input.workspace } : {})
   };
+  let presentedDeviceCode: string | undefined;
   const lifecycle = new ModelSetupWizardLifecycle(
     sessionId,
     createWizardTransport(captured.adapter, input.method, params, input.nativeOnly),
     {
       startWaitMs: SETUP_START_WAIT_TIMEOUT_MS,
       signal: input.signal,
-      onGatewayStep: input.onGatewayStep
+      onGatewayStep(step) {
+        input.onGatewayStep?.(step);
+        const code = step.deviceCode?.code;
+        if (input.presentDeviceCodes && code && code !== presentedDeviceCode) {
+          presentedDeviceCode = code;
+          return "pause";
+        }
+      }
     }
   );
   pendingStarts.set(sessionId, { lifecycle, ownerActorId: input.actorId });
@@ -103,6 +113,37 @@ export async function startModelSetupWizard(input: SetupStartInput) {
     if (lifecycle.phase !== "abandoned-awaiting-cleanup") pendingStarts.delete(sessionId);
     throw error;
   }
+}
+
+const savedSignInCandidatesSchema = z.object({ candidates: z.array(z.unknown()) });
+const savedSignInCandidateSchema = z.object({
+  kind: z.string(),
+  label: z.string(),
+  modelRef: z.string().regex(/^openai\/[\w.-]+$/)
+});
+
+export async function startSavedChatGptSignIn({ profileId, actorId, agentId, signal }: {
+  profileId: string;
+  actorId: string;
+  agentId?: string;
+  signal?: AbortSignal;
+}) {
+  if (!/^openai:setup-[\da-f-]{36}$/i.test(profileId)) {
+    throw new Error("Choose a staged ChatGPT sign-in.");
+  }
+  const adapter = getOpenClawAdapter();
+  const native = adapter.getGatewaySurfacePort?.();
+  if (!native?.canProbeNativeGateway()) throw new Error("Native OpenClaw setup is unavailable.");
+  const discovered = savedSignInCandidatesSchema.parse(await native.probeNativeGateway(
+    "openclaw.setup.detect", agentId ? { agentId } : {}, { signal, timeoutMs: 12_000 }
+  ));
+  const kind = `saved-auth:${encodeURIComponent(profileId)}`;
+  const candidate = discovered.candidates.map((entry) => savedSignInCandidateSchema.safeParse(entry)).find((entry) =>
+    entry.success && entry.data.kind === kind && /^Saved Sign in with ChatGPT(?: \(Beta\))? sign-in$/i.test(entry.data.label));
+  if (!candidate?.success) throw new Error("OpenClaw did not report this staged ChatGPT sign-in.");
+  return startModelSetupWizard({
+    method: "openclaw.setup.activate.start", kind, modelRef: candidate.data.modelRef, actorId, agentId, signal, nativeOnly: true
+  });
 }
 
 function requiredAuthChoice(value: string | undefined) {

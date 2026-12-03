@@ -215,7 +215,8 @@ const surfaceDefinitions: SurfaceDefinition[] = [
     ],
     agentOsComponents: [
       "app/models/page.tsx",
-      "components/mission-control/add-models/add-models-dialog.tsx",
+      "components/operations/models/models-page-content.tsx",
+      "components/operations/models/connect-provider-dialog.tsx",
       "components/mission-control/agent-model-picker-dialog.tsx"
     ],
     probes: [

@@ -16,7 +16,8 @@ import {
   Wrench
 } from "lucide-react";
 
-import { AddModelsDialog } from "@/components/mission-control/add-models/add-models-dialog";
+import { useRouter } from "next/navigation";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import { AgentCapabilityEditorDialog } from "@/components/mission-control/agent-capability-editor-dialog";
 import { AgentModelPickerDialog } from "@/components/mission-control/agent-model-picker-dialog";
 import { AgentChannelsSection } from "@/components/operations/agents/agent-channels-section";
@@ -118,8 +119,7 @@ export function AgentDetailPageContent({
   const [modelOpen, setModelOpen] = useState(false);
   const [capabilityOpen, setCapabilityOpen] = useState(false);
   const [capabilityFocus, setCapabilityFocus] = useState<"skills" | "tools">("skills");
-  const [addModelsOpen, setAddModelsOpen] = useState(false);
-  const [modelProviderToConnect, setModelProviderToConnect] = useState<AddModelsProviderId | null>(null);
+  const router = useRouter();
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const capabilities = useWorkerEffectiveCapabilities({ agentId: agent?.id, enabled: tab === "capabilities" || tab === "overview" });
   const [capabilityFocusId, setCapabilityFocusId] = useState(initialCapabilityFocus);
@@ -189,16 +189,7 @@ export function AgentDetailPageContent({
     setCapabilityFocus(focus);
     setCapabilityOpen(true);
   };
-  const openAddModels = (provider?: AddModelsProviderId | null) => {
-    setModelProviderToConnect(provider ?? null);
-    setAddModelsOpen(true);
-  };
-  const handleAddModelsOpenChange = (open: boolean) => {
-    setAddModelsOpen(open);
-    if (!open) {
-      setModelProviderToConnect(null);
-    }
-  };
+  const openAddModels = (provider?: AddModelsProviderId | null) => router.push(modelsHref(provider, agent.id));
   return (
     <>
       <OperationsPageLayout
@@ -323,7 +314,6 @@ export function AgentDetailPageContent({
         surfaceTheme={surfaceTheme}
       />
       <AgentModelPickerDialog open={modelOpen} agentId={agent.id} snapshot={rootSnapshot} onOpenChange={setModelOpen} onSnapshotChange={(updater) => setSnapshot((current) => updater(current))} onRefresh={refresh} onOpenAddModels={openAddModels} surfaceTheme={surfaceTheme} />
-      <AddModelsDialog open={addModelsOpen} onOpenChange={handleAddModelsOpenChange} snapshot={rootSnapshot} initialProvider={modelProviderToConnect} onSnapshotChange={setSnapshot} surfaceTheme={surfaceTheme} />
       <AgentCapabilityEditorDialog workforce open={capabilityOpen} agentId={agent.id} initialFocus={capabilityFocus} snapshot={rootSnapshot} onOpenChange={setCapabilityOpen} onSnapshotChange={(updater) => setSnapshot((current) => updater(current))} onRefresh={refresh} surfaceTheme={surfaceTheme} />
       <MissionDispatchDialog open={dispatchOpen} agent={agentView} onOpenChange={setDispatchOpen} onSubmitted={refresh} />
     </>

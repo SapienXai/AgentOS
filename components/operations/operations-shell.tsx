@@ -7,7 +7,8 @@ import { CreateAgentDialog } from "@/components/mission-control/create-agent-dia
 import {
   AGENT_CREATION_SNAPSHOT_RECONCILIATION_DELAYS_MS
 } from "@/components/mission-control/agent-creation-progress.utils";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import { WorkforceMobileNavigation } from "@/components/mission-control/workforce-mobile-navigation";
 import { MissionSidebar } from "@/components/mission-control/sidebar";
 import { WorkspaceIntelligenceStatusIndicator } from "@/components/mission-control/workspace-intelligence-status-indicator";
@@ -29,7 +30,6 @@ import {
 } from "@/components/mission-control/mission-control-shell.utils";
 import { scopeMissionControlSnapshot } from "@/components/operations/operations-data";
 import { OperationsTopBar } from "@/components/operations/operations-ui";
-import { toast } from "@/components/ui/sonner";
 import { useSurfaceTheme } from "@/components/ui/surface-theme-provider";
 import { useMissionControlData } from "@/hooks/use-mission-control-data";
 import type { MissionControlSnapshot, WorkspaceCreateResult, WorkspacePlanDeployResult, WorkspaceRecord } from "@/lib/agentos/contracts";
@@ -114,6 +114,7 @@ export function OperationsShell({
   children: (context: OperationsShellContext) => ReactNode;
 }) {
   const teamPage = usePathname() === "/team";
+  const router = useRouter();
   const { snapshot, connectionState, hasReceivedLiveSnapshot, attentionRefreshGeneration, refresh, refreshSnapshot, setSnapshot } = useMissionControlData(initialSnapshot);
   const { surfaceTheme, toggleSurfaceTheme } = useSurfaceTheme();
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(
@@ -428,12 +429,12 @@ export function OperationsShell({
           onToggleCollapsed={handleSidebarPinToggle}
           onSelectWorkspace={setActiveWorkspaceId}
           onRefresh={refresh}
-          onRunModelRefresh={() => toast.message("Model refresh is available from Mission Control setup.")}
-          onRunModelDiscover={() => toast.message("Model discovery is available from Mission Control setup.")}
-          onRunModelSetDefault={() => toast.message("Default model changes are not exposed on this page yet.")}
-          onConnectModelProvider={(provider) => toast.message(`Open ${provider} setup from Mission Control to connect it.`)}
-          onOpenModelSetup={() => toast.message("Model setup opens from Mission Control.")}
-          onOpenAddModels={() => toast.message("Add Models opens from Mission Control.")}
+          onRunModelRefresh={() => router.push("/models")}
+          onRunModelDiscover={() => router.push(modelsHref())}
+          onRunModelSetDefault={() => router.push("/models")}
+          onConnectModelProvider={(provider) => router.push(modelsHref(provider))}
+          onOpenModelSetup={() => router.push("/models")}
+          onOpenAddModels={() => router.push(modelsHref())}
           onOpenCreateAgent={() => {
             setSidebarExpanded(true);
             setIsCreateAgentDialogOpen(true);
@@ -492,12 +493,12 @@ export function OperationsShell({
           onToggleCollapsed={() => setMobileSidebarOpen((current) => !current)}
           onSelectWorkspace={setActiveWorkspaceId}
           onRefresh={refresh}
-          onRunModelRefresh={() => toast.message("Model refresh is available from Mission Control setup.")}
-          onRunModelDiscover={() => toast.message("Model discovery is available from Mission Control setup.")}
-          onRunModelSetDefault={() => toast.message("Default model changes are not exposed on this page yet.")}
-          onConnectModelProvider={(provider) => toast.message(`Open ${provider} setup from Mission Control to connect it.`)}
-          onOpenModelSetup={() => toast.message("Model setup opens from Mission Control.")}
-          onOpenAddModels={() => toast.message("Add Models opens from Mission Control.")}
+          onRunModelRefresh={() => router.push("/models")}
+          onRunModelDiscover={() => router.push(modelsHref())}
+          onRunModelSetDefault={() => router.push("/models")}
+          onConnectModelProvider={(provider) => router.push(modelsHref(provider))}
+          onOpenModelSetup={() => router.push("/models")}
+          onOpenAddModels={() => router.push(modelsHref())}
           onOpenCreateAgent={() => {
             setMobileSidebarOpen(false);
             setIsCreateAgentDialogOpen(true);

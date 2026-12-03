@@ -2,11 +2,12 @@ import "server-only";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { listOpenClawModels } from "@/lib/openclaw/application/catalog-service";
+import { addOpenClawModelsToConfig } from "@/lib/openclaw/application/model-provider-state-service";
 import type {
   OpenClawModelAuthLogoutPayload,
   OpenClawModelAuthStatusPayload
 } from "@/lib/openclaw/client/types";
-import { formatModelProviderLabel, modelProviderPresentationRegistry } from "@/lib/openclaw/model-provider-registry";
+import { formatModelProviderLabel, isAddModelsProviderId, isBuiltInAddModelsProviderId, modelProviderPresentationRegistry } from "@/lib/openclaw/model-provider-registry";
 import { normalizeOpenAiModelId } from "@/lib/openclaw/domains/model-provider-connection";
 import type {
   ModelManagementAuthProfile,
@@ -253,7 +254,7 @@ export async function readModelManagementState(
     auth,
     setup,
     outcomes: catalogResult.value.providerOutcomes ?? [],
-    configuredProviderIds: readConfiguredProviderIds(configResult.ok ? configResult.value.providers : null)
+    providerConfigs: configResult.ok ? configResult.value.providers : null
   });
 
   return {
@@ -281,6 +282,19 @@ export async function readModelManagementState(
       configWarning: configResult.ok ? null : "OpenClaw configuration could not be read; defaults may be incomplete."
     }
   };
+}
+
+export async function addModelManagementCatalogEntries(provider: string, modelIds: string[]) {
+  if (!isAddModelsProviderId(provider)) throw new Error("OpenClaw does not support this provider.");
+  const catalog = await listOpenClawModels({ view: "all", provider }, { timeoutMs: 20_000 });
+  const selectable = new Set(catalog.models.filter((model) =>
+    model.available === true && !model.missing && !model.disabled && !model.deprecated
+  ).map((model) => normalizeOpenAiModelId(model.key)));
+  const ids = [...new Set(modelIds.map(normalizeOpenAiModelId))];
+  if (ids.some((id) => !id.startsWith(`${provider}/`) || !selectable.has(id))) {
+    throw new Error("OpenClaw could not verify one of the selected models. Refresh the catalog and try again.");
+  }
+  await addOpenClawModelsToConfig(provider, ids);
 }
 
 export async function setModelManagementDefault(modelId: string) {
@@ -378,13 +392,13 @@ function buildProviders(input: {
   auth: OpenClawModelAuthStatusPayload | null;
   setup: SetupMetadata | null;
   outcomes: Array<{ provider: string; profileId?: string; status: string }>;
-  configuredProviderIds: string[];
+  providerConfigs: JsonRecord | null;
 }): ModelManagementProvider[] {
   const providerIds = new Set<string>();
   for (const model of input.models) providerIds.add(model.provider);
   for (const outcome of input.auth?.providers ?? []) if (outcome.provider) providerIds.add(outcome.provider);
   for (const capability of input.auth?.providerCapabilities ?? []) if (capability.provider) providerIds.add(capability.provider);
-  for (const provider of input.configuredProviderIds) providerIds.add(provider);
+  for (const provider of readConfiguredProviderIds(input.providerConfigs)) providerIds.add(provider);
   for (const outcome of input.outcomes) if (outcome.provider) providerIds.add(outcome.provider);
   for (const choice of input.setup?.manualProviders ?? []) if (choice.brandId || choice.id) providerIds.add(choice.brandId ?? choice.id.split("-", 1)[0] ?? choice.id);
   for (const option of input.setup?.authOptions ?? []) if (option.brandId) providerIds.add(option.brandId);
@@ -407,16 +421,16 @@ function buildProviders(input: {
     }] : []);
     const setupMethods = resolveSetupMethods(id, input.setup);
     const prepareOptions = resolvePrepareOptions(id, input.setup);
+    const config = input.providerConfigs?.[id];
+    const customConnection = !isBuiltInAddModelsProviderId(id) && isRecord(config) && !setupMethods.length && !prepareOptions.length
+      ? { baseUrl: safeProviderEndpoint(config.baseUrl ?? config.baseURL), api: typeof config.api === "string" ? config.api : null }
+      : undefined;
     const status = resolveProviderStatus(auth?.status, outcomeByProvider.get(id), models, profiles, id);
     return {
       id,
       name: modelProviderPresentationRegistry[id]?.displayName || auth?.displayName || formatModelProviderLabel(id),
       status,
-      authMethods: setupMethods.length ? setupMethods : profiles.map((profile) => ({
-        id: profile.type,
-        label: formatAuthType(profile.type),
-        kind: toAuthKind(profile.type)
-      })),
+      authMethods: setupMethods,
       prepareOptions,
       profiles,
       modelCount: models.length,
@@ -425,6 +439,7 @@ function buildProviders(input: {
       source: "openclaw" as const,
       setupAvailable: setupMethods.length > 0 || prepareOptions.length > 0 || capabilityByProvider.has(id),
       canLogout: profiles.some((profile) => profile.logoutSupported),
+      ...(customConnection ? { customConnection } : {}),
       ...(outcomeByProvider.has(id) ? { nativeOutcome: outcomeByProvider.get(id) } : {}),
       presentation: {
         ...(modelProviderPresentationRegistry[id]?.accent ? { accent: modelProviderPresentationRegistry[id].accent } : {})
@@ -433,6 +448,17 @@ function buildProviders(input: {
   });
 
   return providers.sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function safeProviderEndpoint(value: unknown) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash) return url.href;
+  } catch {
+    // OpenClaw can configure the endpoint through an environment reference.
+  }
+  return null;
 }
 
 function resolveSetupMethods(providerId: string, setup: SetupMetadata | null) {
@@ -466,10 +492,11 @@ function resolveProviderStatus(
   providerId: string
 ): ModelManagementProvider["status"] {
   const auth = authStatus?.toLowerCase();
-  if (auth === "expired" || auth === "missing" || auth === "expiring") return "needs-attention";
+  if (outcome === "ready" || (models.some((model) => model.availability === "ready") &&
+    (auth === "ok" || auth === "static" || auth === "expiring"))) return "connected";
   if (outcome === "auth-rejected") return "needs-attention";
+  if (auth === "expired" || auth === "missing" || auth === "expiring") return "needs-attention";
   if (outcome === "unavailable") return "unavailable";
-  if (outcome === "ready") return "connected";
   if (auth === "ok" || auth === "static" || profiles.some((profile) => ["ok", "static", "expiring"].includes(profile.status))) return "connected";
   if (providerId === "ollama" && models.some((model) => model.available === true)) return "connected";
   if (models.length > 0 && models.every((model) => model.available === false)) return "unavailable";
@@ -551,17 +578,6 @@ function requiredText(value: string, message: string) {
   const normalized = value.trim();
   if (!normalized) throw new Error(message);
   return normalized;
-}
-
-function formatAuthType(value: string) {
-  return value === "api_key" ? "API key" : value === "oauth" ? "OAuth" : value === "token" ? "Token" : value;
-}
-
-function toAuthKind(value: string): "api-key" | "oauth" | "device-code" | "other" {
-  if (value === "api_key") return "api-key";
-  if (value === "oauth") return "oauth";
-  if (value === "device-code") return "device-code";
-  return "other";
 }
 
 function readArray(value: unknown) {

@@ -3,14 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, Copy, KeyRound, Link2, LoaderCircle, Plus, Settings2, X } from "lucide-react";
 
+import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
+import { ProviderLogo } from "@/components/mission-control/provider-logo";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/sonner";
 import {
   answerForModelSetupWizardStep,
   initialModelSetupWizardValue,
+  resolveModelSetupSignInUrl,
   toggleModelSetupWizardSelection,
   wizardStateFromResult,
   type ModelSetupWizardResult,
@@ -18,6 +20,7 @@ import {
   type ModelSetupWizardStep
 } from "@/lib/openclaw/domains/model-setup-wizard";
 import { presentModelProviderSetupHint, type ModelManagementProvider } from "@/lib/openclaw/domains/model-management";
+import { validateOpenClawSiwcAuthorizationUrl } from "@/lib/openclaw/siwc-onboarding";
 import { cn } from "@/lib/utils";
 
 type ActiveWizard = {
@@ -27,7 +30,26 @@ type ActiveWizard = {
   state: ModelSetupWizardState;
 };
 
-type ActionResponse = { error?: string; sessionId?: string; wizard?: ModelSetupWizardResult };
+type CustomRemovalImpact = {
+  blockedReason?: string | null;
+  modelCount: number;
+  employeeCount: number;
+  defaultModelAffected: boolean;
+  replacementModel?: string | null;
+};
+
+type ActionResponse = { error?: string; sessionId?: string; wizard?: ModelSetupWizardResult; impact?: CustomRemovalImpact };
+
+async function requestProviderAction(body: Record<string, unknown>) {
+  const response = await fetch("/api/models/management", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const payload = (await response.json().catch(() => null)) as ActionResponse | null;
+  if (!response.ok || !payload) throw new Error(payload?.error || "OpenClaw could not complete provider setup.");
+  return payload;
+}
 
 export function ConnectProviderDialog({
   open,
@@ -35,16 +57,26 @@ export function ConnectProviderDialog({
   onOpenChange,
   onComplete,
   surfaceTheme = "dark",
-  canManageSecrets = true
+  canManageSecrets = true,
+  initialProviderId,
+  agentId,
+  agentName,
+  onCloseAutoFocus,
+  affectedModels = []
 }: {
   open: boolean;
   providers: ModelManagementProvider[];
   onOpenChange: (open: boolean) => void;
-  onComplete: () => Promise<void> | void;
+  onComplete: (modelRef?: string) => Promise<boolean | undefined>;
   surfaceTheme?: "dark" | "light";
   canManageSecrets?: boolean;
+  initialProviderId?: string;
+  agentId?: string;
+  agentName?: string;
+  onCloseAutoFocus?: (event: Event) => void;
+  affectedModels?: Array<{ name: string; provider: string; linkedAgents: number; isDefault: boolean; isFallback: boolean }>;
 }) {
-  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(initialProviderId && initialProviderId !== "custom" ? initialProviderId : null);
   const [authChoice, setAuthChoice] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -53,7 +85,10 @@ export function ConnectProviderDialog({
   const wizardSessionRef = useRef<string | null>(null);
   const wizardGenerationRef = useRef(0);
   const [wizardValue, setWizardValue] = useState<unknown>("");
-  const [advanced, setAdvanced] = useState(false);
+  const [advanced, setAdvanced] = useState(initialProviderId === "custom");
+  const [disconnectTarget, setDisconnectTarget] = useState<{ profileId?: string } | null>(null);
+  const [providerSearch, setProviderSearch] = useState("");
+  const [removalImpact, setRemovalImpact] = useState<CustomRemovalImpact | null>(null);
   const [customProviderId, setCustomProviderId] = useState("");
   const [customBaseUrl, setCustomBaseUrl] = useState("");
   const [customApiKey, setCustomApiKey] = useState("");
@@ -61,8 +96,10 @@ export function ConnectProviderDialog({
 
   const selectedProvider = providers.find((provider) => provider.id === selectedProviderId) ?? null;
   const selectableProviders = useMemo(
-    () => providers.filter((provider) => provider.setupAvailable || provider.authMethods.length > 0 || provider.prepareOptions.length > 0),
-    [providers]
+    () => providers.filter((provider) => (provider.setupAvailable || provider.authMethods.length > 0 ||
+      provider.prepareOptions.length > 0 || provider.profiles.length > 0 || provider.customConnection) &&
+      `${provider.name} ${provider.id}`.toLowerCase().includes(providerSearch.trim().toLowerCase())),
+    [providers, providerSearch]
   );
 
   useEffect(() => {
@@ -70,33 +107,41 @@ export function ConnectProviderDialog({
       setSelectedProviderId(null);
       setAuthChoice(null);
       setApiKey("");
+      setBusy(false);
       setError(null);
       setWizard(null);
       setWizardValue("");
       wizardSessionRef.current = null;
       wizardGenerationRef.current += 1;
       setAdvanced(false);
+      setDisconnectTarget(null);
+      setRemovalImpact(null);
+      setProviderSearch("");
     }
   }, [open]);
 
+  useEffect(() => () => {
+    const sessionId = wizardSessionRef.current;
+    wizardGenerationRef.current += 1;
+    wizardSessionRef.current = null;
+    if (sessionId) {
+      void requestProviderAction({ action: "wizard-cancel", sessionId }).catch(() => undefined);
+    }
+  }, []);
+
   const runAction = async (body: Record<string, unknown>) => {
+    const generation = wizardGenerationRef.current;
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch("/api/models/management", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
-      const payload = (await response.json().catch(() => null)) as ActionResponse | null;
-      if (!response.ok || !payload) throw new Error(payload?.error || "OpenClaw could not complete provider setup.");
-      return payload;
+      return await requestProviderAction(body);
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "OpenClaw could not complete provider setup.";
-      setError(message);
+      if (wizardGenerationRef.current === generation) {
+        setError(cause instanceof Error ? cause.message : "OpenClaw could not complete provider setup.");
+      }
       throw cause;
     } finally {
-      setBusy(false);
+      if (wizardGenerationRef.current === generation) setBusy(false);
     }
   };
 
@@ -106,12 +151,20 @@ export function ConnectProviderDialog({
       setWizard({ ...active, state: { phase: "error", message: active.flow === "prepare" ? "OpenClaw prepared this model, but live activation has not completed." : "OpenClaw did not verify this provider connection yet." } });
       return;
     }
-    await onComplete();
+    const modelReady = await onComplete(state.modelActivation?.modelRef);
+    if (wizardSessionRef.current !== active.sessionId) return;
     if (state.gatewayRestartRequired) {
+      wizardSessionRef.current = null;
       toast.info("Connection saved.", { description: "OpenClaw needs to restart before this model is ready." });
       return;
     }
-    toast.success("Provider connected.", { description: "OpenClaw verified the provider and model." });
+    wizardSessionRef.current = null;
+    if (modelReady === true) {
+      toast.success("Provider connected.", { description: "OpenClaw reports this model is ready." });
+    } else {
+      toast.info("Sign-in saved.", { description: modelReady === false ?
+        "OpenClaw still reports this model as unavailable." : "Model availability could not be verified." });
+    }
     onOpenChange(false);
   };
 
@@ -135,14 +188,17 @@ export function ConnectProviderDialog({
       const payload = await runAction({
         action: "start-activation",
         kind: `provider-auto:${encodeURIComponent(active.authChoice)}`,
-        modelRef: nextState.preparedModelRef
+        modelRef: nextState.preparedModelRef,
+        ...(agentId ? { agentId } : {})
       });
-      if (!payload.sessionId || !payload.wizard) {
-        setWizard({ ...nextActive, state: { phase: "error", message: "OpenClaw prepared the model, but activation could not be started." } });
+      if (wizardSessionRef.current !== active.sessionId) {
+        if (payload.sessionId) {
+          await requestProviderAction({ action: "wizard-cancel", sessionId: payload.sessionId }).catch(() => undefined);
+        }
         return;
       }
-      if (wizardSessionRef.current !== active.sessionId) {
-        await runAction({ action: "wizard-cancel", sessionId: payload.sessionId }).catch(() => undefined);
+      if (!payload.sessionId || !payload.wizard) {
+        setWizard({ ...nextActive, state: { phase: "error", message: "OpenClaw prepared the model, but activation could not be started." } });
         return;
       }
       wizardSessionRef.current = payload.sessionId;
@@ -158,10 +214,15 @@ export function ConnectProviderDialog({
   const startWizard = async (flow: ActiveWizard["flow"], body: Record<string, unknown>, choice: string) => {
     const generation = ++wizardGenerationRef.current;
     try {
-      const payload = await runAction(body);
-      if (!payload.sessionId || !payload.wizard) throw new Error("OpenClaw did not return a provider setup session.");
+      const payload = await runAction({ ...body, ...(agentId ? { agentId } : {}) });
       if (wizardGenerationRef.current !== generation) {
-        await runAction({ action: "wizard-cancel", sessionId: payload.sessionId }).catch(() => undefined);
+        if (payload.sessionId) {
+          await requestProviderAction({ action: "wizard-cancel", sessionId: payload.sessionId }).catch(() => undefined);
+        }
+        return;
+      }
+      if (!payload.sessionId || !payload.wizard) {
+        setError("OpenClaw did not return a provider setup session.");
         return;
       }
       wizardSessionRef.current = payload.sessionId;
@@ -195,7 +256,11 @@ export function ConnectProviderDialog({
     if (wizardSessionRef.current !== active.sessionId) return;
     try {
       const payload = await runAction({ action: "wizard-next", sessionId: active.sessionId, ...(answer ? { answer } : {}) });
-      if (!payload.wizard) throw new Error("OpenClaw did not return the next provider setup state.");
+      if (wizardSessionRef.current !== active.sessionId) return;
+      if (!payload.wizard) {
+        setError("OpenClaw did not return the next provider setup state.");
+        return;
+      }
       await applyWizardResult(active, payload.wizard);
     } catch {
       // The actionable error remains visible inside the dialog.
@@ -203,12 +268,17 @@ export function ConnectProviderDialog({
   };
 
   const cancelWizard = async () => {
-    const sessionId = wizard?.sessionId;
+    const sessionId = wizardSessionRef.current;
     wizardGenerationRef.current += 1;
     wizardSessionRef.current = null;
     setWizard(null);
     setWizardValue("");
-    if (sessionId) await runAction({ action: "wizard-cancel", sessionId }).catch(() => undefined);
+    if (sessionId) {
+      await runAction({ action: "wizard-cancel", sessionId }).catch(() => undefined);
+    } else {
+      setBusy(false);
+      setError(null);
+    }
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -222,6 +292,46 @@ export function ConnectProviderDialog({
       }
     }
     onOpenChange(nextOpen);
+  };
+
+  const disconnect = async () => {
+    if (!selectedProvider || !disconnectTarget) return;
+    try {
+      await runAction({
+        action: "logout",
+        provider: selectedProvider.id,
+        ...(agentId ? { agentId } : {}),
+        ...(disconnectTarget.profileId ? { profileIds: [disconnectTarget.profileId] } : {})
+      });
+      toast.success(disconnectTarget.profileId ? "Account disconnected." : `${selectedProvider.name} disconnected.`);
+      setDisconnectTarget(null);
+      await onComplete();
+    } catch {
+      // Keep the failure next to the confirmation action.
+    }
+  };
+
+  const saveCustomConnection = async (action: Record<string, unknown>, success: string) => {
+    if (!selectedProvider?.customConnection) return false;
+    try {
+      await runAction({ ...action, provider: selectedProvider.id });
+      toast.success(success);
+      await onComplete();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const reviewCustomRemoval = async () => {
+    if (!selectedProvider?.customConnection) return;
+    try {
+      const { impact } = await runAction({ action: "inspect-custom-provider-removal", provider: selectedProvider.id });
+      if (impact) setRemovalImpact(impact);
+      else setError("OpenClaw did not return a removal preview.");
+    } catch {
+      // The error is visible alongside the provider controls.
+    }
   };
 
   const saveCustomProvider = async () => {
@@ -244,36 +354,155 @@ export function ConnectProviderDialog({
   };
 
   const isLight = surfaceTheme === "light";
+  const providerImpact = affectedModels.filter((model) => model.provider === selectedProvider?.id);
+  const defaultImpact = providerImpact.find((model) => model.isDefault);
+  const fallbackImpact = providerImpact.filter((model) => model.isFallback).length;
   const activeStep = wizard?.state.phase === "step" && wizard.state.step ? wizard.state.step : undefined;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent closeClassName="right-3 top-[max(0.75rem,env(safe-area-inset-top))] sm:right-4 sm:top-4" className={cn("flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none border-0 p-0 sm:h-[min(88dvh,760px)] sm:max-h-[88dvh] sm:w-[min(720px,calc(100vw-32px))] sm:max-w-[720px] sm:rounded-[24px] sm:border", isLight ? "bg-card text-card-foreground" : "border-white/10 bg-[#080b15] text-white")}>
-        <DialogHeader className={cn("shrink-0 border-b px-5 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))] pr-14", isLight ? "border-border" : "border-white/10")}>
-          <DialogTitle className="text-lg">Connect a provider</DialogTitle>
-          <DialogDescription>OpenClaw decides which authentication methods and models this workspace supports.</DialogDescription>
-        </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-          {wizard ? <WizardStepView busy={busy} state={wizard.state} value={wizardValue} onValueChange={setWizardValue} onBack={() => void cancelWizard()} onAnswer={(value, includeValue = true) => { if (!activeStep) return; const normalized = answerForModelSetupWizardStep(activeStep, value); void advanceWizard({ stepId: activeStep.id, ...(includeValue ? { value: normalized } : {}) }); }} /> : advanced ? <CustomProviderForm busy={busy} providerId={customProviderId} baseUrl={customBaseUrl} apiKey={customApiKey} modelId={customModelId} onChange={{ setProviderId: setCustomProviderId, setBaseUrl: setCustomBaseUrl, setApiKey: setCustomApiKey, setModelId: setCustomModelId }} onSave={() => void saveCustomProvider()} onBack={() => setAdvanced(false)} /> : selectedProvider ? <ProviderAuthChooser provider={selectedProvider} busy={busy} authChoice={authChoice} apiKey={apiKey} error={error} onBack={() => { setSelectedProviderId(null); setAuthChoice(null); setError(null); }} onAuthChoice={setAuthChoice} onApiKey={setApiKey} onConnectApiKey={() => void connectWithApiKey()} onStartInteractive={() => void startInteractiveAuth()} onStartPrepare={(option) => void startPrepare(option)} /> : <div className="space-y-4">
+    <MissionControlDialogShell open={open} onOpenChange={handleOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus} variant="quiet" surfaceTheme={surfaceTheme}
+      contentClassName="sm:w-[min(90vw,660px)]" bodyClassName="p-4 sm:p-5"
+      title={removalImpact ? "Remove custom provider" : disconnectTarget ? "Disconnect credential" : "Connect a provider"}
+      description={agentName ? `Connection for ${agentName}` : "Connections are managed by OpenClaw."}
+      footer={wizard ? (
+        <>
+          <span className="text-xs text-muted-foreground">Credentials stay in OpenClaw.</span>
+          <Button type="button" variant="secondary" size="sm" className="min-h-10" onClick={() => void cancelWizard()}>
+            <X aria-hidden="true" className="mr-1.5 size-3.5" />Cancel
+          </Button>
+        </>
+      ) : null}>
+          {removalImpact && selectedProvider ? (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-lg font-semibold">Remove {selectedProvider.name}?</h3>
+                <p className="mt-1 text-sm text-muted-foreground">OpenClaw will remove this provider and {removalImpact.modelCount} configured models.</p>
+              </div>
+              {removalImpact.defaultModelAffected || removalImpact.employeeCount ? (
+                <p className="rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+                  {removalImpact.defaultModelAffected ? "The default model is affected. " : ""}
+                  {removalImpact.employeeCount ? `${removalImpact.employeeCount} employees are affected. ` : ""}
+                  {removalImpact.replacementModel ? `Replacement model: ${removalImpact.replacementModel}` : ""}
+                </p>
+              ) : null}
+              {error || removalImpact.blockedReason ? <ErrorNotice message={error || removalImpact.blockedReason || ""} /> : null}
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" onClick={() => { setError(null); setRemovalImpact(null); }} disabled={busy}>Back</Button>
+                <Button type="button" variant="destructive" disabled={busy || Boolean(removalImpact.blockedReason)} onClick={async () => {
+                  if (await saveCustomConnection({ action: "remove-custom-provider", confirmed: true }, "Provider removed.")) {
+                    setRemovalImpact(null);
+                    setSelectedProviderId(null);
+                  }
+                }}>{busy ? "Removing…" : "Remove provider"}</Button>
+              </div>
+            </div>
+          ) : disconnectTarget && selectedProvider ? (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-lg font-semibold">Disconnect {disconnectTarget.profileId ? "this account" : selectedProvider.name}?</h3>
+                <p className="mt-1 text-sm text-muted-foreground">OpenClaw will remove the selected credential.</p>
+              </div>
+              {defaultImpact || fallbackImpact || providerImpact.some((model) => model.linkedAgents > 0) ? (
+                <div className="space-y-1 rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+                  {defaultImpact ? <p>{defaultImpact.name} is the default model.</p> : null}
+                  {fallbackImpact ? <p>{fallbackImpact} fallback models use this provider.</p> : null}
+                  {providerImpact.some((model) => model.linkedAgents > 0) ? <p>Employees use models from this provider.</p> : null}
+                </div>
+              ) : null}
+              {error ? <ErrorNotice message={error} /> : null}
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" onClick={() => { setError(null); setDisconnectTarget(null); }} disabled={busy}>Back</Button>
+                <Button type="button" variant="destructive" onClick={() => void disconnect()} disabled={busy}>{busy ? "Disconnecting…" : "Disconnect"}</Button>
+              </div>
+            </div>
+          ) : wizard ? <WizardStepView busy={busy} error={error} providerId={selectedProvider?.id} hasDeviceCodeLogin={selectedProvider?.authMethods.some((method) => method.kind === "device-code") ?? false} state={wizard.state} value={wizardValue} onValueChange={setWizardValue} onBack={() => void cancelWizard()} onAnswer={(value, includeValue = true) => { if (!activeStep) return; if (activeStep.executor === "gateway") { void advanceWizard(); return; } const normalized = answerForModelSetupWizardStep(activeStep, value); void advanceWizard({ stepId: activeStep.id, ...(includeValue ? { value: normalized } : {}) }); }} /> : advanced ? <CustomProviderForm busy={busy} providerId={customProviderId} baseUrl={customBaseUrl} apiKey={customApiKey} modelId={customModelId} onChange={{ setProviderId: setCustomProviderId, setBaseUrl: setCustomBaseUrl, setApiKey: setCustomApiKey, setModelId: setCustomModelId }} onSave={() => void saveCustomProvider()} onBack={() => setAdvanced(false)} /> : selectedProvider ? <ProviderAuthChooser provider={selectedProvider} busy={busy} authChoice={authChoice} apiKey={apiKey} error={error} onBack={() => { setSelectedProviderId(null); setAuthChoice(null); setError(null); }} onAuthChoice={setAuthChoice} onApiKey={setApiKey} onConnectApiKey={() => void connectWithApiKey()} onStartInteractive={() => void startInteractiveAuth()} onStartPrepare={(option) => void startPrepare(option)} onDisconnect={(profileId) => { setError(null); setDisconnectTarget({ profileId }); }}
+            onSaveCustom={saveCustomConnection} onReviewRemoval={() => void reviewCustomRemoval()}
+            onResumeSignIn={(profileId) => void startWizard("activation", { action: "resume-chatgpt-sign-in", profileId }, "openai-token-sharing")} /> : <div className="space-y-4">
             {error ? <ErrorNotice message={error} /> : null}
             {!canManageSecrets ? <p className="rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">You can view provider availability, but an owner must manage provider credentials.</p> : null}
-            <div className="grid gap-2 sm:grid-cols-2">{selectableProviders.map((provider) => <button key={provider.id} type="button" disabled={!canManageSecrets} onClick={() => setSelectedProviderId(provider.id)} className={cn("flex min-h-20 items-center gap-3 rounded-2xl border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60", isLight ? "border-border bg-background hover:border-primary/50 hover:bg-primary/5" : "border-white/10 bg-white/[0.03] hover:border-violet-300/40 hover:bg-violet-400/10")}><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-sm font-semibold text-primary">{provider.name.slice(0, 1)}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{provider.name}</span><span className="mt-1 block text-xs text-muted-foreground">{provider.status === "connected" ? "Connected · manage account" : provider.authMethods.length || provider.prepareOptions.length ? "Choose a setup method" : "Setup unavailable"}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" /></button>)}</div>
-            {selectableProviders.length === 0 ? <p className="rounded-2xl border border-dashed border-border p-5 text-sm text-muted-foreground">OpenClaw has not exposed a provider setup method yet. Refresh the Gateway and try again.</p> : null}
+            {initialProviderId && initialProviderId !== "custom" && !selectedProvider && !providers.some((provider) => provider.id === initialProviderId)
+              ? <p className="text-sm text-muted-foreground">OpenClaw did not report setup for this provider.</p>
+              : null}
+            <Input type="search" aria-label="Search providers" placeholder="Search providers" value={providerSearch} onChange={(event) => setProviderSearch(event.target.value)} className="min-h-11 text-base sm:text-sm" />
+            <div className="grid gap-2 sm:grid-cols-2">{selectableProviders.map((provider) => <button key={provider.id} type="button" disabled={!canManageSecrets} onClick={() => setSelectedProviderId(provider.id)} className={cn("flex min-h-20 items-center gap-3 rounded-2xl border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60", isLight ? "border-border bg-background hover:border-primary/50 hover:bg-primary/5" : "border-white/10 bg-white/[0.03] hover:border-violet-300/40 hover:bg-violet-400/10")}><ProviderLogo provider={provider.id} fallback className="size-10 rounded-xl" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{provider.name}</span><span className="mt-1 block text-xs text-muted-foreground">{provider.status === "connected" ? "Connected · manage account" : provider.authMethods.length || provider.prepareOptions.length ? "Choose a setup method" : "Setup unavailable"}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" /></button>)}</div>
+            {selectableProviders.length === 0 ? <p className="rounded-2xl border border-dashed border-border p-5 text-sm text-muted-foreground">{providerSearch ? "No matching providers." : "OpenClaw has not reported any connection methods."}</p> : null}
             <button type="button" disabled={!canManageSecrets} onClick={() => setAdvanced(true)} className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-dashed border-border px-3 text-left text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"><Settings2 className="h-4 w-4" /><span className="flex-1"><span className="block font-medium text-foreground">Advanced: custom provider</span><span className="text-xs">Connect an OpenAI-compatible endpoint configured in OpenClaw.</span></span><ChevronRight className="h-4 w-4" /></button>
           </div>}
-        </div>
-        <div className={cn("flex shrink-0 items-center justify-between border-t px-4 py-3 sm:px-5", isLight ? "border-border" : "border-white/10")}><span className="text-[0.68rem] text-muted-foreground">Credentials stay in OpenClaw and are never returned here.</span>{wizard ? <Button type="button" variant="secondary" size="sm" onClick={() => void cancelWizard()} disabled={busy}><X className="mr-1.5 h-3.5 w-3.5" />Cancel</Button> : null}</div>
-      </DialogContent>
-    </Dialog>
+    </MissionControlDialogShell>
   );
 }
 
-function ProviderAuthChooser({ provider, busy, authChoice, apiKey, error, onBack, onAuthChoice, onApiKey, onConnectApiKey, onStartInteractive, onStartPrepare }: { provider: ModelManagementProvider; busy: boolean; authChoice: string | null; apiKey: string; error: string | null; onBack: () => void; onAuthChoice: (value: string) => void; onApiKey: (value: string) => void; onConnectApiKey: () => void; onStartInteractive: () => void; onStartPrepare: (option: ModelManagementProvider["prepareOptions"][number]) => void }) {
+function ProviderAuthChooser({ provider, busy, authChoice, apiKey, error, onBack, onAuthChoice, onApiKey, onConnectApiKey, onStartInteractive, onStartPrepare, onDisconnect, onSaveCustom, onReviewRemoval, onResumeSignIn }: { provider: ModelManagementProvider; busy: boolean; authChoice: string | null; apiKey: string; error: string | null; onBack: () => void; onAuthChoice: (value: string) => void; onApiKey: (value: string) => void; onConnectApiKey: () => void; onStartInteractive: () => void; onStartPrepare: (option: ModelManagementProvider["prepareOptions"][number]) => void; onDisconnect: (profileId?: string) => void;
+  onSaveCustom: (action: Record<string, unknown>, message: string) => Promise<boolean>;
+  onReviewRemoval: () => void;
+  onResumeSignIn: (profileId: string) => void;
+}) {
   const selectedMethod = provider.authMethods.find((method) => method.id === authChoice);
-  return <div className="space-y-5"><button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />All providers</button><div><p className="text-xl font-semibold">{provider.name}</p><p className="mt-1 text-sm text-muted-foreground">Choose one of the setup methods OpenClaw exposed for this provider.</p></div>{error ? <ErrorNotice message={error} /> : null}{provider.prepareOptions.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Provider setup</p>{provider.prepareOptions.map((option) => <button key={option.id} type="button" disabled={busy} onClick={() => onStartPrepare(option)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-background px-3 text-left hover:bg-accent disabled:opacity-60"><Settings2 className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{option.actionLabel || option.label}</span>{presentModelProviderSetupHint(option.hint) ? <span className="mt-0.5 block text-xs text-muted-foreground">{presentModelProviderSetupHint(option.hint)}</span> : null}</span><ChevronRight className="h-4 w-4 text-muted-foreground" /></button>)}</div> : null}{provider.authMethods.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Authentication</p>{provider.authMethods.map((method) => <button key={method.id} type="button" disabled={method.kind === "other" || busy} onClick={() => onAuthChoice(method.id)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 text-left disabled:cursor-not-allowed disabled:opacity-60", authChoice === method.id ? "border-primary bg-primary/10" : "border-border bg-background hover:bg-accent")}>{method.kind === "api-key" ? <KeyRound className="h-4 w-4 text-primary" /> : <Link2 className="h-4 w-4 text-primary" />}<span className="min-w-0 flex-1"><span className="block text-sm font-medium">{method.label}</span><span className="text-xs text-muted-foreground">{presentModelProviderSetupHint(method.hint) || (method.kind === "api-key" ? "Stored and validated by OpenClaw" : method.kind === "device-code" ? "Continue with OpenClaw device sign-in" : method.kind === "other" ? "Managed by OpenClaw" : "Continue with OpenClaw")}</span></span>{authChoice === method.id ? <Check className="h-4 w-4 text-primary" /> : null}</button>)}</div> : null}{selectedMethod?.kind === "api-key" ? <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-4"><Label htmlFor="provider-api-key">API key or token</Label><Input id="provider-api-key" type="password" autoComplete="new-password" value={apiKey} onChange={(event) => onApiKey(event.target.value)} placeholder="Paste your credential" onKeyDown={(event) => { if (event.key === "Enter") onConnectApiKey(); }} /><Button type="button" className="w-full" disabled={busy || !apiKey.trim()} onClick={onConnectApiKey}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}{busy ? "Connecting..." : "Connect provider"}</Button></div> : selectedMethod && selectedMethod.kind !== "other" ? <Button type="button" className="w-full" disabled={busy} onClick={onStartInteractive}>{busy ? <LoaderCircle className="mr-2 h-4 w-4" /> : <Link2 className="mr-2 h-4 w-4" />}{busy ? "Starting OpenClaw sign-in..." : "Continue"}</Button> : null}</div>;
+  return <div className="space-y-5"><button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />All providers</button><div className="flex items-center gap-3">
+    <ProviderLogo provider={provider.id} fallback className="size-11 rounded-xl" />
+    <h3 className="text-xl font-semibold">{provider.name}</h3>
+  </div>
+  {provider.profiles.length ? <div className="space-y-2 rounded-xl border border-border p-3">
+    <p className="text-sm font-semibold">Saved accounts</p>
+    {provider.profiles.map((profile) => <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs" key={profile.id}>
+      <div className="min-w-0"><span className="block truncate font-medium">{profile.id}</span><span className="text-muted-foreground">{profile.reasonCode === "setup_inactive" ? "Sign-in saved · activation pending" : profile.reasonCode === "refresh_failed" ? "Session refresh failed" : profile.status}</span></div>
+      {provider.id === "openai" && profile.reasonCode === "setup_inactive" && profile.id.startsWith("openai:setup-") ?
+        <Button type="button" size="sm" onClick={() => onResumeSignIn(profile.id)} disabled={busy}>Activate sign-in</Button> : null}
+      {profile.logoutSupported ? <Button type="button" variant="ghost" size="sm" onClick={() => onDisconnect(profile.id)} disabled={busy}>Disconnect</Button> : null}
+    </div>)}
+    {provider.canLogout && provider.profiles.length > 1 ? <Button type="button" variant="ghost" size="sm" onClick={() => onDisconnect()} disabled={busy}>Disconnect all accounts</Button> : null}
+  </div> : null}
+  {error ? <ErrorNotice message={error} /> : null}
+  {provider.customConnection ? <CustomConnectionSettings key={provider.id} connection={provider.customConnection} busy={busy} onSave={onSaveCustom} onReviewRemoval={onReviewRemoval} /> : null}
+  {!provider.customConnection && !provider.authMethods.length && !provider.prepareOptions.length ? <p className="text-sm text-muted-foreground">OpenClaw has not reported a connection method for this provider.</p> : null}{provider.prepareOptions.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Provider setup</p>{provider.prepareOptions.map((option) => <button key={option.id} type="button" disabled={busy} onClick={() => onStartPrepare(option)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-background px-3 text-left hover:bg-accent disabled:opacity-60"><Settings2 className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{option.actionLabel || option.label}</span>{presentModelProviderSetupHint(option.hint) ? <span className="mt-0.5 block text-xs text-muted-foreground">{presentModelProviderSetupHint(option.hint)}</span> : null}</span><ChevronRight className="h-4 w-4 text-muted-foreground" /></button>)}</div> : null}{provider.authMethods.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Authentication</p>{provider.authMethods.map((method) => <button key={method.id} type="button" disabled={method.kind === "other" || busy} onClick={() => onAuthChoice(method.id)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 text-left disabled:cursor-not-allowed disabled:opacity-60", authChoice === method.id ? "border-primary bg-primary/10" : "border-border bg-background hover:bg-accent")}>{method.kind === "api-key" ? <KeyRound className="h-4 w-4 text-primary" /> : <Link2 className="h-4 w-4 text-primary" />}<span className="min-w-0 flex-1"><span className="block text-sm font-medium">{method.label}</span><span className="text-xs text-muted-foreground">{presentModelProviderSetupHint(method.hint) || (method.kind === "api-key" ? "Stored and validated by OpenClaw" : method.kind === "device-code" ? "Continue with OpenClaw device sign-in" : method.kind === "other" ? "Managed by OpenClaw" : "Continue with OpenClaw")}</span></span>{authChoice === method.id ? <Check className="h-4 w-4 text-primary" /> : null}</button>)}</div> : null}{selectedMethod?.kind === "api-key" ? <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-4"><Label htmlFor="provider-api-key">API key or token</Label><Input id="provider-api-key" type="password" autoComplete="new-password" value={apiKey} onChange={(event) => onApiKey(event.target.value)} placeholder="Paste your credential" onKeyDown={(event) => { if (event.key === "Enter") onConnectApiKey(); }} /><Button type="button" className="w-full" disabled={busy || !apiKey.trim()} onClick={onConnectApiKey}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}{busy ? "Connecting..." : "Connect provider"}</Button></div> : selectedMethod && selectedMethod.kind !== "other" ? <Button type="button" className="w-full" disabled={busy} onClick={onStartInteractive}>{busy ? <LoaderCircle className="mr-2 h-4 w-4" /> : <Link2 className="mr-2 h-4 w-4" />}{busy ? "Starting OpenClaw sign-in..." : selectedMethod.kind === "device-code" ? "Get sign-in code" : "Continue"}</Button> : null}</div>;
 }
 
-function WizardStepView({ busy, state, value, onValueChange, onBack, onAnswer }: { busy: boolean; state: ModelSetupWizardState; value: unknown; onValueChange: (value: unknown) => void; onBack: () => void; onAnswer: (value: unknown, includeValue?: boolean) => void }) {
+function CustomConnectionSettings({ connection, busy, onSave, onReviewRemoval }: {
+  connection: NonNullable<ModelManagementProvider["customConnection"]>;
+  busy: boolean;
+  onSave: (action: Record<string, unknown>, message: string) => Promise<boolean>;
+  onReviewRemoval: () => void;
+}) {
+  const [endpoint, setEndpoint] = useState(connection.baseUrl ?? "");
+  const [api, setApi] = useState(connection.api ?? "");
+  const [key, setKey] = useState("");
+  const apis = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
+  return (
+    <div className="space-y-4">
+      <p className="text-sm font-semibold">Shared connection</p>
+      <form className="space-y-2" onSubmit={(event) => {
+        event.preventDefault();
+        void onSave({
+          action: "update-custom-provider",
+          endpoint: endpoint.trim(),
+          ...(apis.includes(api) ? { api } : {})
+        }, "Connection settings saved.");
+      }}>
+        <Label htmlFor="custom-connection-endpoint">Endpoint</Label>
+        <Input id="custom-connection-endpoint" required type="url" value={endpoint} onChange={(event) => setEndpoint(event.target.value)} />
+        <Label htmlFor="custom-connection-api">API</Label>
+        <select id="custom-connection-api" value={api} onChange={(event) => setApi(event.target.value)}
+          className="block min-h-10 w-full rounded-lg border border-border bg-background px-3 text-sm">
+          {!apis.includes(connection.api ?? "") ? <option value={connection.api ?? ""}>Current OpenClaw setting</option> : null}
+          {apis.map((kind) => <option key={kind} value={kind}>{kind}</option>)}
+        </select>
+        <Button type="submit" variant="secondary" disabled={busy || !endpoint.trim()}>Save settings</Button>
+      </form>
+      <form className="space-y-2" onSubmit={async (event) => {
+        event.preventDefault();
+        if (await onSave({ action: "replace-custom-credential", apiKey: key.trim() }, "Credential saved.")) setKey("");
+      }}>
+        <Label htmlFor="custom-connection-key">New API key</Label>
+        <Input id="custom-connection-key" required type="password" autoComplete="new-password" value={key} onChange={(event) => setKey(event.target.value)} />
+        <Button type="submit" variant="secondary" disabled={busy || !key.trim()}>Replace credential</Button>
+      </form>
+      <Button type="button" variant="ghost" className="text-destructive" disabled={busy} onClick={onReviewRemoval}>Remove custom provider</Button>
+    </div>
+  );
+}
+
+function WizardStepView({ busy, error, providerId, hasDeviceCodeLogin, state, value, onValueChange, onBack, onAnswer }: { busy: boolean; error: string | null; providerId?: string; hasDeviceCodeLogin: boolean; state: ModelSetupWizardState; value: unknown; onValueChange: (value: unknown) => void; onBack: () => void; onAnswer: (value: unknown, includeValue?: boolean) => void }) {
   if (state.phase === "starting" || (state.phase === "progressing" && !state.step)) return <div className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground" role="status"><LoaderCircle className="h-4 w-4 animate-spin" />OpenClaw is preparing provider setup.</div>;
   if (state.phase === "error") return <div className="space-y-4"><ErrorNotice message={state.message} /><Button type="button" variant="secondary" onClick={onBack}><ArrowLeft className="mr-2 h-4 w-4" />Back</Button></div>;
   if (state.phase === "cancelled") return <div className="space-y-4"><p className="rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-sm text-muted-foreground">Provider setup was cancelled.</p><Button type="button" variant="secondary" onClick={onBack}>Back</Button></div>;
@@ -281,20 +510,38 @@ function WizardStepView({ busy, state, value, onValueChange, onBack, onAnswer }:
   if (state.phase !== "step" && state.phase !== "progressing") return null;
   const step = state.step;
   if (!step) return null;
-  return <WizardStepControls busy={busy || state.busy} step={step} value={value} onValueChange={onValueChange} onBack={onBack} onAnswer={onAnswer} />;
+  return <WizardStepControls busy={busy || state.busy} error={error || state.validationError} signInUrl={resolveModelSetupSignInUrl(step, providerId)} hasDeviceCodeLogin={hasDeviceCodeLogin} step={step} value={value} onValueChange={onValueChange} onBack={onBack} onAnswer={onAnswer} />;
 }
 
-function WizardStepControls({ busy, step, value, onValueChange, onBack, onAnswer }: { busy: boolean; step: ModelSetupWizardStep; value: unknown; onValueChange: (value: unknown) => void; onBack: () => void; onAnswer: (value: unknown, includeValue?: boolean) => void }) {
-  const openExternalUrl = () => {
-    if (!step.externalUrl) return;
-    try { const url = new URL(step.externalUrl); if (url.protocol === "https:") window.open(url.toString(), "_blank", "noopener,noreferrer"); } catch { /* Keep malformed provider destinations inert. */ }
-  };
+function WizardStepControls({ busy, error, signInUrl, hasDeviceCodeLogin, step, value, onValueChange, onBack, onAnswer }: { busy: boolean; error: string | null; signInUrl?: string; hasDeviceCodeLogin: boolean; step: ModelSetupWizardStep; value: unknown; onValueChange: (value: unknown) => void; onBack: () => void; onAnswer: (value: unknown, includeValue?: boolean) => void }) {
+  const loopbackSignIn = Boolean(signInUrl && validateOpenClawSiwcAuthorizationUrl(signInUrl));
+  const waitsForSignIn = Boolean(step.deviceCode || (signInUrl && (loopbackSignIn || step.type === "action")));
+  const canAdvance = step.type === "note" || step.type === "action" ||
+    (step.type === "progress" && (step.executor !== "gateway" || Boolean(step.deviceCode)));
+  const advanceLabel = waitsForSignIn ? "Continue after sign-in" : "Continue";
   const isSelected = (optionValue: unknown) => step.type === "multiselect" ? Array.isArray(value) && value.some((selected) => Object.is(selected, optionValue)) : Object.is(value, optionValue);
   const submit = () => onAnswer(value);
-  return <div className="space-y-5"><button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />Back</button><div><p className="text-lg font-semibold">{step.title || "OpenClaw provider setup"}</p>{step.message ? <p className="mt-1 text-sm leading-6 text-muted-foreground">{step.message}</p> : null}</div>{step.deviceCode ? <DeviceCodeCard code={step.deviceCode.code} expiresInMinutes={step.deviceCode.expiresInMinutes} message={step.deviceCode.message} /> : null}{step.externalUrl ? <Button type="button" variant="secondary" className="w-full" onClick={openExternalUrl}><Link2 className="mr-2 h-4 w-4" />Open provider sign-in</Button> : null}{step.type === "select" || step.type === "multiselect" ? <div className="space-y-2" role={step.type === "select" ? "radiogroup" : undefined}>{(step.options ?? []).map((option, index) => <button key={`${step.id}-${index}`} type="button" disabled={busy} aria-pressed={isSelected(option.value)} onClick={() => onValueChange(step.type === "multiselect" ? toggleModelSetupWizardSelection(value, option.value) : option.value)} className={cn("flex w-full items-start gap-3 rounded-xl border px-3 py-3 text-left text-sm disabled:opacity-60", isSelected(option.value) ? "border-primary bg-primary/10" : "border-border hover:bg-accent")}><span className={cn("mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[0.65rem]", isSelected(option.value) ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40")}>{isSelected(option.value) ? "✓" : ""}</span><span className="min-w-0 flex-1"><span className="block font-medium">{option.label}</span>{option.hint ? <span className="mt-0.5 block text-xs text-muted-foreground">{option.hint}</span> : null}</span></button>)}</div> : null}{step.type === "text" ? <Input autoFocus type={step.sensitive ? "password" : "text"} autoComplete={step.sensitive ? "off" : "on"} value={typeof value === "string" ? value : ""} placeholder={step.placeholder} onChange={(event) => onValueChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") submit(); }} /> : null}{step.type === "confirm" ? <div className="flex flex-col gap-2 sm:flex-row"><Button type="button" variant={value === false ? "default" : "secondary"} disabled={busy} aria-pressed={value === false} onClick={() => onAnswer(false)}>Not now</Button><Button type="button" variant={value === true ? "default" : "secondary"} disabled={busy} aria-pressed={value === true} onClick={() => onAnswer(true)}>Continue</Button></div> : null}{step.type === "note" || step.type === "action" || (step.type === "progress" && step.executor !== "gateway") ? <Button type="button" disabled={busy} onClick={() => onAnswer(undefined, false)}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}{step.type === "action" && step.externalUrl ? "Continue after sign-in" : busy ? "Working..." : "Continue"}</Button> : null}{step.type === "progress" && step.executor === "gateway" ? <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />OpenClaw is working…</p> : null}{(step.type === "select" || step.type === "multiselect" || step.type === "text") ? <Button type="button" disabled={busy || (step.type === "select" && (value === "" || value === undefined))} onClick={submit}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}{busy ? "Working..." : "Continue"}</Button> : null}</div>;
+  return <div className="space-y-5"><button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />Back</button><div><p className="text-lg font-semibold">{step.title || "OpenClaw provider setup"}</p>{step.message ? <p className="mt-1 text-sm leading-6 text-muted-foreground">{step.message}</p> : null}</div>
+    {loopbackSignIn ? <p className="rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-sm text-foreground">
+      Sign in on the computer running OpenClaw.{hasDeviceCodeLogin ? " On your phone, go back and choose Codex login." : ""}
+    </p> : null}
+    {error ? <ErrorNotice message={error} /> : null}
+    {step.deviceCode ? <DeviceCodeCard code={step.deviceCode.code} expiresInMinutes={step.deviceCode.expiresInMinutes} message={step.deviceCode.message} /> : null}
+    {signInUrl ? <Button asChild variant="secondary" className="w-full">
+      <a href={signInUrl} target="_blank" rel="noopener noreferrer">
+        <Link2 aria-hidden="true" className="mr-2 h-4 w-4" />
+        Open provider sign-in<span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </Button> : null}
+    {step.type === "select" || step.type === "multiselect" ? <div className="space-y-2" role={step.type === "select" ? "radiogroup" : undefined}>{(step.options ?? []).map((option, index) => <button key={`${step.id}-${index}`} type="button" disabled={busy} aria-pressed={isSelected(option.value)} onClick={() => onValueChange(step.type === "multiselect" ? toggleModelSetupWizardSelection(value, option.value) : option.value)} className={cn("flex w-full items-start gap-3 rounded-xl border px-3 py-3 text-left text-sm disabled:opacity-60", isSelected(option.value) ? "border-primary bg-primary/10" : "border-border hover:bg-accent")}><span className={cn("mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[0.65rem]", isSelected(option.value) ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40")}>{isSelected(option.value) ? "✓" : ""}</span><span className="min-w-0 flex-1"><span className="block font-medium">{option.label}</span>{option.hint ? <span className="mt-0.5 block text-xs text-muted-foreground">{option.hint}</span> : null}</span></button>)}</div> : null}{step.type === "text" ? <Input autoFocus type={step.sensitive ? "password" : "text"} autoComplete={step.sensitive ? "off" : "on"} value={typeof value === "string" ? value : ""} placeholder={step.placeholder} onChange={(event) => onValueChange(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") submit(); }} /> : null}{step.type === "confirm" ? <div className="flex flex-col gap-2 sm:flex-row"><Button type="button" variant={value === false ? "default" : "secondary"} disabled={busy} aria-pressed={value === false} onClick={() => onAnswer(false)}>Not now</Button><Button type="button" variant={value === true ? "default" : "secondary"} disabled={busy} aria-pressed={value === true} onClick={() => onAnswer(true)}>Continue</Button></div> : null}{canAdvance ? <Button type="button" disabled={busy} onClick={() => onAnswer(undefined, false)}>
+      {busy ? <LoaderCircle aria-hidden="true" className="mr-2 h-4 w-4 motion-safe:animate-spin" /> : null}
+      {busy ? (waitsForSignIn ? "Waiting for sign-in…" : "Working...") : advanceLabel}
+    </Button> : null}
+    {waitsForSignIn ? <span className="sr-only" role="status">{busy ? "Waiting for sign-in." : ""}</span> : null}
+    {step.type === "progress" && step.executor === "gateway" && !step.deviceCode ? <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />OpenClaw is working…</p> : null}{(step.type === "select" || step.type === "multiselect" || step.type === "text") ? <Button type="button" disabled={busy || (step.type === "select" && (value === "" || value === undefined))} onClick={submit}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : null}{busy ? "Working..." : "Continue"}</Button> : null}</div>;
 }
 
-function DeviceCodeCard({ code, expiresInMinutes, message }: { code: string; expiresInMinutes?: number; message?: string }) { const copy = async () => { const write = navigator.clipboard?.writeText(code); if (write) await write.catch(() => undefined); }; return <div className="rounded-2xl border border-primary/30 bg-primary/10 p-5 text-center"><p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Device code</p><p className="mt-2 break-all font-mono text-2xl font-semibold tracking-[0.2em]">{code}</p>{message ? <p className="mt-2 text-xs text-muted-foreground">{message}</p> : null}<div className="mt-3 flex flex-wrap items-center justify-center gap-2"><Button type="button" variant="secondary" size="sm" onClick={() => void copy()}><Copy className="mr-1.5 h-3.5 w-3.5" />Copy code</Button>{expiresInMinutes ? <span className="text-xs text-muted-foreground">Expires in {expiresInMinutes} minutes</span> : null}</div></div>; }
+function DeviceCodeCard({ code, expiresInMinutes, message }: { code: string; expiresInMinutes?: number; message?: string }) { const copy = async () => { const write = navigator.clipboard?.writeText(code); if (write) await write.catch(() => undefined); }; return <div className="rounded-2xl border border-primary/30 bg-primary/10 p-5 text-center"><p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">Device code</p><p className="mt-2 select-all break-all font-mono text-2xl font-semibold tracking-[0.2em]">{code}</p>{message ? <p className="mt-2 text-xs text-muted-foreground">{message}</p> : null}<div className="mt-3 flex flex-wrap items-center justify-center gap-2"><Button type="button" variant="secondary" size="sm" onClick={() => void copy()}><Copy className="mr-1.5 h-3.5 w-3.5" />Copy code</Button>{expiresInMinutes ? <span className="text-xs text-muted-foreground">Expires in {expiresInMinutes} minutes</span> : null}</div></div>; }
 
 function CustomProviderForm({ busy, providerId, baseUrl, apiKey, modelId, onChange, onSave, onBack }: { busy: boolean; providerId: string; baseUrl: string; apiKey: string; modelId: string; onChange: { setProviderId: (value: string) => void; setBaseUrl: (value: string) => void; setApiKey: (value: string) => void; setModelId: (value: string) => void }; onSave: () => void; onBack: () => void }) { return <div className="space-y-4"><button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />Connection methods</button><div><p className="text-lg font-semibold">Custom provider</p><p className="mt-1 text-sm text-muted-foreground">Saved as a distinct OpenClaw provider under models.providers.*.</p></div><div className="grid gap-3 sm:grid-cols-2"><Field label="Provider ID"><Input value={providerId} onChange={(event) => onChange.setProviderId(event.target.value)} placeholder="my-provider" /></Field><Field label="Base URL"><Input type="url" value={baseUrl} onChange={(event) => onChange.setBaseUrl(event.target.value)} placeholder="https://api.example.com/v1" /></Field><Field label="Optional model ID"><Input value={modelId} onChange={(event) => onChange.setModelId(event.target.value)} placeholder="model-name" /></Field></div><Field label="Credential"><Input type="password" autoComplete="new-password" value={apiKey} onChange={(event) => onChange.setApiKey(event.target.value)} placeholder="Paste the provider credential" /></Field><Button type="button" className="w-full" disabled={busy || !providerId.trim() || !baseUrl.trim() || !apiKey.trim()} onClick={onSave}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}{busy ? "Saving..." : "Save custom provider"}</Button></div>; }
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <div className="space-y-1.5"><Label>{label}</Label>{children}</div>; }

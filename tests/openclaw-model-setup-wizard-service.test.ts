@@ -5,7 +5,8 @@ import {
   advanceModelSetupWizardSession,
   cancelModelSetupWizardSession,
   resetModelSetupWizardSessionsForTesting,
-  startModelSetupWizard
+  startModelSetupWizard,
+  startSavedChatGptSignIn
 } from "@/lib/openclaw/application/model-setup-wizard-service";
 import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 
@@ -77,6 +78,85 @@ test("setup sessions are bound to the AgentOS actor that started them", async ()
     /not owned by this AgentOS actor/
   );
   await cancelModelSetupWizardSession(started.sessionId, "actor-a");
+});
+
+test("interactive sign-in presents the native device code before waiting for authorization", async () => {
+  const codeStep = {
+    id: "show-device-code",
+    type: "progress",
+    executor: "gateway",
+    externalUrl: "https://auth.openai.com/codex/device",
+    deviceCode: { code: "TEST-CODE", expiresInMinutes: 10 }
+  };
+  const results = [
+    { done: false, status: "running", step: codeStep },
+    { done: false, status: "running", step: { ...codeStep, id: "waiting-for-authorization" } },
+    { done: true, status: "done", modelActivation: { modelRef: "openai/gpt-test" } }
+  ];
+  let nextCalls = 0;
+  setOpenClawAdapterForTesting(createAdapter({
+    onCall(method, params) {
+      if (method === "openclaw.setup.auth.start") {
+        return {
+          sessionId: params.sessionId,
+          done: false,
+          status: "running",
+          step: { id: "preparing", type: "progress", executor: "gateway" }
+        };
+      }
+      assert.equal(method, "wizard.next");
+      assert.equal(params.answer, undefined);
+      nextCalls += 1;
+      return results.shift();
+    }
+  }));
+
+  const started = await startModelSetupWizard({
+    method: "openclaw.setup.auth.start",
+    authChoice: "openai",
+    presentDeviceCodes: true
+  });
+  assert.deepEqual(started.wizard.step, codeStep);
+  assert.equal(nextCalls, 1);
+
+  const finished = await advanceModelSetupWizardSession(started.sessionId);
+  assert.equal(finished.status, "done");
+  assert.equal(finished.modelActivation?.modelRef, "openai/gpt-test");
+  assert.equal(nextCalls, 3);
+});
+
+test("saved ChatGPT sign-in resumes with the Gateway model and keeps its activation confirmation", async () => {
+  const profileId = "openai:setup-eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+  const kind = `saved-auth:${encodeURIComponent(profileId)}`;
+  const confirmStep = { id: "activate", type: "confirm", message: "Connection verified. Activate this saved sign-in?" };
+  const adapter = createAdapter({
+    onCall(method, params) {
+      if (method === "openclaw.setup.activate.start") {
+        assert.equal(params.kind, kind);
+        assert.equal(params.modelRef, "openai/test-model");
+        assert.equal(params.agentId, "employee");
+        return { sessionId: params.sessionId, done: false, status: "running", step: confirmStep };
+      }
+      if (method === "wizard.cancel") return { status: "cancelled" };
+      throw new Error(`Unexpected method ${method}`);
+    }
+  });
+  setOpenClawAdapterForTesting({
+    ...adapter,
+    getGatewaySurfacePort: () => ({
+      canProbeNativeGateway: () => true,
+      probeNativeGateway: async (method: string, params: unknown) => {
+        assert.equal(method, "openclaw.setup.detect");
+        assert.deepEqual(params, { agentId: "employee" });
+        return { candidates: [{ kind, label: "Saved Sign in with ChatGPT sign-in", modelRef: "openai/test-model" }] };
+      }
+    })
+  } as unknown as OpenClawAdapter);
+
+  await assert.rejects(() => startSavedChatGptSignIn({ profileId: "openai:someone", actorId: "owner", agentId: "employee" }), /staged ChatGPT sign-in/);
+  const started = await startSavedChatGptSignIn({ profileId, actorId: "owner", agentId: "employee" });
+  assert.deepEqual(started.wizard.step, confirmStep);
+  await cancelModelSetupWizardSession(started.sessionId, "owner");
 });
 
 test("connection changes stop the old wizard before an answer crosses Gateway identities", async () => {

@@ -4,7 +4,8 @@ import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Chrome, Folder, Globe2, MessageSquare, Play, Plus, Plug, SlidersHorizontal, Terminal } from "lucide-react";
 
-import { AddModelsDialog } from "@/components/mission-control/add-models/add-models-dialog";
+import { useRouter } from "next/navigation";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import { AccountIcon } from "@/components/mission-control/account-icon";
 import { AgentCapabilityEditorDialog } from "@/components/mission-control/agent-capability-editor-dialog";
 import { AgentChatDialog } from "@/components/mission-control/agent-chat-dialog";
@@ -99,8 +100,7 @@ export function AgentsPageContent({
   const [capabilityFocus, setCapabilityFocus] = useState<"skills" | "tools">("skills");
   const [dispatchAgent, setDispatchAgent] = useState<AgentView | null>(null);
   const [deletingAgentId, setDeletingAgentId] = useState<string | null>(null);
-  const [isAddModelsDialogOpen, setIsAddModelsDialogOpen] = useState(false);
-  const [modelProviderToConnect, setModelProviderToConnect] = useState<AddModelsProviderId | null>(null);
+  const router = useRouter();
 
   const filteredAgents = agents.filter((agent) => {
     const query = search.trim().toLowerCase();
@@ -132,21 +132,9 @@ export function AgentsPageContent({
     setCapabilityAgentId(agentId);
     setCapabilityFocus(focus);
   };
-  const openAddModels = (provider?: AddModelsProviderId | null) => {
-    setModelProviderToConnect(provider ?? null);
-    setIsAddModelsDialogOpen(true);
-  };
-  const openChatModelProvider = (provider: AddModelsProviderId) => {
-    setModelProviderToConnect(provider);
-    setChatAgentId(null);
-    window.requestAnimationFrame(() => setIsAddModelsDialogOpen(true));
-  };
-  const handleAddModelsOpenChange = (open: boolean) => {
-    setIsAddModelsDialogOpen(open);
-    if (!open) {
-      setModelProviderToConnect(null);
-    }
-  };
+  const openAddModels = (provider?: AddModelsProviderId | null) =>
+    router.push(modelsHref(provider, profileAgentId ?? selectedAgent?.id));
+  const openChatModelProvider = (provider: AddModelsProviderId) => router.push(modelsHref(provider, chatAgent?.id));
 
   const deleteAgent = async (agent: AgentView) => {
     if (!agent.source) {
@@ -342,14 +330,7 @@ export function AgentsPageContent({
         }}
         surfaceTheme={surfaceTheme}
       />
-      <AddModelsDialog
-        open={isAddModelsDialogOpen}
-        onOpenChange={handleAddModelsOpenChange}
-        snapshot={rootSnapshot}
-        initialProvider={modelProviderToConnect}
-        onSnapshotChange={setSnapshot}
-        surfaceTheme={surfaceTheme}
-      />
+
       <AgentCapabilityEditorDialog
         open={Boolean(capabilityAgentId)}
         agentId={capabilityAgentId}

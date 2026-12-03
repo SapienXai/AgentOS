@@ -2,9 +2,8 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, FileText, MessageCircle, Search } from "lucide-react";
-import dynamic from "next/dynamic";
 
 import { AgentChatDrawer } from "@/components/mission-control/agent-chat-drawer";
 import { OperationsShell, type OperationsShellContext } from "@/components/operations/operations-shell";
@@ -13,10 +12,8 @@ import { Input } from "@/components/ui/input";
 import { EmployeeAvatar } from "@/components/workforce/employee-avatar";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
-import type { AddModelsProviderId } from "@/lib/openclaw/types";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import { cn } from "@/lib/utils";
-
-const AddModelsDialog = dynamic(() => import("@/components/mission-control/add-models/add-models-dialog").then(module => module.AddModelsDialog));
 
 export function WorkforceChatRoute({ initialSnapshot }: { initialSnapshot: MissionControlSnapshot }) {
   return (
@@ -26,11 +23,11 @@ export function WorkforceChatRoute({ initialSnapshot }: { initialSnapshot: Missi
   );
 }
 
-function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, surfaceTheme, refresh, setSnapshot }: OperationsShellContext) {
+function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, setSnapshot }: OperationsShellContext) {
   const params = useSearchParams();
   const requested = params.get("employee");
   const [search, setSearch] = useState("");
-  const [provider, setProvider] = useState<AddModelsProviderId | null>(null);
+  const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const roster = snapshot.agents;
   const employee = requested ? roster.find(agent => agent.id === requested) ?? null : null;
@@ -109,7 +106,7 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, surfaceThe
             ) : null}
             <div className="min-h-0 flex-1">
               <AgentChatDrawer agent={employee} key={employee.id} snapshot={rootSnapshot} isVisible surface="transparent" draftWorkspaceId={employee.workspaceId}
-                onRefresh={refresh} onSnapshotChange={setSnapshot} onConnectModelProvider={setProvider} />
+                onRefresh={refresh} onSnapshotChange={setSnapshot} onConnectModelProvider={(provider) => router.push(modelsHref(provider, employee.id))} />
             </div>
           </>
         ) : (
@@ -122,8 +119,6 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, surfaceThe
           </div>
         )}
       </section>
-      {provider ? <AddModelsDialog open initialProvider={provider} snapshot={rootSnapshot} surfaceTheme={surfaceTheme}
-        onOpenChange={open => { if (!open) setProvider(null); }} onSnapshotChange={setSnapshot} /> : null}
     </div>
   );
 }
