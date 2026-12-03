@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { matchesUpdateAttempt, mergeUpdateProgress, parseUpdateAttempt } from "@/lib/openclaw/update-progress";
+import { isUpdateTargetRunning, matchesUpdateAttempt, mergeUpdateProgress, parseUpdateAttempt } from "@/lib/openclaw/update-progress";
+import { nativeUpdateStatusPayloadSchema } from "@/lib/openclaw/client/native-ws-gateway-payloads";
+import { projectUpdateRun } from "@/lib/openclaw/application/native-doctor-service";
 import type { OpenClawUpdateProgress } from "@/lib/openclaw/application/update-progress-service";
 
 const attempt = {startedAtMs: 10_000, targetVersion: "2026.10.9", beforeVersion: "2026.10.6", previousRunIds: ["previous"]};
@@ -38,6 +40,37 @@ test("persisted tracking metadata expires and malformed values never hydrate", (
     assert.equal(parseUpdateAttempt(value, 11_000), null);
   }
   assert.equal(parseUpdateAttempt(JSON.stringify(attempt), 90_000_000), null);
+});
+
+test("long native diagnostics cannot hide a completed 2026.12.1 update record", () => {
+  const parsed = nativeUpdateStatusPayloadSchema.parse({
+    sentinel: null, updateAvailable: null, effectiveChannel: "stable",
+    lastRun: {
+      runId: "run", createdAtMs: 1, updatedAtMs: 3, trigger: "api", phase: "finished", status: "succeeded", reason: null,
+      target: { version: "2026.12.1" }, before: { version: "2026.11.10" }, after: { version: "2026.12.1" },
+      verification: { booted: true, serviceRunning: true, versionMatch: true, runningVersion: "2026.12.1" },
+      steps: [{ step: "post-update-doctor", status: "completed", detail: "diagnostic ".repeat(140) }]
+    }
+  });
+  const run = projectUpdateRun(parsed.lastRun);
+  assert.equal(run?.status, "succeeded");
+  assert.equal(run.targetVersion, "2026.12.1");
+  assert.equal(run.steps[0].detail?.length, 512);
+});
+
+test("stale browser tracking clears only when the exact running target is verified", () => {
+  const complete = {
+    ...progress,
+    currentVersion: "v2026.10.9",
+    run: { ...progress.run!, status: "succeeded", phase: "finished" },
+    verification: { ...progress.verification, status: "verified" }
+  } satisfies OpenClawUpdateProgress;
+  assert.equal(isUpdateTargetRunning(complete, { ...attempt, runId: "unmatched" }), true);
+  assert.equal(isUpdateTargetRunning({ ...complete, connected: false }, attempt), false);
+  assert.equal(isUpdateTargetRunning({ ...complete, verification: progress.verification }, attempt), false);
+  assert.equal(isUpdateTargetRunning({ ...complete, currentVersion: "2026.10.8" }, attempt), false);
+  assert.equal(isUpdateTargetRunning(complete, { ...attempt, beforeVersion: "2026.10.9" }), false);
+  assert.equal(isUpdateTargetRunning(progress, attempt), false);
 });
 
 test("progress stream retains authenticated read access and has no mutation admission", () => {

@@ -489,7 +489,8 @@ const updateRunStepSchema = z.object({
   status: z.enum(["pending", "in_progress", "completed", "failed", "skipped"]),
   startedAtMs: z.number().int().nonnegative().optional(),
   endedAtMs: z.number().int().nonnegative().optional(),
-  detail: z.string().max(512).optional()
+  // The native ledger can include long diagnostics. Bound them when projecting for the UI.
+  detail: z.string().optional()
 }).passthrough();
 
 const updateRunVerificationSchema = z.object({

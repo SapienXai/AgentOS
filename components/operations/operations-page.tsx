@@ -113,9 +113,7 @@ export function OperationsPage({
           return (
             <UpdatesPageContent
               snapshot={context.rootSnapshot}
-              rootSnapshot={context.rootSnapshot}
               refresh={context.refresh}
-              setSnapshot={context.setSnapshot}
             />
           );
         }

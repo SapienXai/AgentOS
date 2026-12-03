@@ -8,7 +8,6 @@ export function useOpenClawUpdateProgress() {
   const [progress, setProgress] = useState<OpenClawUpdateProgress | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [streamConnected, setStreamConnected] = useState(false);
-  const [lastContactAt, setLastContactAt] = useState<number | null>(null);
   useEffect(() => {
     const stream = new EventSource("/api/openclaw/update-progress");
     stream.addEventListener("progress", (event) => {
@@ -17,7 +16,6 @@ export function useOpenClawUpdateProgress() {
         if (!next.observedAt || typeof next.connected !== "boolean" || !next.verification) return;
         setProgress((previous) => mergeUpdateProgress(previous, next));
         setStreamConnected(true);
-        if (next.connected) setLastContactAt(Date.parse(next.observedAt));
       } catch { setStreamConnected(false); }
     });
     stream.addEventListener("forbidden", () => { stream.close(); setProgress(null); setStreamConnected(false); setAccessDenied(true); });
@@ -25,5 +23,5 @@ export function useOpenClawUpdateProgress() {
     stream.onerror = () => setStreamConnected(false);
     return () => stream.close();
   }, []);
-  return { progress, streamConnected, lastContactAt, accessDenied };
+  return { progress, streamConnected, accessDenied };
 }

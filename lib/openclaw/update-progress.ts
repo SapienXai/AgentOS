@@ -17,6 +17,15 @@ export function matchesUpdateAttempt(run: NativeUpdateRunProjection | null, atte
     (!attempt.targetVersion || run.targetVersion?.replace(/^v/, "") === attempt.targetVersion.replace(/^v/, ""));
 }
 
+/** A stale browser attempt can yield to confirmed runtime state without attributing the result to that request. */
+export function isUpdateTargetRunning(progress: OpenClawUpdateProgress, attempt: OpenClawUpdateAttempt) {
+  const version = (value: string | null | undefined) => value?.trim().replace(/^v/i, "") || null;
+  const target = version(attempt.targetVersion);
+  return target !== null && version(attempt.beforeVersion) !== target && progress.connected &&
+    progress.run?.status === "succeeded" && progress.verification.status === "verified" &&
+    version(progress.currentVersion) === target && version(progress.run.targetVersion) === target;
+}
+
 export function mergeUpdateProgress(previous: OpenClawUpdateProgress | null, next: OpenClawUpdateProgress): OpenClawUpdateProgress {
   if (!previous) return next;
   if (Date.parse(next.observedAt) < Date.parse(previous.observedAt)) return previous;

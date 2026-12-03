@@ -8,14 +8,13 @@ OpenClaw owns the update, durable run ID, events, phases, restart and recovery.
 AgentOS composes those facts into an operator projection and stores only browser
 correlation metadata. It does not create a second updater or runtime ledger.
 
-The existing Updates page, SectionCard/Button primitives and semantic status
-tokens remain the visual foundation. A single update panel replaces the normal
-release card while tracking. It contains version transition, phase steps, elapsed
-time, last Gateway contact and an optional recorded-detail disclosure. Steps use
-native phases, never invented percentages. The two-column mobile stage list
-becomes six columns on desktop; all actions remain in normal document flow.
-Status announcements exclude the ticking clock, and motion respects reduced
-motion preferences. A completed panel requires server verification.
+The Updates page centers one OpenClaw card. It shows the version, current status
+and the action available to the operator. A certified update starts from one
+click. Compatibility acknowledgment remains explicit when required. During an
+update, the same card shows four steps based on native phases and automatically
+reports reconnection and verification. The update log, AgentOS application
+updates and advanced tools are available on demand. Status changes are announced,
+and motion respects reduced motion preferences.
 
 ## Observation and recovery
 
@@ -28,6 +27,10 @@ motion preferences. A completed panel requires server verification.
 - Browser metadata correlates a newly requested operation with its native run.
   It survives navigation/reload, expires after one day, and is never evidence of
   installation or success. A native active run also restores tracking by itself.
+  An older browser attempt can clear when a verified native run and the running
+  version both match its requested target.
+- Native diagnostic step text is accepted at the Gateway boundary, redacted and
+  bounded during projection so detailed output cannot invalidate the run record.
 - A lost POST response remains an unknown admission/outcome while observation
   continues. Explicit admission rejection does not become a running operation.
 - Native failed/rolled-back/skipped records remain visible with a review path.
@@ -56,7 +59,7 @@ states. No new live upgrade or Gateway shutdown is required for these checks.
 | --- | --- |
 | `components/operations/updates/openclaw-update-progress-panel.tsx` | Responsive progress, reconnect, failure and verified completion panel. |
 | `components/operations/updates/updates-page-content.tsx` | Native mutation submission, persistent correlation and automatic result reconciliation. |
-| `hooks/use-openclaw-update-progress.ts` | Reconnecting EventSource observation and last Gateway contact. |
+| `hooks/use-openclaw-update-progress.ts` | Reconnecting EventSource observation. |
 | `lib/openclaw/update-progress.ts` | Ordered progress merging and bounded browser metadata validation. |
 | `lib/openclaw/application/update-progress-service.ts` | Lightweight native observation and normalized progress projection. |
 | `app/api/openclaw/update-progress/route.ts` | Authenticated, redacted SSE with serialized reconciliation and cleanup. |
@@ -68,22 +71,8 @@ states. No new live upgrade or Gateway shutdown is required for these checks.
 | `tests/openclaw-normal-update-surface.test.ts` | Canonical native mutation and event observation boundaries. |
 | This document | Ownership, UI decision, security and validation record. |
 
-Validation on the current change: lint, typecheck, all 2,235 tests, production
-build and diff whitespace checks passed. The production build emitted 11 broad
-Turbopack file-pattern warnings in existing unrelated modules. A test fixture
-initially omitted the native run trigger and an older surface test expected
-polling; both were corrected before the final passing suite.
-
-Live observation on installed OpenClaw 2026.10.9 returned `verified` with healthy
-native state. The existing completed 10.6 → 10.9 run rendered as a verified result
-and restored after reload. Desktop, mobile and light/dark presentations were
-inspected. A stale development SSR bundle was resolved by restarting the web dev
-server; the final reload had no new browser errors. The actual Gateway was not
-stopped and a new upgrade was not initiated. Outage retention was validated with
-regression fixtures; this is not a claim of a second live upgrade or full 10.9
-release certification. The certified recommendation and minimum were unchanged.
-
-The new endpoint is security sensitive: read permission is checked initially and
-while streaming, the actor must remain the same, payloads are redacted, and no
-mutation is dispatched by observation. No credentials or environment files were
-changed. Nothing was published or pushed.
+Live read-only observation on OpenClaw 2026.12.1 verified the completed update
+from 2026.11.10. The local compatibility report passed. A Chromium fixture on
+desktop and 320 px mobile covered the update card, keyboard disclosure, one
+submission, Gateway interruption, verification and reload recovery. The
+interruption and submission were exercised with fixture responses.

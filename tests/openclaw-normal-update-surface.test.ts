@@ -8,34 +8,24 @@ function read(relativePath: string) {
   return readFileSync(path.join(process.cwd(), relativePath), "utf8");
 }
 
-test("canonical Updates page reads native status and runs native update.run", () => {
+test("the compact Updates card keeps native admission, recovery and event tracking", () => {
   const source = read("components/operations/updates/updates-page-content.tsx");
+  const panel = read("components/operations/updates/openclaw-update-progress-panel.tsx");
 
   assert.match(source, /\/api\/openclaw\/native-doctor/);
-  assert.match(source, /action:\s*"update\.run"/);
-  assert.match(source, /OpenClaw update\.status/);
-  assert.doesNotMatch(source, /\/api\/update/);
-  assert.doesNotMatch(source, /--tag/);
-  assert.match(source, /Community release intelligence is advisory/);
-  assert.match(source, /Community confidence never decides whether OpenClaw is up to date or whether an update runs/);
-  assert.match(source, /useOpenClawUpdateProgress/);
-  assert.match(read("app/api/openclaw/update-progress/route.ts"), /frame.event === "update.run.changed"/);
-  assert.doesNotMatch(source, /const showPikoLoader = isRefreshing/);
-  assert.match(source, /<div id="agentos-update"><AgentOsUpdateCard \/><\/div>/);
-  assert.match(source, /!native && isRefreshing \?/);
-  assert.match(source, /run\.steps\.find\(\(step\) => step\.status === "in_progress"\)/);
-  assert.match(read("hooks/use-openclaw-update-progress.ts"), /new EventSource/);
-  assert.match(source, /open=\{isOpen\}/);
-  assert.match(source, /!native && isRefreshing \?/);
+  assert.equal((source.match(/action:\s*"update\.run"/g) ?? []).length, 1);
   assert.match(source, /matchesUpdateAttempt/);
-  assert.doesNotMatch(source, /OpenClaw update verification pending/);
-  assert.match(source, /Version after run/);
-  assert.match(source, /Failed during \$\{formatUpdateStepName\(failedStep\.step\)\}/);
-  assert.match(source, /Retry OpenClaw update/);
+  assert.match(source, /isUpdateTargetRunning/);
+  assert.match(source, /requiresInformedConfirmation/);
+  assert.match(source, /persistAttempt\(next\)/);
+  assert.match(source, /useOpenClawUpdateProgress/);
   assert.match(source, /fetch\("\/api\/openclaw\/dashboard"/);
-  assert.match(source, /Open OpenClaw Control UI/);
-  assert.match(source, /needsNativeReview = run\.status === "failed" \|\| run\.status === "rolled-back"/);
-  assert.match(source, /showNativeReviewAction = .*&& !actionMessage/);
+  assert.match(source, /<details ref=\{options\}/);
+  assert.match(source, /appOptions && <div className="mt-2"><AgentOsUpdateCard/);
+  assert.doesNotMatch(source, /Native update authority|CommunityDisclosure|\/api\/update/);
+  assert.match(panel, /aria-current=\{index === stage \? "step"/);
+  assert.match(read("app/api/openclaw/update-progress/route.ts"), /frame.event === "update.run.changed"/);
+  assert.match(read("hooks/use-openclaw-update-progress.ts"), /new EventSource/);
 });
 
 test("native update.run consumes a server-issued confirmation challenge after fresh policy checks", () => {
