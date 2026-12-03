@@ -27,7 +27,14 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
   const [busyAction, setBusyAction] = useState<{ jobId: string; action: string } | null>(null);
   const load = async () => { try { const response = await fetch("/api/operations", { cache: "no-store" }); const result = await response.json() as OperationsSnapshot & { error?: string }; if (!response.ok || result.error) throw new Error(result.error || "Unable to load Operations."); setData(result); } catch (error) { toast.error("Operations could not be loaded.", { description: error instanceof Error ? error.message : "Unknown error." }); } };
   useEffect(() => { void load(); }, []);
-  const jobs = useMemo(() => (data?.jobs ?? []).filter((job) => !activeWorkspaceId || job.workspaceId === activeWorkspaceId), [activeWorkspaceId, data]);
+  const jobs = useMemo(() => {
+    const workspacesByAgent = new Map(snapshot.agents.map((agent) => [agent.id, agent.workspaceId]));
+    return (data?.jobs ?? []).map((job) => {
+      if (job.workspaceId || !job.agentId) return job;
+      const workspaceId = workspacesByAgent.get(job.agentId);
+      return workspaceId ? { ...job, workspaceId } : job;
+    }).filter((job) => !activeWorkspaceId || job.workspaceId === activeWorkspaceId);
+  }, [activeWorkspaceId, data, snapshot.agents]);
   const current = jobs.find((job) => job.id === selected) ?? jobs[0] ?? null;
   const perform = async (action: "run" | "pause" | "resume" | "retry" | "disable" | "cancel" | "delete", job: OperationJob) => { setBusyAction({ jobId: job.id, action }); try { const response = await fetch("/api/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, jobId: job.id }) }); const result = await response.json() as { error?: string }; if (!response.ok || result.error) throw new Error(result.error || "Operation was rejected."); toast.success(action === "delete" ? `${job.name} was removed from OpenClaw.` : `${job.name}: ${action} accepted by OpenClaw.`); if (action === "delete") { setSelected((value) => value === job.id ? null : value); setExpandedJobs((current) => { const next = new Set(current); next.delete(job.id); return next; }); setDeleteTarget(null); } await load(); } catch (error) { toast.error(`${action} was not applied.`, { description: error instanceof Error ? error.message : "Unknown error." }); } finally { setBusyAction(null); } };
   const counts = { active: jobs.filter((job) => job.status === "active" || job.status === "scheduled").length, running: jobs.filter((job) => job.status === "running").length, failed: jobs.filter((job) => job.status === "failed").length, paused: jobs.filter((job) => job.status === "paused").length };
