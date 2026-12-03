@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     }
 
     const result = await employeeTemplateService.apply(
-      data.reviewId, scope, data.dependencyConsent, access.commandOptions, data.activateRoutines
+      data.reviewId, scope, data.dependencyConsent, access.commandOptions, data.verifyRoutines ?? data.activateRoutines
     );
     await recordAgentOsAuditEvent({
       actor: access.actor, operation, targetKind: "agent", targetId: result.agentId,

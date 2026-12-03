@@ -12,6 +12,7 @@ import {
   EMPLOYEE_TEMPLATES,
   type EmployeeHireResult,
   type EmployeeTemplate,
+  type EmployeeTemplateField,
   type EmployeeTemplateReview,
   type EmployeeTemplateSource
 } from "@/lib/agentos/domains/employee-templates";
@@ -29,7 +30,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [approved, setApproved] = useState(false);
-  const [activateRoutines, setActivateRoutines] = useState(false);
+  const [verifyRoutines, setVerifyRoutines] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const submitLock = useRef(false);
@@ -38,6 +39,29 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
   const stage = result ? "result" : review ? "review" : template ? "configure" : "catalog";
 
   useEffect(() => { stageHeading.current?.focus(); }, [stage]);
+
+  function renderField(field: EmployeeTemplateField) {
+    const id = `${idPrefix}-${field.id}`;
+    const multiline = field.kind === "textarea" || field.kind === "urls";
+    const shared = {
+      id, name: field.id, value: fields[field.id] ?? "", maxLength: 6000,
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const value = event.currentTarget.value;
+        setFields((current) => ({ ...current, [field.id]: value }));
+      },
+      required: field.required, "aria-describedby": field.hint ? `${id}-hint` : undefined
+    };
+    return (
+      <div key={field.id} className={multiline ? "space-y-1 sm:col-span-2" : "min-w-0 space-y-1"}>
+        <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>
+        {multiline
+          ? <Textarea {...shared} rows={3} />
+          : <Input {...shared} type={field.kind === "url" || field.kind === "number" ? field.kind : "text"}
+              min={field.routineInterval?.min} max={field.routineInterval?.max} />}
+        {field.hint ? <p id={`${id}-hint`} className="text-xs text-muted-foreground">{field.hint}</p> : null}
+      </div>
+    );
+  }
 
   async function execute(message: string, operation: () => Promise<void>) {
     if (submitLock.current) return;
@@ -61,7 +85,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
   function preview(source: EmployeeTemplateSource, fields?: Record<string, string>) {
     return execute("Reading the native installation plan…", async () => {
       setApproved(false);
-      setActivateRoutines(false);
+      setVerifyRoutines(false);
       setAttempted(false);
       setReview(await requestTemplate<EmployeeTemplateReview>({ intent: "review", source, fields }));
     });
@@ -77,7 +101,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
     void execute("Reading the native installation plan…", async () => {
       const archiveBase64 = await readArchive(archive);
       setApproved(false);
-      setActivateRoutines(false);
+      setVerifyRoutines(false);
       setAttempted(false);
       setReview(await requestTemplate<EmployeeTemplateReview>({
         intent: "review", source: { kind: "archive", archiveBase64 }
@@ -93,7 +117,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
       let outcome: EmployeeHireResult;
       try {
         outcome = await requestTemplate<EmployeeHireResult>({
-          intent: "apply", reviewId, confirm: true, dependencyConsent: approved, activateRoutines
+          intent: "apply", reviewId, confirm: true, dependencyConsent: approved, verifyRoutines
         });
       } catch (error) {
         setResult({
@@ -164,31 +188,19 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
           <p className="text-sm text-muted-foreground">These business details go in the employee’s new workspace. Enter public URLs and business context only.</p>
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
             <legend className="sr-only">Business details</legend>
-            {template.fields.map((field) => {
-              const id = `${idPrefix}-${field.id}`;
-              const multiline = field.kind === "textarea" || field.kind === "urls";
-              const shared = {
-                id, name: field.id, value: fields[field.id] ?? "", maxLength: 6000,
-                onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-                  const value = event.currentTarget.value;
-                  setFields((current) => ({ ...current, [field.id]: value }));
-                },
-                required: field.required, "aria-describedby": field.hint ? id + "-hint" : undefined
-              };
-              return (
-                <div key={field.id} className={multiline ? "space-y-1 sm:col-span-2" : "min-w-0 space-y-1"}>
-                  <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>
-                  {multiline
-                    ? <Textarea {...shared} rows={3} />
-                    : <Input {...shared} type={field.kind === "url" || field.kind === "number" ? field.kind : "text"}
-                        min={field.routineInterval?.min} max={field.routineInterval?.max} />}
-                  {field.hint ? <p id={id + "-hint"} className="text-xs text-muted-foreground">{field.hint}</p> : null}
+            {template.fields.filter((field) => field.required).map(renderField)}
+            {template.fields.some((field) => !field.required) ? (
+              <details className="rounded-lg border border-border px-3 sm:col-span-2"
+                onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Optional details</summary>
+                <div className="grid gap-4 pb-3 sm:grid-cols-2">
+                  {template.fields.filter((field) => !field.required).map(renderField)}
                 </div>
-              );
-            })}
+              </details>
+            ) : null}
           </fieldset>
-          {template.connections ? (
-            <p className="rounded-lg border border-border p-3 text-sm"><strong>Needs connection.</strong> {template.connections}</p>
+          {template.work?.some(({ authorization }) => authorization) ? (
+            <p className="text-sm text-muted-foreground">Research can start independently. Review account access before submissions or follow-up.</p>
           ) : null}
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => { setTemplate(undefined); setError(""); }}>Back</Button>
@@ -214,7 +226,10 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
             ))}
           </ul>
           {review.tools.length ? <p className="break-words text-sm"><strong>Configured tools</strong> {review.tools.join(", ")}</p> : null}
-          {review.canActivateRoutines ? <p className="break-words text-sm">
+          {review.work?.some(({ authorization }) => authorization) ? (
+            <p className="text-sm text-muted-foreground">Hiring does not grant access to browser accounts or inboxes.</p>
+          ) : null}
+          {review.canVerifyRoutines ? <p className="break-words text-sm">
             <strong>Routine tools</strong> {review.routineTools.join(", ")}
           </p> : null}
           {review.schedules.length ? (
@@ -257,11 +272,11 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
               I reviewed the source, warnings, and dependency permissions for this release.
             </label>
           ) : null}
-          {review.canActivateRoutines && review.reviewId ? (
+          {review.canVerifyRoutines && review.reviewId ? (
             <label className="flex min-h-11 items-start gap-2 rounded-lg border border-border p-3 text-sm">
-              <input type="checkbox" checked={activateRoutines} disabled={busy}
-                onChange={(event) => setActivateRoutines(event.target.checked)} />
-              Enable the reviewed routines and queue the first run after abilities are verified.
+              <input type="checkbox" checked={verifyRoutines} disabled={busy}
+                onChange={(event) => setVerifyRoutines(event.target.checked)} />
+              Run one scheduled check with routines paused.
             </label>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -280,8 +295,29 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
           </h2>
           <p className="break-all text-sm text-muted-foreground">{result.agentId}</p>
           {result.messages.map((message) => <p key={message} className="text-sm">{message}</p>)}
+          {result.readiness?.length ? (
+            <section className="rounded-lg border border-border p-3" aria-labelledby={`${idPrefix}-readiness`}>
+              <h3 id={`${idPrefix}-readiness`} className="text-sm font-semibold">Work readiness</h3>
+              <ul className="mt-2 grid gap-2 text-sm">
+                {result.readiness.map(({ label, tools, authorization }) => (
+                  <li key={label} className="flex flex-wrap justify-between gap-x-3 gap-y-1">
+                    <span>{label}</span>
+                    <span className="text-muted-foreground">
+                      {tools === "missing" ? "Tools unavailable" : tools === "unverified" ? "Tools unverified" : "Tools available"}
+                      {authorization ? ` · ${authorization === "inbox-account" ? "Inbox" : "Account"} access unverified` : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           {result.visible ? (
-            <Button asChild><Link href={`/agents/${encodeURIComponent(result.agentId)}`}>Open employee</Link></Button>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild><Link href={`/agents/${encodeURIComponent(result.agentId)}`}>Open employee</Link></Button>
+              {result.readiness?.length ? (
+                <Button asChild variant="secondary"><Link href={`/agents/${encodeURIComponent(result.agentId)}?tab=capabilities`}>Check abilities</Link></Button>
+              ) : null}
+            </div>
           ) : result.state === "uncertain" || result.state === "installing" ? (
             <Button type="button" variant="secondary" disabled={busy} onClick={checkStatus}>Check status</Button>
           ) : null}

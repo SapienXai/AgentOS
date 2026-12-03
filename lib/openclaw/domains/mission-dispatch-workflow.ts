@@ -407,7 +407,6 @@ async function submitMissionDispatchOnce(
           sessionId: dispatchRecord.sessionId ?? undefined,
           message: routedMission,
           thinking: effectiveThinking,
-          timeoutSeconds: 45,
           workspace: missionWorkspace?.path ?? null,
           dispatchId: dispatchRecord.id,
           idempotencyKey: dispatchRecord.id,

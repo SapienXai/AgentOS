@@ -21,6 +21,7 @@ const { createDisposableOpenClawEnvironment, stopDisposableProcess } = require("
 const { enableInstanceProtection, INSTANCE_PROTECTION_COOKIE } = require("../lib/security/instance-protection.ts");
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const standalone = process.env.AGENTOS_EMPLOYEE_TEMPLATE_STANDALONE;
 const packageRoot = process.env.OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE;
 assert.ok(packageRoot, "Set OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE to the disposable OpenClaw 2026.12.1 package root.");
 const metadata = JSON.parse(await readFile(path.resolve(packageRoot, "package.json"), "utf8"));
@@ -96,9 +97,13 @@ try {
   const { detail } = await rpc("templates.catalog.detail", { packageName, version: latestVersion });
   assert.equal(detail.version, latestVersion);
 
-  app = startProcess([
-    require.resolve("next/dist/bin/next"), "dev", "--port", String(webPort), "--hostname", "127.0.0.1"
-  ], project, "agentos.log");
+  app = standalone
+    ? startProcess([path.resolve(standalone, "server.js")], path.resolve(standalone), "agentos.log", {
+        HOSTNAME: "127.0.0.1", PORT: String(webPort)
+      })
+    : startProcess([
+        require.resolve("next/dist/bin/next"), "dev", "--port", String(webPort), "--hostname", "127.0.0.1"
+      ], project, "agentos.log");
   await waitForHttp(`${webUrl}/login`, app);
   browser = await chromium.launch({ executablePath: process.env.AGENTOS_EMPLOYEE_TEMPLATE_CHROME });
   const unauthorized = await fetch(`${webUrl}/api/workspaces/templates`, {
@@ -118,19 +123,19 @@ try {
   await desktop.getByLabel("Expected behavior").fill("HTTP 200 with the Example Domain title.");
   await desktop.getByLabel("Monitoring interval in minutes").fill("17");
   const monitorReview = await review(desktop);
-  await desktop.getByRole("checkbox", { name: /Enable the reviewed routines/ }).check();
+  await desktop.getByRole("checkbox", { name: /Run one scheduled check/ }).check();
   const monitor = await hire(desktop);
   const monitorAgent = (await rpc("agents.list")).agents.find(({ id }) => id === monitor.agentId);
   assert.ok(monitorAgent?.workspace);
   assert.match(await contextFor(monitor.agentId), /https:\/\/example.com/);
   const [nativeJob] = await jobsFor(monitor.agentId);
-  assert.ok(nativeJob.enabled);
+  assert.equal(nativeJob.enabled, false);
   assert.equal(nativeJob.payload.timeoutSeconds, 120);
   assert.ok(nativeJob.payload.toolsAllow.includes("web_fetch"));
   assert.equal(nativeJob.schedule.everyMs, 17 * 60_000);
 
   const first = await terminalRun(nativeJob.id);
-  await rpc("cron.update", { id: nativeJob.id, patch: { schedule: { kind: "every", everyMs: 6000 } } });
+  await rpc("cron.update", { id: nativeJob.id, patch: { enabled: true, schedule: { kind: "every", everyMs: 6000 } } });
   const second = await terminalRun(nativeJob.id, first.runId);
   await rpc("cron.update", { id: nativeJob.id, patch: { schedule: nativeJob.schedule } });
   assert.notEqual(first.runId, second.runId);
@@ -158,7 +163,11 @@ try {
   const phone = await openTeam({ viewport: { width: 390, height: 844 }, colorScheme: "dark", isMobile: true, hasTouch: true });
   await phone.getByRole("button", { name: "Ready-made employee", exact: true }).click();
   await phone.getByRole("button", { name: /Growth Manager Research distribution/ }).click();
-  await expect(phone.getByText("Needs connection.", { exact: true })).toBeAttached();
+  await expect(phone.getByText(/Research can start independently/)).toBeVisible();
+  await expect(phone.getByLabel("Product documentation or repository")).toBeHidden();
+  await phone.getByText("Optional details", { exact: true }).press("Enter");
+  await expect(phone.getByLabel("Product documentation or repository")).toBeVisible();
+  await phone.getByText("Optional details", { exact: true }).press("Enter");
   assert.equal(await phone.getByRole("dialog").evaluate(element => element.scrollWidth > element.clientWidth + 1), false);
   await capture(phone, "mobile-growth-configuration.png");
   await phone.getByLabel("Product name").fill("Growth certification fixture");
@@ -167,10 +176,16 @@ try {
   await review(phone);
   const growth = await hire(phone);
   const growthJobs = await jobsFor(growth.agentId);
-  assert.equal(growthJobs.length, 5);
+  assert.equal(growthJobs.length, 1);
   assert.ok(growthJobs.every(({ enabled }) => !enabled));
   assert.match(await contextFor(growth.agentId), /Growth certification fixture/);
   assert.doesNotMatch(await contextFor(growth.agentId), /HTTP 200/);
+  await expect(phone.getByRole("region", { name: "Work readiness" })).toContainText("Account access unverified");
+  const growthAgent = (await rpc("agents.list")).agents.find(({ id }) => id === growth.agentId);
+  assert.ok(growthAgent?.workspace);
+  for (const skill of ["product-intelligence", "growth-distribution", "growth-operations"]) {
+    assert.match(await readFile(path.join(growthAgent.workspace, "skills", skill, "SKILL.md"), "utf8"), new RegExp(`name: ${skill}`));
+  }
 
   const source = {
     kind: "upload",
@@ -211,8 +226,8 @@ try {
   await rm(root, { recursive: true, force: true });
 }
 
-function startProcess(args, cwd, logName) {
-  const child = spawn(process.execPath, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+function startProcess(args, cwd, logName, overrides) {
+  const child = spawn(process.execPath, args, { cwd, env: { ...env, ...overrides }, stdio: ["ignore", "pipe", "pipe"] });
   const log = createWriteStream(path.join(artifacts, logName), { mode: 0o600 });
   child.stdout.pipe(log, { end: false });
   child.stderr.pipe(log, { end: false });

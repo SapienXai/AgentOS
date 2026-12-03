@@ -8,7 +8,9 @@ import { z } from "zod";
 import {
   EMPLOYEE_TEMPLATES,
   type EmployeeHireResult,
-  type EmployeeTemplateReview
+  type EmployeeTemplate,
+  type EmployeeTemplateReview,
+  type EmployeeWorkReadiness
 } from "@/lib/agentos/domains/employee-templates";
 import { getOpenClawAdapter, type OpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import type { OpenClawCommandOptions } from "@/lib/openclaw/client/types";
@@ -36,7 +38,8 @@ export const employeeTemplateRequest = z.discriminatedUnion("intent", [
   }),
   z.strictObject({
     intent: z.literal("apply"), reviewId: z.string().uuid(),
-    confirm: z.literal(true), dependencyConsent: z.boolean(), activateRoutines: z.boolean().optional()
+    confirm: z.literal(true), dependencyConsent: z.boolean(),
+    verifyRoutines: z.boolean().optional(), activateRoutines: z.boolean().optional()
   }),
   z.strictObject({ intent: z.literal("status"), reviewId: z.string().uuid() })
 ]);
@@ -97,7 +100,9 @@ const effectiveTools = z.object({ groups: z.array(z.object({
 })) });
 const nativeJob = z.object({
   id: requiredText, agentId: requiredText, enabled: z.boolean(),
-  payload: z.object({ kind: z.literal("agentTurn"), message: requiredText, toolsAllow: z.array(text).optional() }).passthrough(),
+  payload: z.object({
+    kind: z.literal("agentTurn"), message: requiredText, toolsAllow: z.array(text).optional(), timeoutSeconds: z.number().optional()
+  }).passthrough(),
   schedule: z.object({ kind: requiredText, everyMs: z.number().optional() })
 });
 
@@ -112,6 +117,8 @@ type PendingReview = {
   needsConsent: boolean;
   context?: string;
   tools: string[];
+  work?: EmployeeTemplate["work"];
+  routine?: EmployeeTemplate["routine"];
   routineTools: string[];
   routineIds: string[];
   intervals: Map<string, number>;
@@ -213,7 +220,9 @@ export function createEmployeeTemplateService(
     });
     const routineIds = bundled && schedules.every(({ enabled }) => !enabled)
       ? schedules.map(({ id }) => id) : [];
-    const routineTools = bundled ? plan.configuredAccess?.desired.tools.explicitAllow ?? [] : [];
+    const explicitTools = plan.configuredAccess?.desired.tools.explicitAllow ?? [];
+    const routine = bundled?.routine;
+    const routineTools = routine?.requiredTools.every((tool) => explicitTools.includes(tool)) ? routine.requiredTools : [];
     if ([...intervals.keys()].some((id) => !routineIds.includes(id))) {
       blockers.push("OpenClaw did not confirm the paused routine needed for the selected interval.");
     }
@@ -230,7 +239,8 @@ export function createEmployeeTemplateService(
           ...(plan.riskAcknowledgementRequired ? { acknowledgeClawHubRisk: true } : {}),
           acknowledgeCapabilities, acknowledgeSkillWarnings
         },
-        needsConsent: needsDependencyConsent, context, tools: bundled?.tools ?? [], routineTools, routineIds, intervals
+        needsConsent: needsDependencyConsent, context, tools: bundled?.tools ?? [], work: bundled?.work,
+        routine, routineTools, routineIds, intervals
       });
     }
 
@@ -243,6 +253,7 @@ export function createEmployeeTemplateService(
       manifest: plan.manifestDisclosure?.manifestJson
         ? redactManifest(plan.manifestDisclosure.manifestJson) : undefined,
       tools: plan.configuredAccess?.desired.tools.allowed ?? [],
+      work: bundled?.work,
       routineTools,
       schedules,
       blockers, warnings: warnings.map(redactSecretText),
@@ -252,7 +263,7 @@ export function createEmployeeTemplateService(
           `${id}: ${JSON.stringify(redactSecrets(grants))}`)
       })),
       needsDependencyConsent,
-      canActivateRoutines: routineIds.length > 0 && routineTools.length > 0
+      canVerifyRoutines: routineIds.length > 0 && routineTools.length > 0
     };
   }
 
@@ -269,15 +280,15 @@ export function createEmployeeTemplateService(
 
   async function apply(
     id: string, scope: ReviewScope, consent: boolean, options: OpenClawCommandOptions,
-    activateRoutines = false
+    verifyRoutines = false
   ) {
     const pending = getReview(id, scope);
     if (pending.result) return status(id, scope);
     if (pending.needsConsent && !consent) {
       throw new EmployeeTemplateError("Review and acknowledge the exact template and dependency warnings before hiring.");
     }
-    if (activateRoutines && (!pending.routineIds.length || !pending.routineTools.length)) {
-      throw new EmployeeTemplateError("This template has no bundled routines to activate during hiring.");
+    if (verifyRoutines && (!pending.routineIds.length || !pending.routineTools.length)) {
+      throw new EmployeeTemplateError("This template has no bundled routines to verify during hiring.");
     }
     if (!pending.params) throw new EmployeeTemplateError("This template review has already been used.", 409);
     const { params, agentId, workspace, context, tools } = pending;
@@ -316,7 +327,7 @@ export function createEmployeeTemplateService(
         }
       }
       let available: Set<string> | undefined;
-      if (tools.length || activateRoutines) {
+      if (tools.length || pending.work?.length || verifyRoutines) {
         try {
           if (!result.sessionKey) throw new Error("Native session unavailable.");
           const effective = effectiveTools.parse(await callNative("tools.effective", { agentId, sessionKey: result.sessionKey }, "read"));
@@ -329,13 +340,21 @@ export function createEmployeeTemplateService(
           messages.push("Session capability verification failed. Review Abilities on the employee before starting work.");
         }
       }
+      const readiness = pending.work?.map(({ label, tools: required, authorization }): EmployeeWorkReadiness => ({
+        label,
+        tools: !available ? "unverified" : required.every((tool) => available.has(tool)) ? "available" : "missing",
+        ...(authorization ? { authorization } : {})
+      }));
       let routineMessage: string | undefined;
-      const routineIds = activateRoutines ? pending.routineIds : [...pending.intervals.keys()];
+      const routineIds = verifyRoutines ? pending.routineIds : [...pending.intervals.keys()];
       if (routineIds.length && !messages.length) {
         try {
           const receipts = result.outcomes?.automations ?? [];
-          const toolsAllow = pending.routineTools.filter((tool) => available?.has(tool));
-          if (activateRoutines && !toolsAllow.length) throw new Error("Native scheduled tool authority could not be verified.");
+          const toolsAllow = pending.routineTools;
+          const timeoutSeconds = pending.routine?.timeoutSeconds;
+          if (verifyRoutines && (!timeoutSeconds || !toolsAllow.every((tool) => available?.has(tool)))) {
+            throw new Error("Native scheduled tool authority could not be verified.");
+          }
           const jobIds = routineIds.map((id) => {
             const receipt = receipts.find(({ declarationId, status, enabled }) =>
               declarationId === id && status === "complete" && enabled === false);
@@ -352,19 +371,19 @@ export function createEmployeeTemplateService(
             const updated = nativeJob.parse(await callNative("cron.update", {
               id: job.id,
               patch: {
-                ...(activateRoutines ? { enabled: true, payload: { ...job.payload, timeoutSeconds: 120, toolsAllow } } : {}),
+                ...(verifyRoutines ? { payload: { ...job.payload, timeoutSeconds, toolsAllow } } : {}),
                 ...(everyMs ? { schedule: { kind: "every", everyMs } } : {})
               }
             }, "mutation", options, scope));
-            if (updated.enabled !== activateRoutines || updated.agentId !== agentId ||
-              (activateRoutines && (updated.payload.toolsAllow?.length !== toolsAllow.length ||
+            if (updated.enabled || updated.agentId !== agentId ||
+              (verifyRoutines && (updated.payload.timeoutSeconds !== timeoutSeconds || updated.payload.toolsAllow?.length !== toolsAllow.length ||
                 !toolsAllow.every((tool) => updated.payload.toolsAllow?.includes(tool)))) ||
               (everyMs && updated.schedule.everyMs !== everyMs)) throw new Error("Native routine settings were not confirmed.");
           }
-          if (activateRoutines) {
+          if (verifyRoutines) {
             const run = z.object({ ok: z.literal(true), runId: requiredText })
-              .parse(await callNative("cron.run", { id: jobIds[0], mode: "if-enabled" }, "mutation", options, scope));
-            routineMessage = `OpenClaw enabled the reviewed routines and queued the first run (${run.runId}).`;
+              .parse(await callNative("cron.run", { id: jobIds[0], mode: "force" }, "mutation", options, scope));
+            routineMessage = `Scheduled check queued (${run.runId}). Routines are paused. Review the result in Automations.`;
           }
         } catch {
           messages.push("OpenClaw could not confirm all routine changes. Check the employee’s native Automations before retrying.");
@@ -373,7 +392,8 @@ export function createEmployeeTemplateService(
         messages.push("Routine changes are pending until setup and the required abilities are verified.");
       }
       const state = messages.length ? "partial" : "complete";
-      return pending.result = { state, agentId, visible, messages: routineMessage ? [...messages, routineMessage] : messages };
+      return pending.result = { state, agentId, visible, messages: routineMessage ? [...messages, routineMessage] : messages,
+        ...(readiness?.length ? { readiness } : {}) };
     } catch {
       pending.result = {
         state: "uncertain", agentId, visible: false,

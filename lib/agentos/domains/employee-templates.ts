@@ -16,8 +16,21 @@ export type EmployeeTemplate = {
   summary: string;
   portrait: string;
   tools: string[];
-  connections?: string;
+  work?: EmployeeTemplateWork[];
+  routine?: { requiredTools: string[]; timeoutSeconds: number };
   fields: EmployeeTemplateField[];
+};
+
+export type EmployeeTemplateWork = {
+  label: string;
+  tools: string[];
+  authorization?: "browser-account" | "inbox-account";
+};
+
+export type EmployeeWorkReadiness = {
+  label: string;
+  tools: "available" | "missing" | "unverified";
+  authorization?: EmployeeTemplateWork["authorization"];
 };
 
 export const EMPLOYEE_TEMPLATES = catalog as EmployeeTemplate[];
@@ -38,12 +51,13 @@ export type EmployeeTemplateReview = {
   manifest?: string;
   tools: string[];
   routineTools: string[];
+  work?: EmployeeTemplateWork[];
   schedules: { id: string; enabled: boolean; schedule: string }[];
   blockers: string[];
   warnings: string[];
   plugins: { name: string; capabilities: string[] }[];
   needsDependencyConsent: boolean;
-  canActivateRoutines: boolean;
+  canVerifyRoutines: boolean;
 };
 
 export type EmployeeHireResult = {
@@ -51,4 +65,5 @@ export type EmployeeHireResult = {
   agentId: string;
   visible: boolean;
   messages: string[];
+  readiness?: EmployeeWorkReadiness[];
 };

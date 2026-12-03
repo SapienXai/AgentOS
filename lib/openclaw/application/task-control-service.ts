@@ -256,7 +256,6 @@ async function continueTaskSession(
       sessionId: target.sessionId ?? undefined,
       message,
       thinking,
-      timeoutSeconds: 45,
       workspace: resolveTaskWorkspacePath(taskDetail, snapshot),
       dispatchId,
       idempotencyKey,

@@ -4,8 +4,14 @@
     "name": "Growth Manager",
     "summary": "Research distribution opportunities, prepare listings, and track results.",
     "portrait": "/assets/workforce/agent4.webp",
-    "tools": ["web_fetch", "write"],
-    "connections": "Listing submissions and inbox follow-up need a verified, authorized account. Public research and drafts can proceed independently.",
+    "tools": ["read", "write", "web_fetch"],
+    "work": [
+      { "label": "Research and drafts", "tools": ["read", "write", "web_fetch"] },
+      { "label": "Interactive web research", "tools": ["browser"] },
+      { "label": "Listing submissions", "tools": ["browser"], "authorization": "browser-account" },
+      { "label": "Inbox follow-up", "tools": ["browser"], "authorization": "inbox-account" }
+    ],
+    "routine": { "requiredTools": ["read", "write", "web_fetch"], "timeoutSeconds": 240 },
     "fields": [
       { "id": "product", "label": "Product name", "required": true },
       { "id": "website", "label": "Official website", "kind": "url", "required": true },
@@ -22,7 +28,9 @@
     "name": "System Monitor",
     "summary": "Check public service availability and document incidents and recoveries.",
     "portrait": "/assets/workforce/agent6.webp",
-    "tools": ["web_fetch", "write"],
+    "tools": ["read", "web_fetch", "write"],
+    "work": [{ "label": "Availability checks", "tools": ["read", "web_fetch", "write"] }],
+    "routine": { "requiredTools": ["read", "web_fetch", "write"], "timeoutSeconds": 120 },
     "fields": [
       { "id": "services", "label": "Service URLs", "kind": "urls", "required": true, "hint": "Enter one approved public HTTPS URL per line." },
       { "id": "expected", "label": "Expected behavior", "kind": "textarea", "required": true },
