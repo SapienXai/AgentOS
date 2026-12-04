@@ -95,11 +95,20 @@ const updateAgentSchema = z.object({
   heartbeat: heartbeatSchema.optional(),
   channelIds: z.array(z.string()).optional(),
   skills: z.array(z.string()).optional(),
+  skillAssignments: z.array(z.string().trim().min(1).max(200)).max(300).optional(),
   tools: z.array(z.string()).optional(),
+  toolAssignments: z.object({
+    add: z.array(z.string().trim().regex(/^[a-z0-9_][a-z0-9_.:-]{0,199}$/i)).max(300),
+    remove: z.array(z.string().trim().min(1).max(200)).max(300),
+    profile: toolPolicySchema.shape.profile,
+    deny: z.array(z.string().trim().regex(/^[a-z0-9_*.:-]{1,200}$/i)).max(300).optional()
+  }).optional(),
   workerProfile: workerProfileSchema.optional(),
   toolPolicy: toolPolicySchema.nullable().optional(),
   sandbox: sandboxSchema.nullable().optional(),
   memorySearch: memorySearchSchema.nullable().optional()
+}).refine((value) => (!value.toolAssignments && !value.skillAssignments) || Object.keys(value).length === 2, {
+  message: "Save capability assignments separately from other agent settings."
 });
 
 const deleteAgentSchema = z.object({

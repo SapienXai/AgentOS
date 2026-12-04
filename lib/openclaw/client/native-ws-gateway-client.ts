@@ -1848,10 +1848,10 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
     );
   }
 
-  listSkills(options: OpenClawCommandOptions & { eligible?: boolean } = {}) {
+  listSkills(options: OpenClawCommandOptions & { eligible?: boolean; agentId?: string } = {}) {
     return this.gatewayFirst(
       "skills.status",
-      {},
+      options.agentId ? { agentId: options.agentId } : {},
       options,
       (payload) => {
         const parsed = parseGatewayPayload<OpenClawSkillListPayload>("skills.status", skillsPayloadSchema, payload);

@@ -103,8 +103,8 @@ export function buildSnapshotAgentEntry(input: {
       }
     );
   const configuredTools = unique([
-    ...(input.manifestAgent?.toolIds ?? []),
-    ...(policy.fileAccess === "workspace-only" ? ["fs.workspaceOnly"] : [])
+    ...(input.configured?.tools?.allow ?? input.configured?.tools?.alsoAllow ?? (input.configured ? [] : input.manifestAgent?.toolIds ?? [])),
+    ...(input.configured?.tools?.fs?.workspaceOnly ? ["fs.workspaceOnly"] : [])
   ]);
   const primaryModel = input.configured?.model || input.manifestAgent?.modelId || input.rawAgent.model || "unassigned";
   const agentRuntimes = input.agentRuntimes.sort(sortRuntimesByUpdatedAtDesc);
@@ -293,7 +293,7 @@ function mergeWorkerProfileProjection(
   };
 }
 
-function normalizeAgentToolPolicyConfig(
+export function normalizeAgentToolPolicyConfig(
   value: AgentConfigPayload[number]["tools"]
 ): AgentToolPolicyConfig | null {
   if (!value) {
@@ -308,16 +308,18 @@ function normalizeAgentToolPolicyConfig(
       ? value.profile
       : undefined;
   const allow = Array.isArray(value.allow) ? unique(value.allow.filter((entry) => typeof entry === "string")) : undefined;
+  const alsoAllow = Array.isArray(value.alsoAllow) ? unique(value.alsoAllow.filter((entry) => typeof entry === "string")) : undefined;
   const deny = Array.isArray(value.deny) ? unique(value.deny.filter((entry) => typeof entry === "string")) : undefined;
   const workspaceOnly = typeof value.fs?.workspaceOnly === "boolean" ? value.fs.workspaceOnly : undefined;
 
-  if (profile === undefined && allow === undefined && deny === undefined && workspaceOnly === undefined) {
+  if (profile === undefined && allow === undefined && alsoAllow === undefined && deny === undefined && workspaceOnly === undefined) {
     return null;
   }
 
   return {
     ...(profile ? { profile } : {}),
     ...(allow ? { allow } : {}),
+    ...(alsoAllow ? { alsoAllow } : {}),
     ...(deny ? { deny } : {}),
     ...(workspaceOnly !== undefined ? { fs: { workspaceOnly } } : {})
   };

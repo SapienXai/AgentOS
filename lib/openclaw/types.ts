@@ -55,6 +55,7 @@ export type AgentToolProfile = "minimal" | "coding" | "messaging" | "full";
 export type AgentToolPolicyConfig = {
   profile?: AgentToolProfile;
   allow?: string[];
+  alsoAllow?: string[];
   deny?: string[];
   fs?: {
     workspaceOnly?: boolean;
@@ -70,6 +71,13 @@ export type AgentToolPolicyInput = {
     workspaceOnly?: boolean;
   } | null;
   openclaw?: { autoApproveChanges: false };
+};
+
+export type AgentToolAssignmentUpdate = {
+  add: string[];
+  remove: string[];
+  profile?: AgentToolProfile | null;
+  deny?: string[];
 };
 
 export type AgentSandboxMode = "off" | "non-main" | "all";
@@ -2727,7 +2735,9 @@ export interface AgentUpdateInput {
   heartbeat?: AgentHeartbeatInput;
   channelIds?: string[];
   skills?: string[];
+  skillAssignments?: string[];
   tools?: string[];
+  toolAssignments?: AgentToolAssignmentUpdate;
   workerProfile?: AgentOSWorkerProfileInput;
   toolPolicy?: AgentToolPolicyInput | null;
   sandbox?: AgentSandboxInput | null;

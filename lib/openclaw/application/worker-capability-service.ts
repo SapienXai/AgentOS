@@ -43,6 +43,19 @@ type CapabilityAccountFact = {
 };
 
 export type EffectiveToolsReadStatus = "available" | "failed" | "not-requested";
+
+export async function readAgentToolPreview(agentId: string) {
+  const adapter = getOpenClawAdapter();
+  const { sessions } = await adapter.listSessions({ agentId, limit: 16, includeGlobal: false }, { timeoutMs: 8_000 });
+  const direct = sessions.filter((session) => session.key?.startsWith(`agent:${agentId}:agentos-direct:`));
+  const session = selectLatestSession(direct.length ? direct : sessions, agentId);
+  if (!session) return null;
+  const effective = await adapter.getEffectiveTools({ agentId, sessionKey: session.key }, { timeoutMs: 8_000 });
+  return effective.groups.flatMap(({ tools }) => tools.map(({ id, deniedBySession }) => ({
+    id,
+    denied: deniedBySession === true
+  })));
+}
 export type EffectiveToolsReadFailure =
   | "timeout"
   | "insufficient-scope"

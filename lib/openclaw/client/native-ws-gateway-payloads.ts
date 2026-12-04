@@ -148,6 +148,8 @@ export const modelsPayloadSchema = z
 
 export const skillsPayloadSchema = z
   .object({
+    agentId: z.string().optional(),
+    agentSkillFilter: z.array(z.string()).nullable().optional(),
     skills: z.array(
       z
         .object({

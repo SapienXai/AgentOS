@@ -14,6 +14,7 @@ const INITIAL_SUGGESTION_COUNT = 8;
 type AgentCapabilityEditorColumnProps = {
   title: string;
   selectedValues: string[];
+  selectedStatus?: (value: string) => string | undefined;
   selectedTone: "cyan" | "amber";
   selectedEmptyLabel: string;
   lockedValues?: string[];
@@ -34,6 +35,7 @@ type AgentCapabilityEditorColumnProps = {
 export function AgentCapabilityEditorColumn({
   title,
   selectedValues,
+  selectedStatus,
   selectedTone,
   selectedEmptyLabel,
   lockedValues = [],
@@ -66,7 +68,7 @@ export function AgentCapabilityEditorColumn({
 
   const hasLocked = lockedValues.length > 0;
   const lockedValueSet = new Set(lockedValues);
-  const selectedSectionLabel = `Current ${title.toLowerCase()}`;
+  const selectedSectionLabel = `Assigned ${title.toLowerCase()}`;
   const suggestionPanelKey = `${title}:${inputValue}:${suggestions.length}:${suggestions[0]?.value ?? ""}`;
   const visibleSelectedValues = showAllSelected ? selectedValues : selectedValues.slice(0, 2);
   const hiddenSelectedCount = Math.max(selectedValues.length - visibleSelectedValues.length, 0);
@@ -75,7 +77,6 @@ export function AgentCapabilityEditorColumn({
     <div className="space-y-3">
       <div className="mb-3 flex items-center justify-between gap-2">
         <p className="text-[10px] uppercase tracking-[0.22em] text-[var(--cap-text-subtle)]">{title}</p>
-        <Badge variant="muted" className="border-[var(--cap-border)] bg-[var(--cap-panel-strong)] text-[var(--cap-text-muted)]">Declared</Badge>
       </div>
 
       <div className="space-y-3">
@@ -92,6 +93,7 @@ export function AgentCapabilityEditorColumn({
             {selectedValues.length > 0 ? (
               visibleSelectedValues.map((value) => {
                 const isLocked = lockedValueSet.has(value);
+                const status = selectedStatus?.(value);
 
                 return (
                   <div
@@ -104,7 +106,10 @@ export function AgentCapabilityEditorColumn({
                     )}
                     title={isLocked ? `Managed by policy: ${value}` : value}
                   >
-                    <span className="max-w-full truncate">{value}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate">{value}</span>
+                      {status ? <span className="block text-[10px] text-[var(--cap-text-muted)]">{status}</span> : null}
+                    </span>
                     {isLocked ? (
                       <span className="inline-flex items-center gap-1 text-white/70">
                         <Lock className="h-3 w-3" />
@@ -114,6 +119,7 @@ export function AgentCapabilityEditorColumn({
                         type="button"
                         aria-label={`Remove ${value}`}
                         title={`Remove ${value}`}
+                        disabled={loading}
                         className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[var(--cap-border)] bg-[var(--cap-panel-strong)] text-[var(--cap-text-muted)] transition-colors hover:bg-[var(--cap-panel-hover)] hover:text-[var(--cap-text-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300/60 focus-visible:ring-offset-0"
                         onClick={() => onRemove(value)}
                       >
@@ -154,6 +160,7 @@ export function AgentCapabilityEditorColumn({
             onChange={(event) => onInputValueChange(event.target.value)}
             onKeyDown={(event) => handleCapabilityInputKeyDown(event, suggestions, onPick)}
             placeholder={title === "Skills" ? "Search OpenClaw or workspace skills" : "Search built-in tools or plugin tools"}
+            aria-label={title === "Skills" ? "Search skills" : "Search tools"}
             className="h-9 flex-1 rounded-[9px] border-[var(--cap-border)] bg-[var(--cap-panel-strong)] px-3 text-[12px] text-[var(--cap-text-strong)] placeholder:text-[var(--cap-text-subtle)]"
           />
         </div>
@@ -275,9 +282,11 @@ function CapabilityOptionList({
           type="button"
           className={cn(
             "group flex w-full items-start justify-between gap-3 rounded-[10px] border border-[var(--cap-border-subtle)] bg-[var(--cap-panel-strong)] px-3 py-2 text-left transition-colors hover:border-violet-300/35 hover:bg-[var(--cap-panel-hover)]",
-            kind === "tool" && "hover:border-amber-300/20 hover:bg-amber-400/[0.05]"
+            kind === "tool" && "hover:border-amber-300/20 hover:bg-amber-400/[0.05]",
+            option.unavailable && "cursor-not-allowed opacity-70"
           )}
           onClick={() => onPick(option.value)}
+          disabled={option.unavailable}
           title={option.description}
         >
           <div className="min-w-0 flex-1">
@@ -328,12 +337,12 @@ function handleCapabilityInputKeyDown(
   suggestions: CapabilityOption[],
   onPick: (value: string) => void
 ) {
-  if (event.key !== "Enter") {
+  if (event.key !== "Enter" || event.nativeEvent.isComposing) {
     return;
   }
 
   event.preventDefault();
-  const firstSuggestion = suggestions[0];
+  const firstSuggestion = suggestions.find((suggestion) => !suggestion.unavailable);
 
   if (firstSuggestion) {
     onPick(firstSuggestion.value);

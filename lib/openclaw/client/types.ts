@@ -600,6 +600,8 @@ export type ModelsPayload = {
 export type OpenClawModelsListView = "default" | "configured" | "provider-config" | "all";
 
 export type OpenClawSkillListPayload = {
+  agentId?: string;
+  agentSkillFilter?: string[] | null;
   skills: Array<{
     name: string;
     description?: string;
@@ -2290,7 +2292,7 @@ export interface OpenClawGatewayClient {
   provisionChannelAccount(input: OpenClawChannelAccountProvisionInput, options?: OpenClawCommandOptions): Promise<CommandResult>;
   removeChannelAccount(input: OpenClawChannelAccountRemoveInput, options?: OpenClawCommandOptions): Promise<CommandResult>;
   setupGmailWebhook(input: OpenClawGmailSetupInput, options?: OpenClawCommandOptions): Promise<CommandResult>;
-  listSkills(options?: OpenClawCommandOptions & { eligible?: boolean }): Promise<OpenClawSkillListPayload>;
+  listSkills(options?: OpenClawCommandOptions & { eligible?: boolean; agentId?: string }): Promise<OpenClawSkillListPayload>;
   listSkillLibrary?(input?: OpenClawSkillLibraryListInput, options?: OpenClawCommandOptions): Promise<OpenClawSkillLibraryListPayload>;
   readSkillLibrary?(input: OpenClawSkillLibraryReadInput, options?: OpenClawCommandOptions): Promise<OpenClawSkillLibraryReadPayload>;
   activateSkillLibrary?(input: OpenClawSkillLibraryActivateInput, options?: OpenClawCommandOptions): Promise<OpenClawSkillLibraryActivatePayload>;

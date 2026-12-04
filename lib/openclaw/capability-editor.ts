@@ -1,4 +1,4 @@
-import type { MissionControlSnapshot } from "@/lib/openclaw/types";
+import type { AgentToolPolicyConfig, MissionControlSnapshot } from "@/lib/openclaw/types";
 import type { OpenClawToolCatalogEntry } from "@/lib/openclaw/tool-catalog";
 import type { PluginCatalogProjection } from "@/lib/openclaw/domains/plugin-catalog";
 
@@ -18,6 +18,9 @@ export type CapabilityCatalogToolEntry = OpenClawToolCatalogEntry & {
 export type CapabilityCatalogResponse = {
   generatedAt: string;
   skills: CapabilityCatalogSkillEntry[];
+  agentSkillFilter?: string[] | null;
+  agentToolPolicy?: AgentToolPolicyConfig | null;
+  toolPreview?: { status: "available"; tools: Array<{ id: string; denied: boolean }> } | { status: "no-session" | "unavailable" };
   tools: CapabilityCatalogToolEntry[];
   toolSource: "openclaw-gateway" | "static-fallback";
   pluginCatalog: PluginCatalogProjection;
@@ -33,6 +36,7 @@ export type CapabilityOption = {
   sourceRank: number;
   kind: "skill" | "tool";
   category?: "builtin" | "plugin" | "group" | "workspace" | "custom";
+  unavailable?: boolean;
 };
 
 export function buildCapabilityOptions(options: CapabilityOption[], kind: CapabilityOption["kind"]) {
@@ -54,7 +58,8 @@ export function buildCapabilityOptions(options: CapabilityOption[], kind: Capabi
         sourceLabel: option.sourceLabel || (kind === "skill" ? "OpenClaw" : "OpenClaw"),
         sourceRank: option.sourceRank ?? 99,
         kind: option.kind || kind,
-        category: option.category
+        category: option.category,
+        unavailable: option.unavailable
       });
       continue;
     }

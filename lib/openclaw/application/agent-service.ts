@@ -37,6 +37,8 @@ import {
   normalizeDeclaredAgentTools,
   readAgentConfigList,
   preserveLegacyAgentContextFiles,
+  updateAgentSkillAssignments,
+  updateAgentToolAssignments,
   upsertAgentConfigEntry,
   writeAgentConfigList
 } from "@/lib/openclaw/domains/agent-config";
@@ -670,6 +672,17 @@ export async function updateAgent(input: AgentUpdateInput, gatewayOptions: OpenC
 
   if (!agent) {
     throw new Error("Agent was not found.");
+  }
+
+  const toolAssignments = input.toolAssignments;
+  const skillAssignments = input.skillAssignments;
+  if (toolAssignments || skillAssignments) {
+    const result = await runAgentGatewayMutation("updating agent capability assignments", () =>
+      toolAssignments ? updateAgentToolAssignments(agentId, toolAssignments, gatewayOptions)
+        : updateAgentSkillAssignments(agentId, skillAssignments ?? [], gatewayOptions)
+    );
+    invalidateMissionControlSnapshotCache();
+    return { agentId, workspaceId: agent.workspaceId, pending: result.pending };
   }
 
   const resolvedWorkspace = findWorkspaceById(snapshot, input.workspaceId || agent.workspaceId);

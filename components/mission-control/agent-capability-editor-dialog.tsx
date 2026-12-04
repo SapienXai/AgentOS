@@ -20,7 +20,7 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import { formatAgentPresetLabel, getAgentPresetMeta } from "@/lib/openclaw/agent-presets";
+import { formatAgentPresetLabel } from "@/lib/openclaw/agent-presets";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
 import {
   type CapabilityCatalogResponse,
@@ -36,9 +36,14 @@ import {
 import { OPENCLAW_BUILTIN_TOOL_CATALOG, OPENCLAW_TOOL_GROUP_CATALOG } from "@/lib/openclaw/tool-catalog";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { PluginCatalogProjection } from "@/lib/openclaw/domains/plugin-catalog";
+import type { AgentToolAssignmentUpdate, AgentToolPolicyConfig, AgentToolProfile } from "@/lib/openclaw/types";
 import { cn } from "@/lib/utils";
 
 type CapabilityThemeStyle = CSSProperties & Record<`--cap-${string}`, string>;
+
+function assignedToolIds(policy: AgentToolPolicyConfig | null) {
+  return normalizeCapabilityValues(policy?.allow?.length ? policy.allow : policy?.alsoAllow ?? []);
+}
 
 const capabilityThemeStyles: Record<"dark" | "light", CapabilityThemeStyle> = {
   dark: {
@@ -98,7 +103,6 @@ export function AgentCapabilityEditorDialog({
 }: AgentCapabilityEditorDialogProps) {
   const agent = agentId ? snapshot.agents.find((entry) => entry.id === agentId) ?? null : null;
   const workspace = snapshot.workspaces.find((entry) => entry.id === agent?.workspaceId);
-  const [advancedCatalogOpen, setAdvancedCatalogOpen] = useState(false);
   const [capabilityCatalog, setCapabilityCatalog] = useState<CapabilityCatalogResponse | null>(null);
   const [capabilityCatalogError, setCapabilityCatalogError] = useState<string | null>(null);
   const [capabilityCatalogLoading, setCapabilityCatalogLoading] = useState(false);
@@ -108,7 +112,11 @@ export function AgentCapabilityEditorDialog({
   const [skillInput, setSkillInput] = useState("");
   const [toolInput, setToolInput] = useState("");
   const [draftSkills, setDraftSkills] = useState<string[]>([]);
+  const [skillBaseline, setSkillBaseline] = useState<string[]>([]);
   const [draftTools, setDraftTools] = useState<string[]>([]);
+  const [savedToolPolicy, setSavedToolPolicy] = useState<AgentToolPolicyConfig | null>(null);
+  const [toolProfile, setToolProfile] = useState<AgentToolProfile | "">("");
+  const [deniedTools, setDeniedTools] = useState("");
   const skillInputRef = useRef<HTMLInputElement | null>(null);
   const toolInputRef = useRef<HTMLInputElement | null>(null);
   const snapshotRef = useRef(snapshot);
@@ -116,18 +124,12 @@ export function AgentCapabilityEditorDialog({
   const isSkillsEditor = editorKind === "skills";
   const isToolsEditor = editorKind === "tools";
   const guidedTools = workforce && isToolsEditor;
-  const catalogAgent = workforce ? agent?.id : agent;
-  const presetMeta = agent ? getAgentPresetMeta(agent.policy.preset) : null;
+  const catalogAgent = agent?.id;
 
   const declaredSkills = normalizeCapabilityValues(agent?.skills ?? []);
-  const declaredTools = normalizeCapabilityValues((agent?.tools ?? []).filter((tool) => tool !== "fs.workspaceOnly"));
-  const effectiveSkills =
-    declaredSkills.length > 0 ? declaredSkills : normalizeCapabilityValues(presetMeta?.skillIds ?? []);
-  const effectiveTools =
-    declaredTools.length > 0 ? declaredTools : normalizeCapabilityValues(presetMeta?.tools ?? []);
-  const lockedTools = agent?.tools.includes("fs.workspaceOnly") ? ["fs.workspaceOnly"] : [];
+  const declaredTools = assignedToolIds(savedToolPolicy);
+  const lockedTools = savedToolPolicy?.fs?.workspaceOnly ? ["fs.workspaceOnly"] : [];
   const observedTools = normalizeCapabilityValues(agent?.observedTools ?? []);
-  const workspaceSkillIds = normalizeCapabilityValues(workspace?.bootstrap.localSkillIds ?? []);
   const fallbackToolEntries = useMemo(
     () =>
       capabilityCatalog?.toolSource === "openclaw-gateway"
@@ -151,34 +153,30 @@ export function AgentCapabilityEditorDialog({
       return;
     }
 
-    const currentPresetMeta = getAgentPresetMeta(currentAgent.policy.preset);
-    const nextSkills = normalizeCapabilityValues(
-      currentAgent.skills.length > 0 ? currentAgent.skills : currentPresetMeta.skillIds
-    );
-    const nextTools = normalizeCapabilityValues(
-      currentAgent.tools.filter((tool) => tool !== "fs.workspaceOnly").length > 0
-        ? currentAgent.tools.filter((tool) => tool !== "fs.workspaceOnly")
-        : currentPresetMeta.tools
-    );
-
-    if (workforce) setAdvancedCatalogOpen(false);
+    const nextSkills = normalizeCapabilityValues(currentAgent.skills);
+    const currentToolPolicy = currentAgent.toolPolicy ?? null;
+    const nextTools = assignedToolIds(currentToolPolicy);
     setDraftSkills(nextSkills);
+    setSkillBaseline(nextSkills);
     setDraftTools(nextTools);
+    setSavedToolPolicy(currentToolPolicy);
+    setToolProfile(currentToolPolicy?.profile ?? "");
+    setDeniedTools(currentToolPolicy?.deny?.join(", ") ?? "");
+    setCapabilityCatalog(null);
     setSkillInput("");
     setToolInput("");
     setError(null);
-  }, [agentId, open, workforce]);
+  }, [agentId, open]);
 
   useEffect(() => {
-    if (!open || !catalogAgent || (guidedTools && !advancedCatalogOpen)) {
+    if (!open || !catalogAgent) {
       return;
     }
 
     const controller = new AbortController();
     setCapabilityCatalogLoading(true);
     setCapabilityCatalogError(null);
-    const agent = typeof catalogAgent === "string" ? { id: catalogAgent } : catalogAgent;
-    const query = new URLSearchParams({ agentId: agent.id });
+    const query = new URLSearchParams({ agentId: catalogAgent });
     if (workspace?.id) {
       query.set("workspaceId", workspace.id);
     }
@@ -192,6 +190,17 @@ export function AgentCapabilityEditorDialog({
         }
 
         setCapabilityCatalog(payload);
+        if (isSkillsEditor && payload.agentSkillFilter !== undefined) {
+          const verifiedSkills = normalizeCapabilityValues(payload.agentSkillFilter ?? payload.skills.filter((skill) => skill.eligible).map((skill) => skill.name));
+          setSkillBaseline(verifiedSkills);
+          setDraftSkills(verifiedSkills);
+        }
+        if (!isSkillsEditor && payload.agentToolPolicy !== undefined) {
+          setSavedToolPolicy(payload.agentToolPolicy);
+          setDraftTools(assignedToolIds(payload.agentToolPolicy));
+          setToolProfile(payload.agentToolPolicy?.profile ?? "");
+          setDeniedTools(payload.agentToolPolicy?.deny?.join(", ") ?? "");
+        }
         setCapabilityCatalogError(null);
       })
       .catch((err) => {
@@ -209,7 +218,7 @@ export function AgentCapabilityEditorDialog({
       });
 
     return () => controller.abort();
-  }, [advancedCatalogOpen, catalogAgent, guidedTools, open, workspace?.id]);
+  }, [catalogAgent, isSkillsEditor, open, workspace?.id]);
 
   const skillOptions = useMemo(
     () =>
@@ -218,19 +227,11 @@ export function AgentCapabilityEditorDialog({
           ...(capabilityCatalog?.skills ?? []).map((entry) => ({
             value: entry.name,
             label: entry.name,
-            description: entry.description,
+            description: entry.eligible ? entry.description : "OpenClaw reports that setup or policy changes are required.",
             sourceLabel: formatSkillSourceLabel(entry.source),
             sourceRank: entry.source === "openclaw-bundled" ? 0 : 1,
+            unavailable: !entry.eligible,
             kind: "skill" as const
-          })),
-          ...workspaceSkillIds.map((skillId) => ({
-            value: skillId,
-            label: skillId,
-            description: "Workspace-local SKILL.md scaffold.",
-            sourceLabel: "Workspace",
-            sourceRank: 0,
-            kind: "skill" as const,
-            category: "workspace" as const
           })),
           ...draftSkills
             .filter((skillId) => !(capabilityCatalog?.skills ?? []).some((entry) => entry.name === skillId))
@@ -246,7 +247,7 @@ export function AgentCapabilityEditorDialog({
         ],
         "skill"
       ),
-    [capabilityCatalog?.skills, draftSkills, workspaceSkillIds]
+    [capabilityCatalog?.skills, draftSkills]
   );
 
   const toolOptions = useMemo(
@@ -256,11 +257,12 @@ export function AgentCapabilityEditorDialog({
           ...fallbackToolEntries.map((entry) => ({
             value: entry.name,
             label: entry.name,
-            description: entry.description,
-            sourceLabel: formatToolSourceLabel(entry),
+            description: "OpenClaw did not verify this catalog entry.",
+            sourceLabel: "Catalog unavailable",
             sourceRank: entry.category === "builtin" ? 0 : entry.category === "plugin" ? 1 : 2,
             kind: "tool" as const,
-            category: entry.category
+            category: entry.category,
+            unavailable: true
           })),
           ...(capabilityCatalog?.tools ?? []).map((entry) => ({
             value: entry.name,
@@ -296,7 +298,8 @@ export function AgentCapabilityEditorDialog({
               sourceLabel: "Observed",
               sourceRank: 4,
               kind: "tool" as const,
-              category: "custom" as const
+              category: "custom" as const,
+              unavailable: true
             }))
         ],
         "tool"
@@ -353,20 +356,33 @@ export function AgentCapabilityEditorDialog({
     }
   };
 
-  const baselineSkills = isSkillsEditor ? effectiveSkills : declaredSkills;
-  const baselineTools = isToolsEditor ? effectiveTools : declaredTools;
+  const baselineSkills = isSkillsEditor ? skillBaseline : declaredSkills;
+  const baselineTools = declaredTools;
   const nextSkills = isSkillsEditor ? normalizeCapabilityValues(draftSkills) : declaredSkills;
   const nextTools = isToolsEditor ? normalizeCapabilityValues(draftTools) : declaredTools;
+  const nextDenied = normalizeCapabilityValues(deniedTools.split(/[\s,]+/));
+  const profileChanged = isToolsEditor && toolProfile !== (savedToolPolicy?.profile ?? "");
+  const denyChanged = isToolsEditor && !areCapabilityListsEqual(nextDenied, savedToolPolicy?.deny ?? []);
   const hasChanges =
-    !areCapabilityListsEqual(nextSkills, baselineSkills) || !areCapabilityListsEqual(nextTools, baselineTools);
+    !areCapabilityListsEqual(nextSkills, baselineSkills) || !areCapabilityListsEqual(nextTools, baselineTools) || profileChanged || denyChanged;
   const headerBadgeClassName =
     "h-5 border-white/[0.08] px-2 py-0 text-[10px] font-normal tracking-[0.06em] normal-case";
+  const preview = capabilityCatalog?.toolPreview;
+  const configuredStatus = (value: string) => {
+    if (isSkillsEditor) {
+      if (!baselineSkills.includes(value)) return "Unsaved";
+      if (!capabilityCatalog) return undefined;
+      const skill = capabilityCatalog.skills.find((entry) => entry.name === value);
+      return skill ? skill.eligible ? capabilityCatalog.agentSkillFilter === null ? "Inherited" : "Eligible" : "Needs setup" : "Unverified";
+    }
+    if (!baselineTools.includes(value)) return "Unsaved";
+    if (preview?.status !== "available" || value.startsWith("group:") || value.includes("*")) return undefined;
+    const tool = preview.tools.find((entry) => entry.id === value);
+    return tool ? tool.denied ? "Blocked in session" : "In session preview" : "Outside session preview";
+  };
 
   const saveCapabilities = async () => {
-    if (areCapabilityListsEqual(nextSkills, baselineSkills) && areCapabilityListsEqual(nextTools, baselineTools)) {
-      onOpenChange(false);
-      return;
-    }
+    if (!hasChanges) return;
 
     setSaving(true);
     setError(null);
@@ -374,16 +390,21 @@ export function AgentCapabilityEditorDialog({
     try {
       const body: {
         id: string;
-        skills?: string[];
-        tools?: string[];
+        skillAssignments?: string[];
+        toolAssignments?: AgentToolAssignmentUpdate;
       } = {
         id: agent.id
       };
 
       if (isSkillsEditor) {
-        body.skills = nextSkills;
+        body.skillAssignments = nextSkills;
       } else {
-        body.tools = nextTools;
+        body.toolAssignments = {
+          add: nextTools.filter((tool) => !baselineTools.includes(tool)),
+          remove: baselineTools.filter((tool) => !nextTools.includes(tool)),
+          ...(profileChanged ? { profile: toolProfile || null } : {}),
+          ...(denyChanged ? { deny: nextDenied } : {})
+        };
       }
 
       const response = await fetch("/api/agents", {
@@ -393,15 +414,19 @@ export function AgentCapabilityEditorDialog({
         },
         body: JSON.stringify(body)
       });
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as { error?: string; pending?: boolean };
 
       if (!response.ok) {
         throw new Error(payload.error || "Unable to update agent capabilities.");
       }
 
-      onSnapshotChange?.((current) => updateSnapshotAgentCapabilities(current, agent.id, nextSkills, nextTools));
+      if (isSkillsEditor && !payload.pending) onSnapshotChange?.((current) => updateSnapshotAgentCapabilities(current, agent.id, nextSkills, agent.tools));
       onSaved?.();
-      toast.success("Agent capabilities updated.");
+      if (payload.pending) {
+        toast.info("Update queued. Reopen the editor to check when OpenClaw applies it.");
+      } else {
+        toast.success(isSkillsEditor ? "Skill assignments saved in OpenClaw." : "Tool assignments saved in OpenClaw.");
+      }
       onOpenChange(false);
 
       const refreshPromise = onRefresh?.();
@@ -421,6 +446,7 @@ export function AgentCapabilityEditorDialog({
     <AgentCapabilityEditorColumn
       title={isSkillsEditor ? "Skills" : "Tools"}
       selectedValues={isSkillsEditor ? draftSkills : draftTools}
+      selectedStatus={configuredStatus}
       selectedTone={isSkillsEditor ? "cyan" : "amber"}
       selectedEmptyLabel={isSkillsEditor ? "No explicit skills" : "No explicit tools configured"}
       lockedValues={isToolsEditor ? lockedTools : []}
@@ -458,8 +484,12 @@ export function AgentCapabilityEditorDialog({
       catalogError={capabilityCatalogError}
       helperLabel={
         isSkillsEditor
-          ? "Workspace skills and OpenClaw skills are shown first in Available to add."
-          : `${capabilityCatalog?.toolSource === "static-fallback" ? "OpenClaw tool discovery is unavailable; showing static fallback metadata. " : ""}Built-ins, plugins, and groups are shown first in Available to add. Observed tools are read-only.`
+          ? "OpenClaw checks eligibility in this agent’s workspace. An eligible skill can still be outside its assigned list."
+          : preview?.status === "available"
+            ? "OpenClaw previews an existing session. Execution also depends on approvals, plugins, and sandbox policy."
+            : preview?.status === "no-session"
+              ? "Start a conversation to check the session’s tool preview."
+              : "The OpenClaw session preview is unavailable. Saved assignments are shown above."
       }
       currentHintLabel={
         isSkillsEditor
@@ -522,6 +552,29 @@ export function AgentCapabilityEditorDialog({
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="px-4 py-4 sm:px-5">
+              {isToolsEditor && <details className="mb-4 rounded-xl border border-[var(--cap-border)] px-3 py-2">
+                <summary className="cursor-pointer text-sm font-medium">Tool policy</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1 text-xs">
+                    Tool profile
+                    <select value={toolProfile} disabled={capabilityCatalogLoading} onChange={(event) => setToolProfile(event.target.value as AgentToolProfile | "")}
+                      className="min-h-11 min-w-0 rounded-lg border border-[var(--cap-border)] bg-[var(--cap-panel-strong)] px-2 text-base sm:text-sm">
+                      <option value="">Inherit OpenClaw default</option>
+                      <option value="minimal">Minimal</option>
+                      <option value="coding">Coding</option>
+                      <option value="messaging">Messaging</option>
+                      <option value="full">Full</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-xs">
+                    Denied tools
+                    <input value={deniedTools} disabled={capabilityCatalogLoading} onChange={(event) => setDeniedTools(event.target.value)}
+                      placeholder="browser, exec" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                      className="min-h-11 min-w-0 rounded-lg border border-[var(--cap-border)] bg-[var(--cap-panel-strong)] px-2 text-base sm:text-sm" />
+                  </label>
+                </div>
+                <p className="mt-2 text-xs text-[var(--cap-text-muted)]">Denied tools override assignments. Use * to block all tools for this agent.</p>
+              </details>}
               {guidedTools && <section className="mb-4 space-y-3">
                 <p className="text-sm text-muted-foreground">Review configured abilities. Effective access also depends on the employee’s OpenClaw policy and session approvals.</p>
                 <DraftAbilities selected={draftTools.filter(tool => Object.hasOwn(DRAFT_TOOL_LABELS, tool))}
@@ -537,7 +590,7 @@ export function AgentCapabilityEditorDialog({
                   disabled={saving} empty="OpenClaw has not reported skills for this employee." /> :
                   <p role={capabilityCatalogError ? "alert" : "status"} className="text-sm text-muted-foreground">{capabilityCatalogError || "Checking skills in OpenClaw…"}</p>}
               </section>}
-              {workforce ? <details className="border-t border-border pt-3" onToggle={event => setAdvancedCatalogOpen(event.currentTarget.open)}>
+              {workforce ? <details className="border-t border-border pt-3">
                 <summary className="mb-3 cursor-pointer text-sm font-medium">Advanced capability configuration</summary>
                 {advancedContent}
               </details> : advancedContent}
@@ -545,7 +598,7 @@ export function AgentCapabilityEditorDialog({
 
             {error ? (
               <div className="border-t border-[var(--cap-border-subtle)] px-4 py-3">
-                <p className="text-[12px] leading-5 text-rose-300 dark:text-rose-300">{error}</p>
+                <p role="alert" className="text-[12px] leading-5 text-rose-300 dark:text-rose-300">{error}</p>
               </div>
             ) : null}
           </div>
@@ -565,7 +618,7 @@ export function AgentCapabilityEditorDialog({
               onClick={() => {
                 void saveCapabilities();
               }}
-              disabled={saving || !hasChanges}
+              disabled={saving || capabilityCatalogLoading || !hasChanges}
               className="h-10 flex-1 rounded-[8px] border border-violet-200/35 bg-[linear-gradient(180deg,rgba(139,92,246,0.98),rgba(109,40,217,0.96))] px-3 text-xs text-white shadow-[0_6px_16px_rgba(124,58,237,0.28)] hover:bg-violet-500 sm:h-8 sm:flex-none sm:px-2.5 sm:text-[10px]"
             >
               {saving ? <LoaderCircle className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}

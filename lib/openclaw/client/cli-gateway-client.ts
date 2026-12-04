@@ -934,8 +934,9 @@ export class CliOpenClawGatewayClient implements OpenClawGatewayClient {
     return runOpenClaw(buildGmailSetupArgs(input), options);
   }
 
-  listSkills(options: OpenClawCommandOptions & { eligible?: boolean } = {}) {
+  listSkills(options: OpenClawCommandOptions & { eligible?: boolean; agentId?: string } = {}) {
     const args = ["skills", "list"];
+    if (options.agentId) args.push("--agent", options.agentId);
     if (options.eligible) {
       args.push("--eligible");
     }

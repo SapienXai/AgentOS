@@ -8,6 +8,7 @@ import {
 } from "@/lib/openclaw/agent-bootstrap-files";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
 import { measureTiming, type TimingCollector } from "@/lib/openclaw/timing";
+import { normalizeClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import type { OpenClawCommandOptions } from "@/lib/openclaw/client/types";
 import type {
   AgentBootstrapFileInput,
@@ -16,6 +17,7 @@ import type {
   AgentMemorySearchInput,
   AgentSandboxConfig,
   AgentSandboxInput,
+  AgentToolAssignmentUpdate,
   AgentToolPolicyConfig,
   AgentToolPolicyInput,
   MissionControlSnapshot,
@@ -196,6 +198,88 @@ export async function writeAgentConfigList(
       strictJson: true
     });
   }
+}
+
+export async function updateAgentToolAssignments(
+  agentId: string,
+  assignments: AgentToolAssignmentUpdate,
+  options: OpenClawCommandOptions = {}
+) {
+  const target = await readAgentCapabilityConfig(agentId, options);
+  const tools = target.current.tools ?? {};
+  const field = Array.isArray(tools.allow) && tools.allow.length > 0 ? "allow" : "alsoAllow";
+  const previous = tools[field] ?? [];
+  const removed = new Set(assignments.remove.map((id) => id.toLowerCase()));
+  const next = uniqueStrings([...previous.filter((id) => !removed.has(id.toLowerCase())), ...assignments.add]);
+  const nextTools = { ...tools };
+  if (!jsonValuesEqual(previous, next)) {
+    nextTools[field] = next;
+    if (field === "alsoAllow") delete nextTools.allow;
+  }
+  if (assignments.profile === null) delete nextTools.profile;
+  else if (assignments.profile !== undefined) nextTools.profile = assignments.profile;
+  if (assignments.deny !== undefined) nextTools.deny = uniqueStrings(assignments.deny);
+  if (jsonValuesEqual(tools, nextTools)) return { pending: false };
+
+  if (field === "allow" && next.length === 0 && !nextTools.deny?.includes("*")) {
+    throw new Error("An empty OpenClaw allowlist would inherit tool access. To block all tools, enter * under Denied tools.");
+  }
+  return persistAgentCapabilityConfig(target, "tools", nextTools, options, (agent) =>
+    [field, "profile", "deny"].every((key) => jsonValuesEqual(agent.tools?.[key], nextTools[key]))
+  );
+}
+
+export async function updateAgentSkillAssignments(agentId: string, skills: string[], options: OpenClawCommandOptions = {}) {
+  const target = await readAgentCapabilityConfig(agentId, options);
+  const existing = target.current.skills ?? [];
+  const next = uniqueStrings([...normalizeDeclaredAgentSkills(skills), ...existing.filter(isAgentPolicySkillId)]);
+  if (jsonValuesEqual(target.current.skills, next)) return { pending: false };
+  return persistAgentCapabilityConfig(target, "skills", next, options, (agent) => jsonValuesEqual(agent.skills, next));
+}
+
+async function readAgentCapabilityConfig(agentId: string, options: OpenClawCommandOptions) {
+  if (!/^[a-z0-9_-]+$/i.test(agentId)) throw new Error("OpenClaw agent id is invalid.");
+  const adapter = getOpenClawAdapter();
+  const snapshot = await adapter.getConfigSnapshot?.({ ...options, timeoutMs: 10_000 });
+  const baseHash = snapshot?.hash ?? snapshot?.configRevisionHash;
+  const agents = snapshot?.config?.agents;
+  if (!baseHash || !isObjectRecord(agents)) {
+    throw new Error("OpenClaw could not verify the agent configuration. Reopen the editor and retry.");
+  }
+
+  const entries = normalizeAgentConfigList(agents.entries ?? agents.list) ?? [];
+  const index = entries.findIndex((agent) => agent.id === agentId);
+  const current = entries[index];
+  if (!current) throw new Error("This agent has no OpenClaw configuration entry.");
+  const entryPath = isObjectRecord(agents.entries) ? `agents.entries.${agentId}` : `agents.list[${index}]`;
+  return { adapter, baseHash, current, entryPath };
+}
+
+async function persistAgentCapabilityConfig(
+  target: Awaited<ReturnType<typeof readAgentCapabilityConfig>>,
+  field: "skills" | "tools",
+  value: string[] | MutableAgentToolsConfig,
+  options: OpenClawCommandOptions,
+  matches: (agent: MutableAgentConfigEntry) => boolean
+) {
+  const configPath = `${target.entryPath}.${field}`;
+  let timeoutError: unknown;
+  try {
+    const result = await target.adapter.setConfig(configPath, value, {
+      ...options, baseHash: target.baseHash, replacePaths: [configPath], strictJson: true, timeoutMs: 15_000
+    });
+    if (result.metadata?.pending === true) return { pending: true };
+  } catch (error) {
+    if (normalizeClientError(error).kind !== "timeout") throw error;
+    timeoutError = error;
+  }
+
+  const persisted = (await readAgentConfigList(undefined, { ...options, timeoutMs: 10_000 }))
+    .find((entry) => entry.id === target.current.id);
+  if (!persisted || !matches(persisted)) {
+    throw timeoutError ?? new Error("OpenClaw did not confirm the saved assignments. Reopen the editor to check the current policy.");
+  }
+  return { pending: false };
 }
 
 export function filterAgentConfigEntriesForWorkspace(

@@ -8,6 +8,8 @@ import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/opencl
 import {
   buildWorkspaceAgentStatePath,
   preserveLegacyAgentContextFiles,
+  updateAgentSkillAssignments,
+  updateAgentToolAssignments,
   upsertAgentConfigEntry,
   type MutableAgentConfigEntry
 } from "@/lib/openclaw/domains/agent-config";
@@ -17,6 +19,66 @@ const tempRoots: string[] = [];
 afterEach(async () => {
   setOpenClawAdapterForTesting(null);
   await Promise.all(tempRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+test("tool editor updates the native grant without replacing unrelated restrictions", async () => {
+  const agent = {
+    workspace: "/workspace",
+    tools: { allow: ["read", "write"], deny: ["exec"], fs: { workspaceOnly: true }, openclaw: { autoApproveChanges: false } }
+  };
+  const entries = { "agent-1": agent };
+  setOpenClawAdapterForTesting({
+    async getConfigSnapshot() { return { hash: "config-1", config: { agents: { entries } } }; },
+    async getConfig() { return entries; },
+    async setConfig(pathName: string, value: typeof agent.tools, options: { baseHash?: string }) {
+      assert.equal(pathName, "agents.entries.agent-1.tools");
+      assert.equal(options.baseHash, "config-1");
+      agent.tools = value;
+      return { stdout: "", stderr: "" };
+    }
+  } as unknown as OpenClawAdapter);
+
+  await updateAgentToolAssignments("agent-1", { add: ["browser"], remove: ["write"] });
+  assert.deepEqual(agent.tools, { allow: ["read", "browser"], deny: ["exec"], fs: { workspaceOnly: true }, openclaw: { autoApproveChanges: false } });
+  await assert.rejects(updateAgentToolAssignments("agent-1", { add: [], remove: ["read", "browser"] }), /inherit tool access/);
+  await updateAgentToolAssignments("agent-1", { add: [], remove: ["read", "browser"], profile: "coding", deny: ["*"] });
+  assert.deepEqual(agent.tools, { allow: [], profile: "coding", deny: ["*"], fs: { workspaceOnly: true }, openclaw: { autoApproveChanges: false } });
+});
+
+test("tool editor adds and revokes supplemental grants without replacing the inherited profile", async () => {
+  const agent = { workspace: "/workspace", tools: { profile: "coding", alsoAllow: ["web_fetch"] } };
+  const entries = { "agent-1": agent };
+  setOpenClawAdapterForTesting({
+    async getConfigSnapshot() { return { hash: "config-2", config: { agents: { entries } } }; },
+    async getConfig() { return entries; },
+    async setConfig(_pathName: string, value: typeof agent.tools) {
+      agent.tools = value;
+      return { stdout: "", stderr: "" };
+    }
+  } as unknown as OpenClawAdapter);
+
+  await updateAgentToolAssignments("agent-1", { add: ["browser"], remove: [] });
+  assert.deepEqual(agent.tools, { profile: "coding", alsoAllow: ["web_fetch", "browser"] });
+  await updateAgentToolAssignments("agent-1", { add: [], remove: ["browser"] });
+  assert.deepEqual(agent.tools, { profile: "coding", alsoAllow: ["web_fetch"] });
+});
+
+test("skill editor confirms the native assignment after a late Gateway response", async () => {
+  const agent = { workspace: "/workspace", skills: ["old-skill", "agent-policy-agent-1"], tools: { allow: ["read"] } };
+  const entries = { "agent-1": agent };
+  setOpenClawAdapterForTesting({
+    async getConfigSnapshot() { return { hash: "config-3", config: { agents: { entries } } }; },
+    async getConfig() { return entries; },
+    async setConfig(pathName: string, value: string[]) {
+      assert.equal(pathName, "agents.entries.agent-1.skills");
+      agent.skills = value;
+      throw new Error("OpenClaw Gateway request config.patch timed out");
+    }
+  } as unknown as OpenClawAdapter);
+
+  assert.deepEqual(await updateAgentSkillAssignments("agent-1", ["new-skill"]), { pending: false });
+  assert.deepEqual(agent.skills, ["new-skill", "agent-policy-agent-1"]);
+  assert.deepEqual(agent.tools, { allow: ["read"] });
 });
 
 test("agent provisioning preserves existing legacy agent context files", async () => {

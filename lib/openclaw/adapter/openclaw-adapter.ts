@@ -330,7 +330,7 @@ export interface OpenClawAdapter {
   removeChannelAccount(input: OpenClawChannelAccountRemoveInput, options?: OpenClawCommandOptions): Promise<CommandResult>;
   setupGmailWebhook(input: OpenClawGmailSetupInput, options?: OpenClawCommandOptions): Promise<CommandResult>;
   listModels(input?: OpenClawListModelsInput, options?: OpenClawCommandOptions): Promise<ModelsPayload>;
-  listSkills(options?: OpenClawCommandOptions & { eligible?: boolean }): Promise<OpenClawSkillListPayload>;
+  listSkills(options?: OpenClawCommandOptions & { eligible?: boolean; agentId?: string }): Promise<OpenClawSkillListPayload>;
   listSkillLibrary?(input?: OpenClawSkillLibraryListInput, options?: OpenClawCommandOptions): Promise<OpenClawSkillLibraryListPayload>;
   readSkillLibrary?(input: OpenClawSkillLibraryReadInput, options?: OpenClawCommandOptions): Promise<OpenClawSkillLibraryReadPayload>;
   activateSkillLibrary?(input: OpenClawSkillLibraryActivateInput, options?: OpenClawCommandOptions): Promise<OpenClawSkillLibraryActivatePayload>;
@@ -1161,7 +1161,7 @@ export class GatewayBackedOpenClawAdapter implements OpenClawAdapter, OpenClawGa
     return this.getClient().listModels(input, options);
   }
 
-  listSkills(options: OpenClawCommandOptions & { eligible?: boolean } = {}) {
+  listSkills(options: OpenClawCommandOptions & { eligible?: boolean; agentId?: string } = {}) {
     return this.getClient().listSkills(options);
   }
 

@@ -32,7 +32,7 @@ export type OpenClawCapabilityToolEntry = OpenClawToolCatalogEntry & {
   pluginName?: string;
 };
 
-export function listOpenClawSkills(options: OpenClawCommandOptions & { eligible?: boolean } = {}) {
+export function listOpenClawSkills(options: OpenClawCommandOptions & { eligible?: boolean; agentId?: string } = {}) {
   return getOpenClawAdapter().listSkills(options);
 }
 

@@ -109,7 +109,7 @@ test("Add Capability requests server context and keeps native plugin lifecycle r
     "utf8"
   );
 
-  assert.match(source, /new URLSearchParams\(\{ agentId: agent\.id \}\)/);
+  assert.match(source, /new URLSearchParams\(\{ agentId: catalogAgent \}\)/);
   assert.match(source, /query\.set\("workspaceId", workspace\.id\)/);
   assert.match(source, /Native OpenClaw plugin catalog/);
   assert.match(source, /OpenClaw ID:/);

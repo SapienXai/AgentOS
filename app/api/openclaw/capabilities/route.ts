@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { listGuidedAbilities } from "@/lib/agentos/application/guided-abilities";
 import { getMissionControlSnapshot } from "@/lib/agentos/control-plane";
+import { normalizeAgentToolPolicyConfig } from "@/lib/openclaw/adapter/agent-snapshot-adapter";
 import {
   getOpenClawPluginCatalog,
   listOpenClawPlugins,
@@ -12,7 +13,9 @@ import {
   type OpenClawCapabilityToolEntry
 } from "@/lib/openclaw/application/catalog-service";
 import { resolvePluginCatalogContext } from "@/lib/openclaw/application/plugin-catalog-context";
-import type { PluginCatalogProjection } from "@/lib/openclaw/domains/plugin-catalog";
+import { readAgentToolPreview } from "@/lib/openclaw/application/worker-capability-service";
+import type { CapabilityCatalogResponse } from "@/lib/openclaw/capability-editor";
+import { filterAgentPolicySkills, readAgentConfigList } from "@/lib/openclaw/domains/agent-config";
 import {
   OPENCLAW_BUILTIN_TOOL_CATALOG,
   OPENCLAW_TOOL_GROUP_CATALOG
@@ -31,22 +34,6 @@ const pluginCatalogQuerySchema = z.object({
   agentId: z.string().trim().min(1).max(512).optional(),
   version: z.string().trim().min(1).max(128).optional()
 });
-
-type CapabilitySkillEntry = {
-  name: string;
-  description: string;
-  emoji: string | null;
-  source: string;
-  eligible: boolean;
-};
-
-type CapabilityCatalogResponse = {
-  generatedAt: string;
-  skills: CapabilitySkillEntry[];
-  tools: OpenClawCapabilityToolEntry[];
-  toolSource: "openclaw-gateway" | "static-fallback";
-  pluginCatalog: PluginCatalogProjection;
-};
 
 export async function GET(request: Request) {
   const permission = await requireAgentOsProductPermission(request, "agents.read");
@@ -97,12 +84,18 @@ export async function GET(request: Request) {
   }
 
   const { workspaceId, agentId, ...catalogQuery } = parsedQuery.data;
+  if (agentId) {
+    const manage = await requireAgentOsProductPermission(request, "agents.manage");
+    if ("response" in manage) return manage.response;
+  }
   const context = await resolveServerPluginCatalogContext(workspaceId, agentId);
-  const [skillResult, pluginResult, toolCatalogResult, pluginCatalogResult] = await Promise.allSettled([
-    listOpenClawSkills({ eligible: true, timeoutMs: 15_000 }),
+  const [skillResult, pluginResult, toolCatalogResult, pluginCatalogResult, toolPreview, agentConfig] = await Promise.allSettled([
+    listOpenClawSkills({ agentId, eligible: !agentId, timeoutMs: 15_000 }),
     listOpenClawPlugins({ timeoutMs: 15_000 }),
-    listOpenClawTools({ includePlugins: true }, { timeoutMs: 15_000 }),
-    getOpenClawPluginCatalog({ ...catalogQuery, context }, { timeoutMs: 15_000 })
+    listOpenClawTools({ agentId, includePlugins: true }, { timeoutMs: 15_000 }),
+    getOpenClawPluginCatalog({ ...catalogQuery, context }, { timeoutMs: 15_000 }),
+    agentId ? readAgentToolPreview(agentId) : Promise.resolve(null),
+    agentId ? readAgentConfigList(undefined, { timeoutMs: 8_000 }) : Promise.resolve([])
   ]);
 
   const skills =
@@ -115,7 +108,7 @@ export async function GET(request: Request) {
             source: normalizeDescription(skill.source) ?? (skill.bundled ? "openclaw-bundled" : "openclaw"),
             eligible: skill.eligible !== false && skill.disabled !== true && skill.blockedByAllowlist !== true
           }))
-          .filter((skill) => Boolean(skill.name))
+          .filter((skill) => filterAgentPolicySkills([skill.name]).length > 0)
       : [];
 
   const liveTools =
@@ -154,9 +147,18 @@ export async function GET(request: Request) {
     }
   }
 
+  const configuredAgent = agentConfig.status === "fulfilled" ? agentConfig.value.find(({ id }) => id === agentId) : undefined;
   const response: CapabilityCatalogResponse = {
     generatedAt: new Date().toISOString(),
     skills,
+    ...(agentId && skillResult.status === "fulfilled" && skillResult.value.agentSkillFilter !== undefined
+      ? { agentSkillFilter: skillResult.value.agentSkillFilter === null ? null : filterAgentPolicySkills(skillResult.value.agentSkillFilter) }
+      : {}),
+    ...(configuredAgent ? {
+      agentToolPolicy: normalizeAgentToolPolicyConfig(configuredAgent.tools)
+    } : {}),
+    ...(agentId ? { toolPreview: toolPreview.status === "rejected" ? { status: "unavailable" }
+      : toolPreview.value ? { status: "available", tools: toolPreview.value } : { status: "no-session" } } : {}),
     toolSource,
     tools: Array.from(toolMap.values()).sort(sortCatalogEntries),
     pluginCatalog: pluginCatalogResult.status === "fulfilled"
