@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-02T08:11:27.311Z",
+  "generatedAt": "2026-12-04T11:45:27.805Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "branch": "main",
-    "codeCommitUnderTest": "23b548cadab4e0d23985f6cdca7c15245d81ad4e",
+    "branch": "",
+    "codeCommitUnderTest": "30123e98fe737de13fd1d534ad2082786f37f7c2",
     "evidenceCommit": null,
     "openClawPackageVersion": "2026.11.10",
     "openClawSourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -172,7 +172,7 @@
     {
       "label": "Owner A",
       "actorIdClassification": "stable-uuid",
-      "actorId": "25535ea6-dd61-4057-9331-b0fb96951c65",
+      "actorId": "5e9c3cfd-ae6d-41ac-adc3-f69c074ae0e3",
       "openClawProfileId": null,
       "linkageState": "unlinked",
       "role": "owner"
@@ -180,7 +180,7 @@
     {
       "label": "Member B",
       "actorIdClassification": "stable-uuid",
-      "actorId": "3a5b1c5a-ec20-4b67-b3ba-8be2486ad88e",
+      "actorId": "3b4d6e23-2712-4dd8-8bbc-f8f763eadf07",
       "openClawProfileId": null,
       "linkageState": "unlinked",
       "role": "member"
@@ -221,7 +221,7 @@
         ],
         "grantedScopesKnown": true,
         "deviceId": null,
-        "connectionId": "30888d9a-fb98-4d89-85ad-e9ee17147511",
+        "connectionId": "a7362582-823e-4542-a335-564432f86128",
         "authenticated": true,
         "source": "native-handshake"
       },
@@ -240,7 +240,7 @@
           "id": "gateway-owner"
         },
         "label": "[LOCAL_OWNER]",
-        "avatarUrl": "/api/users/gateway-owner/avatar?v=1796199087701"
+        "avatarUrl": "/api/users/gateway-owner/avatar?v=1796384728375"
       },
       "owner": {
         "actor": {
@@ -251,7 +251,7 @@
             "id": "gateway-owner"
           },
           "label": "[LOCAL_OWNER]",
-          "avatarUrl": "/api/users/gateway-owner/avatar?v=1796199087701"
+          "avatarUrl": "/api/users/gateway-owner/avatar?v=1796384728375"
         }
       },
       "visibility": "shared",

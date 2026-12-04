@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-02T08:11:23.390Z",
+  "generatedAt": "2026-12-04T11:45:25.667Z",
   "provenance": {
-    "agentosCommit": "23b548cadab4e0d23985f6cdca7c15245d81ad4e",
+    "agentosCommit": "30123e98fe737de13fd1d534ad2082786f37f7c2",
     "targetVersion": "2026.11.10",
     "targetCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
     "targetBuildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
@@ -55,10 +55,10 @@
     "binaryRole": "exact-openclaw-package",
     "firstAssistantPresent": true,
     "secondAssistantPresent": true,
-    "restartedGeneration": 1796199109084,
+    "restartedGeneration": 1796384755518,
     "readinessState": "ready",
-    "recoveredGeneration": 1796199150654,
-    "recoveredPid": 90601
+    "recoveredGeneration": 1796384783881,
+    "recoveredPid": 49234
   },
   "external": {
     "ownership": "external-supervisor",
@@ -66,7 +66,7 @@
     "controlSocket": "private-unix-socket",
     "initialGeneration": 3,
     "recoveredGeneration": 4,
-    "recoveredPid": 93564,
+    "recoveredPid": 53542,
     "sessionContinuity": true
   },
   "checks": {
