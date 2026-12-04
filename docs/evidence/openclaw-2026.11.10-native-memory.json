@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-native-memory-certification",
-  "generatedAt": "2026-12-04T19:51:38.367Z",
+  "generatedAt": "2026-12-04T21:02:06.862Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "certifiedCodeHead": "d4a726185baab5c0e49d48fd9e3bbe35478a21d1",
+    "certifiedCodeHead": "55afb60ba63644ff6d0980fa7419f6973e677b35",
     "branch": "main",
     "openClaw": {
       "release": "2026.11.10",
