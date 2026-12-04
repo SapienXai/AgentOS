@@ -2,16 +2,16 @@
   "schemaVersion": 2,
   "artifactType": "openclaw-2026.11.10-pre-merge-final-certification",
   "phase": "pre-merge-final-certification",
-  "generatedAt": "2026-12-04T21:03:07.714Z",
-  "certifiedAt": "2026-12-04T21:03:07.714Z",
-  "agentosHead": "55afb60ba63644ff6d0980fa7419f6973e677b35",
+  "generatedAt": "2026-12-04T21:17:04.554Z",
+  "certifiedAt": "2026-12-04T21:17:04.554Z",
+  "agentosHead": "b00b8262776612bb8d8d3428744a0c922a1c31e3",
   "openclawVersion": "2026.11.10",
   "openclawSourceSha": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
   "upstreamEvidenceHashes": {},
   "contractAudit": null,
   "compatibility": {
     "report": {
-      "generatedAt": "2026-12-04T21:00:25.412Z",
+      "generatedAt": "2026-12-04T21:13:04.088Z",
       "target": {
         "name": "simulated-stable",
         "kind": "simulated",
@@ -3801,8 +3801,8 @@
   ],
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "certifiedCodeHead": "55afb60ba63644ff6d0980fa7419f6973e677b35",
-    "evidenceCommit": "99ddc010f1c7fba67935df33456c209cade9c8cb",
+    "certifiedCodeHead": "b00b8262776612bb8d8d3428744a0c922a1c31e3",
+    "evidenceCommit": "d0ed9481a38a0784afb8ffa8a0bf4108bd15fd53",
     "branch": "main",
     "node": "v24.22.1",
     "openClaw": {
@@ -4023,7 +4023,7 @@
       "doctor": {
         "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery.json",
         "status": "PASS",
-        "skips": 4,
+        "skips": 2,
         "environmentLimited": 0,
         "expectedDenials": 0
       },
@@ -4043,7 +4043,7 @@
       }
     }
   },
-  "skips": 86,
+  "skips": 84,
   "expectedAuthorizationDenials": 69,
   "production": {
     "status": "not-tested",
@@ -4165,7 +4165,7 @@
     "doctor": {
       "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery.json",
       "status": "PASS",
-      "skips": 4,
+      "skips": 2,
       "environmentLimited": 0,
       "expectedDenials": 0
     },
@@ -4187,7 +4187,7 @@
   "classification": {
     "pass": 18,
     "fail": 0,
-    "skipped": 86,
+    "skipped": 84,
     "environmentLimited": 0,
     "expectedAuthorizationDenials": 69,
     "productionGatewayTouched": false,
