@@ -22,6 +22,16 @@ type Props = {
 
 type Source = "website" | "repository";
 
+function newWorkspaceRequestId() {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // Web Crypto's random bytes also work on the local HTTP LAN surface.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
+}
+
 export function CreateWorkspaceExperience({
   open, onOpenChange, firstWorkspace, surfaceTheme, onWorkspaceCreated, onOpenModelSetup
 }: Props) {
@@ -46,7 +56,7 @@ export function CreateWorkspaceExperience({
   const suggestedName = nameFromBrief || deriveProjectNameFromText(website || repository) || "";
   const projectName = name.trim() || suggestedName;
   const needsName = Boolean(compactBrief && !suggestedName);
-  const requestKey = useRef<string | null>(null);
+  const requestIdentity = useRef<{ key: string; id: string } | null>(null);
   const controlsLocked = phase !== null || created !== null;
 
   function finish(result: WorkspaceCreateResult) {
@@ -60,10 +70,10 @@ export function CreateWorkspaceExperience({
     setFiles([]);
     setCreated(null);
     setError("");
-    if (requestKey.current) {
-      try { sessionStorage.removeItem(requestKey.current); } catch { /* storage may be unavailable */ }
+    if (requestIdentity.current) {
+      try { sessionStorage.removeItem(requestIdentity.current.key); } catch { /* storage may be unavailable */ }
     }
-    requestKey.current = null;
+    requestIdentity.current = null;
   }
 
   async function createWorkspace(event: FormEvent<HTMLFormElement>) {
@@ -82,13 +92,19 @@ export function CreateWorkspaceExperience({
           website: website.trim() || undefined,
           repository: repository.trim() || undefined
         };
-        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(request)));
-        requestKey.current = "agentos:workspace-create:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-        let requestId = crypto.randomUUID();
+        const digest = crypto.subtle
+          ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(request)))
+          : null;
+        const signature = digest
+          ? Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
+          : `lan:${projectName.toLowerCase()}`;
+        const key = `agentos:workspace-create:${signature}`;
+        let requestId = requestIdentity.current?.key === key ? requestIdentity.current.id : newWorkspaceRequestId();
         try {
-          requestId = sessionStorage.getItem(requestKey.current) ?? requestId;
-          sessionStorage.setItem(requestKey.current, requestId);
+          requestId = sessionStorage.getItem(key) ?? requestId;
+          sessionStorage.setItem(key, requestId);
         } catch { /* the current request can still proceed */ }
+        requestIdentity.current = { key, id: requestId };
         const response = await fetch("/api/workspaces", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

@@ -80,7 +80,7 @@ test("Create Workspace waits for native manager confirmation and retains an uplo
   const source = await readFile(createPath, "utf8");
   assert.match(source, /setPhase\("creating"\)/);
   assert.match(source, /!payload.nativeConfirmed/);
-  assert.match(source, /sessionStorage.setItem\(requestKey.current, requestId\)/);
+  assert.match(source, /sessionStorage.setItem\(key, requestId\)/);
   assert.match(source, /Retry files/);
   assert.match(source, /Open workspace/);
 });
