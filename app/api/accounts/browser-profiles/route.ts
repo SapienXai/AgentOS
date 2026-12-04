@@ -38,7 +38,8 @@ function supportsLocalChromeSetup() {
 }
 
 export async function GET(request: Request) {
-  const inspectExtension = new URL(request.url).searchParams.get("view") === "chrome-extension";
+  const params = new URL(request.url).searchParams;
+  const inspectExtension = params.get("view") === "chrome-extension";
   const authorization = await requireBrowserAccountActor(request, inspectExtension ? "gateway.manage" : "runtime.use");
   if ("response" in authorization) return authorization.response;
 
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
       if (!canUseHost) return NextResponse.json({ ok: false, error: "Chrome setup must run on the OpenClaw host." }, { status: 409, headers: browserAccountResponseHeaders() });
       const [profiles, extension] = await Promise.all([
         listOpenClawBrowserProfiles(),
-        runOpenClawChromeSetup("inspect").catch(() => null)
+        runOpenClawChromeSetup(params.get("verify") === "1" ? "verify" : "inspect").catch(() => null)
       ]);
       return NextResponse.json(redactSecrets({ ...profiles, extension, canPrepareOnHost: isLocalAccessRequest(request) }), {
         headers: browserAccountResponseHeaders()

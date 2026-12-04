@@ -43,7 +43,7 @@ export function SurfaceTetherNode({ data }: NodeProps<SurfaceTetherFlowNode>) {
         )}>
           {isAdd ? <Plus aria-hidden="true" className="size-6" /> : data.provider ?
             <SurfaceIcon provider={data.provider} className={iconClass} /> :
-            <AccountIcon serviceId={data.accountServiceId} serviceName={data.accountServiceName}
+            <AccountIcon localOnly serviceId={data.accountServiceId} serviceName={data.accountServiceName}
               primaryDomain={data.accountPrimaryDomain} className={iconClass} />}
           {!isAdd && data.surfaceCount > 1 ? (
             <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-5 rounded-full border border-border bg-card px-1 text-[10px] leading-4">

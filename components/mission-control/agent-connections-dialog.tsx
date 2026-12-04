@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowLeft, Blocks, Cable, ChevronRight, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Cable, ExternalLink, RefreshCw } from "lucide-react";
 import Link from "next/link";
 
-import { AccountIcon } from "@/components/mission-control/account-icon";
+import { ConnectorPicker } from "@/components/mission-control/connector-picker";
+import { ConnectorDiscovery } from "@/components/mission-control/connector-discovery";
 import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
-import { SurfaceIcon } from "@/components/mission-control/surface-icon";
 import { AgentChannelsSection } from "@/components/operations/agents/agent-channels-section";
 import { McpIntegrationsPanel } from "@/components/operations/agents/mcp-integrations-panel";
 import {
@@ -19,7 +19,14 @@ import { useWorkerEffectiveCapabilities } from "@/hooks/use-worker-effective-cap
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { OpenClawBrowserProfileView } from "@/lib/openclaw/browser-profile-types";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
-import { getSurfaceCatalogEntry } from "@/lib/openclaw/surface-catalog";
+import {
+  buildConnectorCatalog,
+  getConnectorPresentation,
+  inlineChannelIds,
+  type ConnectorCatalogResponse
+} from "@/lib/agentos/integrations/connector-catalog";
+
+let cachedCatalog: { key: string; until: number; data: ConnectorCatalogResponse } | undefined;
 
 type AgentConnectionsDialogProps = {
   open: boolean;
@@ -29,6 +36,7 @@ type AgentConnectionsDialogProps = {
   browserAccounts?: SecureBrowserAccountView[];
   canConnectBrowserAccount?: boolean;
   onOpenBrowserAccount?: (agentId: string, website?: string) => void;
+  onOpenEmployeeTools?: (agentId: string) => void;
   onOpenChange: (open: boolean) => void;
   onRefresh: () => Promise<void>;
   surfaceTheme?: "dark" | "light";
@@ -51,35 +59,70 @@ export function AgentConnectionsDialog(props: AgentConnectionsDialogProps) {
 
 function AgentConnectionsContent({
   agent, workspace, initialProviderId, onOpenChange, onRefresh, surfaceTheme = "dark",
-  browserAccounts = [], canConnectBrowserAccount, onOpenBrowserAccount, snapshot
+  browserAccounts = [], canConnectBrowserAccount, onOpenBrowserAccount, onOpenEmployeeTools, snapshot
 }: AgentConnectionsDialogProps & {
   agent: MissionControlSnapshot["agents"][number];
   workspace: MissionControlSnapshot["workspaces"][number];
 }) {
-  const [view, setView] = useState(initialProviderId ?? "");
+  const [view, updateView] = useState(initialProviderId ?? "");
+  const titleRef = useRef<HTMLSpanElement>(null);
   const [invoker] = useState(() => typeof document !== "undefined" && document.activeElement instanceof HTMLElement
     ? document.activeElement : null);
   const agentName = formatAgentDisplayName(agent);
   const accountGroup = view.startsWith("account:") ? view.slice("account:".length) : null;
   const chrome = view === "chrome";
-  const gmail = view === "gmail";
+  const presentation = getConnectorPresentation(view);
+  const google = presentation?.kind === "google";
   const mcp = view === "mcp";
-  const provider = snapshot.surfaceRuntime.providerOrder.find((provider) => provider === view);
+  const inventoryKey = JSON.stringify([snapshot.diagnostics.workspaceRoot, snapshot.diagnostics.version]);
+  const [catalog, setCatalog] = useState(() => cachedCatalog?.key === inventoryKey && cachedCatalog.until > Date.now() ? cachedCatalog.data : null);
+  const [catalogError, setCatalogError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const catalogReady = catalog?.complete === true;
+  const capabilities = useWorkerEffectiveCapabilities({ agentId: agent.id, enabled: mcp || presentation?.kind === "mcp" });
+
+  useEffect(() => {
+    if (catalogReady) return;
+    const controller = new AbortController();
+    void fetch("/api/openclaw/channels/center?view=catalog", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Catalog unavailable");
+        const inventory = await response.json() as ConnectorCatalogResponse;
+        if (!controller.signal.aborted) {
+          if (inventory.complete) cachedCatalog = { key: inventoryKey, until: Date.now() + 60_000, data: inventory };
+          setCatalog(inventory);
+          setCatalogError(!inventory.complete);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setCatalogError(true); });
+    return () => controller.abort();
+  }, [catalogReady, inventoryKey, revision]);
+
+  const apps = buildConnectorCatalog({ snapshot, agentId: agent.id, channels: catalog?.channels,
+    browserAccounts, browserDispatchSupported: canConnectBrowserAccount });
+  const selected = apps.find((app) => app.id === view);
   const accounts = browserAccounts.filter((account) => account.workspaceId === workspace.id && account.connectionStatus !== "revoked" &&
-    (gmail ? account.primaryDomain === "mail.google.com" : account.primaryDomain === accountGroup));
-  const title = !view ? "Connect apps" : chrome ? "Chrome" : gmail ? "Gmail" : mcp ? "MCP servers" :
-    accountGroup ? accounts[0]?.serviceName ?? accountGroup : provider ? getSurfaceCatalogEntry(provider).label :
-      view === "telegram" ? "Telegram" : "Channels";
+    account.primaryDomain === (presentation?.hostname ?? accountGroup));
+  const title = !view ? "Connect apps" : mcp ? "MCP servers" : view === "discover" ? "Explore plugins" :
+    accountGroup ? accounts[0]?.serviceName ?? accountGroup : selected?.name ?? (view === "channels" ? "Channels" : "App setup");
 
   function openBrowser(website?: string) {
     onOpenChange(false);
     onOpenBrowserAccount?.(agent.id, website);
+  }
+  function setView(next: string) {
+    updateView(next);
+    requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
   }
 
   return (
     <MissionControlDialogShell
       open
       onOpenChange={onOpenChange}
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        titleRef.current?.focus({ preventScroll: true });
+      }}
       onCloseAutoFocus={(event) => {
         if (!invoker?.isConnected || invoker === document.body || document.activeElement?.closest('[role="dialog"]')) return;
         event.preventDefault();
@@ -88,23 +131,14 @@ function AgentConnectionsContent({
       surfaceTheme={surfaceTheme}
       variant="quiet"
       icon={Cable}
-      title={title}
+      title={<span tabIndex={-1} ref={titleRef} className="outline-none">{title}</span>}
       description={`${workspace.name} · ${agentName}`}
       contentClassName="!inset-x-0 !bottom-0 !top-auto !m-0 !h-auto !max-h-[85dvh] !w-full !translate-x-0 !translate-y-0 rounded-t-2xl border-t sm:!bottom-auto sm:!left-1/2 sm:!right-auto sm:!top-1/2 sm:!max-h-[min(85dvh,740px)] sm:!w-[min(520px,calc(100vw-2rem))] sm:!-translate-x-1/2 sm:!-translate-y-1/2 sm:rounded-2xl"
       bodyClassName="space-y-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5"
     >
       {!view ? (
-        <>
-          <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">
-            <AppRow icon={<AccountIcon serviceId="chrome" className="size-9 bg-transparent shadow-none" />} label="Chrome" detail="Use a browser profile" onClick={() => setView("chrome")} />
-            <AppRow icon={<SurfaceIcon provider="telegram" className="size-9 bg-transparent shadow-none" />} label="Telegram" detail="Connect a company group" onClick={() => setView("telegram")} />
-            <AppRow icon={<AccountIcon serviceId="gmail" className="size-9 bg-transparent shadow-none" />} label="Gmail" detail="Use company email" onClick={() => setView("gmail")} />
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <Button type="button" variant="ghost" className="h-11 px-1.5 text-xs sm:text-sm" onClick={() => setView("channels")}>Browse more apps</Button>
-            <Button type="button" variant="ghost" className="h-11 px-1.5 text-xs sm:text-sm" onClick={() => setView("mcp")}><Blocks className="mr-1.5 size-4" /> Add MCP server</Button>
-          </div>
-        </>
+        <ConnectorPicker apps={apps} loading={!catalog && !catalogError} catalogError={catalogError}
+          onRetry={() => { setCatalogError(false); setRevision((value) => value + 1); }} onSelect={setView} />
       ) : (
         <>
           <Button type="button" size="sm" variant="ghost" onClick={() => setView("")}>
@@ -112,7 +146,7 @@ function AgentConnectionsContent({
           </Button>
           {chrome ? (
             <ChromeConnection agentId={agent.id} canConnectBrowserAccount={canConnectBrowserAccount} onOpenBrowserAccount={() => openBrowser()} />
-          ) : gmail || accountGroup ? (
+          ) : google || accountGroup || view === "website" ? (
             <>
               {accounts.map((account) => (
                 <BrowserConnection
@@ -122,44 +156,104 @@ function AgentConnectionsContent({
                 />
               ))}
               <div className="rounded-xl border border-border p-3">
-                <p className="text-sm font-medium">{gmail ? "Use a signed-in browser" : "Connect a browser account"}</p>
+                <p className="text-sm font-medium">{google ? "Use a signed-in browser" : "Connect a browser account"}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{canConnectBrowserAccount ? "Sign in to a private browser and grant this employee access." : "Secure task-bound browser access is unavailable on this Gateway."}</p>
                 <Button className="mt-3" type="button" size="sm" disabled={!canConnectBrowserAccount || !onOpenBrowserAccount}
-                  onClick={() => openBrowser(gmail ? "https://mail.google.com" : accountGroup ? `https://${accountGroup}` : undefined)}>Connect browser account</Button>
+                  onClick={() => {
+                    const hostname = presentation?.hostname ?? accountGroup;
+                    openBrowser(hostname ? `https://${hostname}` : undefined);
+                  }}>Connect browser account</Button>
               </div>
-              {gmail ? <button type="button" className="w-fit rounded text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2"
-                onClick={() => setView("mcp")}>Configure a native Gmail MCP server</button> : null}
+              {google ? <div className="space-y-2 rounded-xl border border-border p-3 text-xs text-muted-foreground">
+                <p className="text-sm font-medium text-foreground">Google Workspace API access</p>
+                <GoogleWorkspaceEligibility agentId={agent.id} />
+                <p>Reading, drafting, sending and triggers use different account permissions.</p>
+                <ConnectorGuide href="https://docs.openclaw.ai/mac/skills">Review native skill setup</ConnectorGuide>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setView("mcp")}>Open MCP settings</Button>
+                {view === "gmail" ? <Button type="button" variant="ghost" size="sm" onClick={() => setView("email-automation")}>Email automation</Button> : null}
+              </div> : null}
             </>
-          ) : mcp ? (
-            <McpIntegrationsPanel initiallyOpen />
-          ) : (
+          ) : mcp || presentation?.kind === "mcp" ? (
             <>
+              <McpIntegrationsPanel key={view} initiallyOpen effectiveTools={capabilities.data?.mcpTools}
+                preset={presentation?.endpoint ? { name: presentation.id, url: presentation.endpoint } : undefined} />
+              {onOpenEmployeeTools ? <Button type="button" size="sm" variant="secondary" onClick={() => {
+                onOpenChange(false);
+                onOpenEmployeeTools(agent.id);
+              }}>Review employee tools</Button> : null}
+            </>
+          ) : view === "discover" ? (
+            <ConnectorDiscovery />
+          ) : view === "email-automation" ? (
+            <div className="space-y-3 text-sm">
+              <p>Incoming mail triggers can start an automation. Inbox access, drafts and sending require separate authorization.</p>
+              <ConnectorGuide href="https://docs.openclaw.ai/automation/cron-jobs/gmail">Gmail Pub/Sub setup</ConnectorGuide>
+              <ConnectorGuide href="https://docs.openclaw.ai/automation/imap">IMAP incoming mail setup</ConnectorGuide>
+            </div>
+          ) : selected?.kind === "built-in" ? (
+            <p className="text-sm text-muted-foreground">WebChat is built into OpenClaw. Use Message on this employee’s card to open their conversation.</p>
+          ) : presentation?.kind === "reference" && presentation.docsUrl ? (
+            <div className="space-y-3 text-sm">
+              <p>Review this vendor’s OpenClaw MCP requirements, authentication and scopes before saving a server. The employee’s effective permissions are verified separately.</p>
+              <ConnectorGuide href={presentation.docsUrl}>Review official setup</ConnectorGuide>
+              <Button type="button" variant="secondary" onClick={() => setView("mcp")}>Open MCP settings</Button>
+            </div>
+          ) : selected?.kind === "channel" || view === "channels" ? (
+            <>
+              {selected?.docsUrl && (!inlineChannelIds.has(view) || selected.status === "Install needed") ? <div className="space-y-2 rounded-xl border border-border p-3">
+                <p className="text-xs text-muted-foreground">Complete this provider’s setup through OpenClaw, then return to review the account and route it to {agentName}.</p>
+                {selected.channel?.packageName ? <p className="break-all text-xs text-muted-foreground">{selected.channel.packageName}{selected.channel.version ? ` · ${selected.channel.version}` : ""}</p> : null}
+                {view === "openclaw-weixin" ? <p className="text-xs text-muted-foreground">Review the exact Tencent plugin version and its pairing and revocation behavior before enabling access.</p> : null}
+                <ConnectorGuide href={selected.docsUrl}>Open native setup guide</ConnectorGuide>
+              </div> : null}
+              {inlineChannelIds.has(view) || selected?.channel?.installed || snapshot.surfaceRuntime.providerOrder.includes(view) || view === "channels" ? (
               <AgentChannelsSection
                 key={view} agentId={agent.id} agentLabel={agentName}
                 workspaceId={workspace.id} workspacePath={workspace.path}
                 initialProviderId={view === "channels" ? null : view}
+                startInSetup={view !== "channels"}
                 surfaceTheme={surfaceTheme} onRouteChanged={onRefresh}
               />
+              ) : null}
               <Link href="/channels" className="text-xs text-muted-foreground underline underline-offset-4">Open Channel Center</Link>
             </>
-          )}
+          ) : <p role="status" className="text-sm text-muted-foreground">{catalog || catalogError ?
+            "This runtime did not report a setup path for this app." : "Checking OpenClaw’s catalog…"}</p>}
         </>
       )}
     </MissionControlDialogShell>
   );
 }
 
-function AppRow({ icon, label, detail, onClick }: { icon: React.ReactNode; label: string; detail: string; onClick: () => void }) {
+function ConnectorGuide({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="flex min-h-16 w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/75">
-      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{label}</span>
-        <span className="block text-xs text-muted-foreground">{detail}</span>
-      </span>
-      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    </button>
+    <Button asChild variant="secondary" size="sm" className="min-h-11">
+      <a href={href} target="_blank" rel="noopener noreferrer">{children}<ExternalLink aria-hidden="true" className="ml-1.5 size-3.5" /></a>
+    </Button>
   );
+}
+
+const googleSkillStatus: Record<string, string> = {
+  "missing-executable": "The gog skill needs its executable on the Gateway host.",
+  "blocked": "This employee’s skill policy blocks gog.",
+  "eligible": "OpenClaw reports gog as eligible. Verify the Google account, OAuth scopes and this employee’s tool policy before use.",
+  "needs-setup": "OpenClaw reports unmet requirements for the gog skill.",
+  "unavailable": "OpenClaw did not list gog for this employee.",
+  "unknown": "OpenClaw could not verify Google Workspace skill eligibility."
+};
+
+function GoogleWorkspaceEligibility({ agentId }: { agentId: string }) {
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const route = `/api/openclaw/capabilities?view=google-workspace&agentId=${encodeURIComponent(agentId)}`;
+    void fetch(route, { cache: "no-store", signal: controller.signal }).then(async (result) => {
+      const { state } = await result.json() as { state?: string };
+      if (!controller.signal.aborted) setStatus(state ?? "unknown");
+    }).catch(() => { if (!controller.signal.aborted) setStatus("unknown"); });
+    return () => controller.abort();
+  }, [agentId]);
+  return <p role="status">{status ? googleSkillStatus[status] ?? googleSkillStatus.unknown : "Checking gog eligibility with OpenClaw…"}</p>;
 }
 
 type ChromeStatus = {
@@ -188,7 +282,8 @@ function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAcco
   useEffect(() => {
     const controller = new AbortController();
     setError("");
-    void fetch("/api/accounts/browser-profiles?view=chrome-extension", { signal: controller.signal, cache: "no-store" })
+    const suffix = revision > 0 ? "&verify=1" : "";
+    void fetch(`/api/accounts/browser-profiles?view=chrome-extension${suffix}`, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || "OpenClaw could not check Chrome.");

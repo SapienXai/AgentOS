@@ -486,11 +486,28 @@ const surfaceCatalogByProvider = new Map(
   OPENCLAW_SURFACE_CATALOG.map((entry) => [entry.provider, entry] as const)
 );
 
+const channelPresentation: Readonly<Record<string, { label?: string; iconKey: string }>> = {
+  line: { label: "LINE", iconKey: "siLine" },
+  matrix: { iconKey: "siMatrix" },
+  mattermost: { iconKey: "siMattermost" },
+  "nextcloud-talk": { label: "Nextcloud Talk", iconKey: "siNextcloud" },
+  "openclaw-weixin": { label: "WeChat", iconKey: "siWechat" },
+  "openclaw-zaloclawbot": { label: "Zalo ClawBot", iconKey: "siZalo" },
+  qqbot: { label: "QQ Bot", iconKey: "siQq" },
+  "synology-chat": { label: "Synology Chat", iconKey: "siSynology" },
+  twitch: { iconKey: "siTwitch" },
+  wecom: { label: "WeCom", iconKey: "siWechat" },
+  x: { label: "X / Twitter", iconKey: "siX" },
+  zalo: { iconKey: "siZalo" },
+  zalouser: { label: "Zalo Personal", iconKey: "siZalo" }
+};
+
 export function getSurfaceCatalogEntry(provider: MissionControlSurfaceProvider) {
   return (
     surfaceCatalogByProvider.get(provider) ?? {
       provider,
       label: formatSurfaceProviderLabel(provider),
+      iconKey: Object.hasOwn(channelPresentation, provider) ? channelPresentation[provider]?.iconKey : undefined,
       kind: "chat",
       description: "OpenClaw-managed integration surface.",
       supportsProvisioning: false,
@@ -505,6 +522,9 @@ export function formatSurfaceProviderLabel(provider: MissionControlSurfaceProvid
   const known = surfaceCatalogByProvider.get(provider);
   if (known) {
     return known.label;
+  }
+  if (Object.hasOwn(channelPresentation, provider) && channelPresentation[provider]?.label) {
+    return channelPresentation[provider].label;
   }
 
   return provider

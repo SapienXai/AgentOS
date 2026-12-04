@@ -1,6 +1,7 @@
 "use client";
 
 import * as simpleIcons from "simple-icons";
+import Image from "next/image";
 
 import { getSurfaceCatalogEntry } from "@/lib/openclaw/surface-catalog";
 import type { MissionControlSurfaceProvider } from "@/lib/agentos/contracts";
@@ -23,6 +24,7 @@ export function SurfaceIcon({
 }) {
   const catalogEntry = getSurfaceCatalogEntry(provider);
   const icon = catalogEntry.iconKey ? simpleIconMap[catalogEntry.iconKey] : undefined;
+  const iconColor = catalogEntry.accentColor || `#${icon?.hex ?? "000000"}`;
 
   return (
     <div
@@ -32,11 +34,13 @@ export function SurfaceIcon({
       )}
       aria-hidden="true"
     >
-      {icon ? (
+      {provider === "slack" ? (
+        <Image src="/assets/app-logos/slack.png" alt="" width={64} height={64} unoptimized className="size-[64%] rounded-md object-contain" />
+      ) : icon ? (
         <svg
           viewBox="0 0 24 24"
-          className="h-[58%] w-[58%] select-none"
-          fill={catalogEntry.accentColor || `#${icon.hex}`}
+          className="h-[58%] w-[58%] select-none text-foreground"
+          fill={iconColor === "#000000" ? "currentColor" : iconColor}
         >
           <path d={icon.path} />
         </svg>

@@ -10,6 +10,7 @@ import { toast } from "@/components/ui/sonner";
 import type { ChannelCenterSnapshot } from "@/lib/openclaw/application/channel-center-service";
 import type { ChannelRouteKind, ChannelRouteIdentity } from "@/lib/openclaw/domains/channel-center";
 import { TelegramKnownGroupsPanel } from "@/components/operations/agents/telegram-known-groups-panel";
+import { NativeChannelQr } from "@/components/operations/agents/native-channel-qr";
 import { presentChannelAccountState } from "@/lib/openclaw/domains/channel-account-presentation";
 import {
   classifyChannelAccountPollState,
@@ -51,6 +52,7 @@ type CenterProvider = {
   setupMode?: ChannelCenterSnapshot["providers"][number]["setupMode"];
   available?: boolean;
   pluginInstalled?: boolean;
+  pluginEnabled?: boolean;
   availabilityReason?: string | null;
   state?: ChannelCenterSnapshot["providers"][number]["state"];
   accounts: Array<{
@@ -102,6 +104,7 @@ export function AgentChannelsSection({
   workspaceId,
   workspacePath,
   initialProviderId = null,
+  startInSetup = false,
   surfaceTheme = "dark",
   onRouteChanged
 }: {
@@ -110,6 +113,7 @@ export function AgentChannelsSection({
   workspaceId: string;
   workspacePath: string;
   initialProviderId?: string | null;
+  startInSetup?: boolean;
   surfaceTheme?: SurfaceTheme;
   onRouteChanged?: () => Promise<void> | void;
 }) {
@@ -117,10 +121,10 @@ export function AgentChannelsSection({
   const [summary, setSummary] = useState<AgentRouteSummary | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [summaryError, setSummaryError] = useState<string | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(startInSetup);
   const [centerLoading, setCenterLoading] = useState(false);
   const [providers, setProviders] = useState<CenterProvider[]>([]);
-  const [providerId, setProviderId] = useState("");
+  const [providerId, setProviderId] = useState(startInSetup ? initialProviderId ?? "" : "");
   const [accountId, setAccountId] = useState("");
   const [routeKind, setRouteKind] = useState<"groups" | "peers" | "topics">("groups");
   const [groupId, setGroupId] = useState<string | null>(null);
@@ -163,7 +167,7 @@ export function AgentChannelsSection({
     () => selectedProvider?.accounts.filter(isRouteAccountSelectable) ?? [],
     [selectedProvider]
   );
-  const showProviderSelector = selectableProviders.length > 1;
+  const showProviderSelector = !startInSetup && selectableProviders.length > 1;
   const showAccountSelector = selectableAccounts.length > 1;
   const isTelegramFlow = selectedProvider?.id === "telegram";
   const canCreateTokenAccount = Boolean(
@@ -205,12 +209,15 @@ export function AgentChannelsSection({
       const response = await fetch("/api/openclaw/channels/center", { cache: "no-store", signal });
       const payload = await response.json() as { providers?: CenterProvider[]; error?: string };
       if (!response.ok || payload.error) throw new Error(payload.error ?? "Channel providers are unavailable.");
+      if (signal?.aborted) return null;
       const nextProviders = payload.providers ?? [];
       setProviders(nextProviders);
-      const nextProvider = (!force ? nextProviders.find((provider) => provider.id === initialProviderId) : null)
-        ?? nextProviders.find((provider) => provider.id === providerId)
-        ?? nextProviders.find((provider) => provider.accounts.some(isRouteAccountSelectable))
-        ?? nextProviders[0];
+      const exactProvider = startInSetup ? initialProviderId : null;
+      const nextProvider = exactProvider ? nextProviders.find((provider) => provider.id === exactProvider) :
+        (!force ? nextProviders.find((provider) => provider.id === initialProviderId) : null)
+          ?? nextProviders.find((provider) => provider.id === providerId)
+          ?? nextProviders.find((provider) => provider.accounts.some(isRouteAccountSelectable))
+          ?? nextProviders[0];
       const nextAccount = nextProvider?.accounts.find((account) => account.accountId === accountId)
         ?? nextProvider?.accounts.find((account) => isRouteAccountSelectable(account))
         ?? nextProvider?.accounts[0];
@@ -220,16 +227,24 @@ export function AgentChannelsSection({
       setPeerDirectoryEntries([]);
       setTopicDirectoryEntries([]);
       setDirectoryStatus(null);
-      setDirectoryError(null);
+      setDirectoryError(exactProvider && !nextProvider ? "OpenClaw has not reported an account or an installed plugin for this provider." : null);
       return payload as ChannelCenterSnapshot;
     } catch (error) {
       if (isAbortError(error)) return null;
       setDirectoryError(error instanceof Error ? error.message : "Channel providers are unavailable.");
       return null;
     } finally {
-      setCenterLoading(false);
+      if (!signal?.aborted) setCenterLoading(false);
     }
-  }, [accountId, centerLoading, initialProviderId, providerId, providers.length]);
+  }, [accountId, centerLoading, initialProviderId, providerId, providers.length, startInSetup]);
+
+  const initialLoad = useRef(loadCenter);
+  useEffect(() => {
+    if (!startInSetup) return;
+    const controller = new AbortController();
+    void initialLoad.current(true, controller.signal);
+    return () => controller.abort();
+  }, [startInSetup]);
 
   const readDirectory = useCallback(async (
     nextKind: "groups" | "peers" | "topics",
@@ -600,7 +615,19 @@ export function AgentChannelsSection({
               {(selectedAccountPresentation.state === "NEEDS_SETUP" || selectedAccountPresentation.state === "NEEDS_ATTENTION") && selectedProvider.capabilities?.supportsTokenSetup ? <InlineAccountSetup provider={selectedProvider} accountName={accountName} token={token} botToken={botToken} appToken={appToken} onAccountNameChange={setAccountName} onTokenChange={setToken} onBotTokenChange={setBotToken} onAppTokenChange={setAppToken} onSubmit={() => void createAccountAndContinue()} saving={accountAction === "setup"} canSubmit={canCreateTokenAccount} /> : null}
               {(selectedAccountPresentation.state === "NEEDS_SETUP" || selectedAccountPresentation.state === "NEEDS_ATTENTION") && !selectedProvider.capabilities?.supportsTokenSetup ? <Button type="button" variant="secondary" size="sm" className="mt-3 h-8 rounded-lg px-3 text-xs" onClick={() => void openControlUi()}><ExternalLink className="mr-1.5 h-3.5 w-3.5" />Complete setup in OpenClaw</Button> : null}
             </div>
-          ) : selectedProvider?.capabilities?.supportsTokenSetup ? <InlineAccountSetup provider={selectedProvider} accountName={accountName} token={token} botToken={botToken} appToken={appToken} onAccountNameChange={setAccountName} onTokenChange={setToken} onBotTokenChange={setBotToken} onAppTokenChange={setAppToken} onSubmit={() => void createAccountAndContinue()} saving={accountAction === "setup"} canSubmit={canCreateTokenAccount} /> : selectedProvider?.setupMode === "qr" ? <div className="mt-3 rounded-xl border border-border bg-background/70 p-3"><p className="text-xs leading-5 text-muted-foreground">OpenClaw will show the native QR flow for this provider. Return here after the account is linked so route discovery can continue.</p><Button type="button" variant="secondary" size="sm" className="mt-3 h-8 rounded-lg px-3 text-xs" onClick={() => void openControlUi()}><ExternalLink className="mr-1.5 h-3.5 w-3.5" />Start QR setup in OpenClaw</Button></div> : selectedProvider ? <div className="mt-3 rounded-xl border border-border bg-background/70 p-3"><p className="text-xs leading-5 text-muted-foreground">This provider needs an external OpenClaw setup before its account can be used here.</p><Button type="button" variant="secondary" size="sm" className="mt-3 h-8 rounded-lg px-3 text-xs" onClick={() => void openControlUi()}><ExternalLink className="mr-1.5 h-3.5 w-3.5" />Complete setup in OpenClaw</Button></div> : null}
+          ) : selectedProvider?.capabilities?.supportsTokenSetup ? (
+            <InlineAccountSetup provider={selectedProvider} accountName={accountName} token={token} botToken={botToken} appToken={appToken} onAccountNameChange={setAccountName} onTokenChange={setToken} onBotTokenChange={setBotToken} onAppTokenChange={setAppToken} onSubmit={() => void createAccountAndContinue()} saving={accountAction === "setup"} canSubmit={canCreateTokenAccount} />
+          ) : selectedProvider?.id === "whatsapp" && selectedProvider.pluginEnabled ? (
+            <NativeChannelQr onLinked={async () => { await loadCenter(true); await loadSummary(); await onRouteChanged?.(); }} />
+          ) : selectedProvider ? (
+            <div className="mt-3 rounded-xl border border-border bg-background/70 p-3">
+              <p className="text-xs leading-5 text-muted-foreground">Complete native provider setup in OpenClaw, then refresh the account and routes here.</p>
+              <Button type="button" variant="secondary" size="sm" className="mt-3 h-9" onClick={() => void openControlUi()}>
+                <ExternalLink className="mr-1.5 h-3.5 w-3.5" />Open native setup
+              </Button>
+              <Button type="button" variant="ghost" size="sm" className="mt-3 h-9" onClick={() => void loadCenter(true)}>Refresh accounts</Button>
+            </div>
+          ) : null}
 
           {isTelegramFlow && selectedAccount && selectedAccountPresentation ? <TelegramKnownGroupsPanel
             accountId={selectedAccount.accountId}

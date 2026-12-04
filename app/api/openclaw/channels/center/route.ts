@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getChannelCenterSnapshot } from "@/lib/openclaw/application/channel-center-service";
+import { getNativeConnectorChannelCatalog } from "@/lib/openclaw/application/channel-connect-service";
 import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 
@@ -12,7 +13,9 @@ export async function GET(request: Request) {
   if ("response" in permission) return permission.response;
 
   try {
-    return NextResponse.json(redactSecrets(await getChannelCenterSnapshot()), {
+    const payload = new URL(request.url).searchParams.get("view") === "catalog"
+      ? await getNativeConnectorChannelCatalog() : await getChannelCenterSnapshot();
+    return NextResponse.json(redactSecrets(payload), {
       headers: { "Cache-Control": "no-store" }
     });
   } catch (error) {

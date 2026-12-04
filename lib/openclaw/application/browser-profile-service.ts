@@ -49,7 +49,7 @@ const browserOpenRequestTimeoutMs = 45_000;
 const browserTabRecoveryTimeoutMs = 10_000;
 const managedProfileColor = "#2563eb";
 
-export async function runOpenClawChromeSetup(action: "inspect" | "install") {
+export async function runOpenClawChromeSetup(action: "inspect" | "install" | "verify") {
   const result = await runOpenClawJson<{
     phase?: string;
     reason?: string;

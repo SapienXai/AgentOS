@@ -9,6 +9,7 @@ import { siDiscord, siGithub, siGmail, siGooglechat, siGooglechrome, siGoogledri
 
 import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
 import { buildConnectAppsHref } from "@/components/mission-control/connect-app-link";
+import { connectorViewForIntegration, getConnectorPresentation } from "@/lib/agentos/integrations/connector-catalog";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import type { AddModelsProviderId, MissionControlSnapshot } from "@/lib/agentos/contracts";
@@ -163,7 +164,7 @@ export function IntegrationsPageContent({
   }).sort((left, right) => sortIntegrations(left, right, sort));
   const selectedIntegration = filteredIntegrations.find((integration) => integration.id === selectedId) ?? null;
   const apps = filteredIntegrations.filter(integration => integration.id !== "cron" && integration.managedBy !== "unsupported" &&
-    (integration.id === "chrome" || integration.surfaceProvider || integration.modelProvider || integration.accountIds.length));
+    (getConnectorPresentation(integration.id) || integration.surfaceProvider || integration.modelProvider || integration.accountIds.length));
   const nativeCapabilities = filteredIntegrations.filter(integration => integration.id !== "cron" && !apps.includes(integration));
   const connected = apps.filter(integration => integration.status === "connected" || integration.status === "running");
   const needsAttention = apps.filter(integration =>
@@ -190,9 +191,14 @@ export function IntegrationsPageContent({
       openModelSetup(integration.modelProvider);
       return;
     }
+    if (integration.id === "webhooks" || integration.id === "cron") {
+      router.push("/operations");
+      return;
+    }
 
-    if (integration.surfaceProvider || integration.id === "chrome") {
-      router.push(buildConnectAppsHref(activeWorkspaceId, null, integration.surfaceProvider ?? "chrome"));
+    const connector = connectorViewForIntegration(integration.id, integration.surfaceProvider);
+    if (connector) {
+      router.push(buildConnectAppsHref(activeWorkspaceId, null, connector));
       return;
     }
 

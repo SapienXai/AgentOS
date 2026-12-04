@@ -40,6 +40,27 @@ export async function GET(request: Request) {
   if ("response" in permission) return permission.response;
 
   const searchParams = Object.fromEntries(new URL(request.url).searchParams.entries());
+  if (searchParams.view === "google-workspace") {
+    const agentId = z.string().min(1).max(512).safeParse(searchParams.agentId);
+    if (!agentId.success) return NextResponse.json({ error: "Select an employee." }, { status: 400 });
+    const inventory = await listOpenClawSkills({
+      agentId: agentId.data, signal: request.signal, timeoutMs: 8_000, allowCliFallback: false
+    }).catch(() => null);
+    if (!inventory) return NextResponse.json({ state: "unknown" }, { status: 503 });
+    const gog = inventory.skills.find((skill) => skill.name === "gog");
+    const state = !gog ? "unavailable" : gog.disabled || gog.blockedByAllowlist ? "blocked" :
+      gog.missing?.bins?.includes("gog") ? "missing-executable" : gog.eligible === true ? "eligible" : "needs-setup";
+    return NextResponse.json({ state }, { headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (searchParams.view === "connector-discovery") {
+    const query = pluginCatalogQuerySchema.safeParse(searchParams);
+    if (!query.success) return NextResponse.json({ error: "Invalid connector search." }, { status: 400 });
+    const pluginCatalog = await getOpenClawPluginCatalog({
+      query: query.data.query, category: query.data.category, cursor: query.data.cursor,
+      pageSize: Math.min(query.data.pageSize ?? 12, 24), intent: query.data.intent === "all" ? "all" : "official"
+    }, { signal: request.signal, timeoutMs: 8_000 });
+    return NextResponse.json(redactSecrets({ pluginCatalog }), { headers: { "Cache-Control": "private, no-store" } });
+  }
   if (searchParams.view === "guided-abilities") {
     const manage = await requireAgentOsProductPermission(request, "agents.manage");
     if ("response" in manage) return manage.response;

@@ -14,9 +14,10 @@ type Server = {
   editable: boolean;
 };
 
-export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false }: {
+export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false, preset }: {
   effectiveTools?: Array<{ id: string; available: boolean }> | null;
   initiallyOpen?: boolean;
+  preset?: { name: string; url: string };
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const [revision, setRevision] = useState(0);
@@ -97,15 +98,15 @@ export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false }: 
   };
 
   return (
-    <details className="border-t border-border/70 pt-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details open={open} className="border-t border-border/70 pt-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-xs font-semibold">MCP integrations</summary>
       {open ? (
         <div className="mt-2 space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-muted-foreground">Manage servers configured on this OpenClaw Gateway.</p>
             <div className="flex flex-wrap gap-2">
-              {servers ? <Button type="button" size="sm" variant="secondary" disabled={busy}
-                onClick={() => { setConfirmation(undefined); setForm({}); }}>Add server</Button> : null}
+              {servers ? <Button type="button" size="sm" variant="secondary" disabled={busy || (preset !== undefined && servers.some((server) => server.name === preset.name))}
+                onClick={() => { setConfirmation(undefined); setForm({}); }}>{preset ? "Review setup" : "Add server"}</Button> : null}
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={refresh}>Refresh</Button>
             </div>
           </div>
@@ -163,11 +164,11 @@ export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false }: 
             <form key={form.server?.name ?? "new"} onSubmit={save} className="space-y-3 rounded-xl border border-border px-3 py-2.5">
               {form.server ? <p className="font-medium">Edit {form.server.name}</p> : (
                 <label className="block space-y-1">Server name
-                  <Input name="name" required maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,63}" />
+                  <Input name="name" defaultValue={preset?.name} required maxLength={64} pattern="[a-zA-Z0-9][a-zA-Z0-9_\-]{0,63}" />
                 </label>
               )}
               <label className="block space-y-1">{form.server ? "Replacement endpoint (optional)" : "Endpoint"}
-                <Input name="endpoint" type="url" required={!form.server} maxLength={2048} autoComplete="off" />
+                <Input name="endpoint" defaultValue={form.server ? undefined : preset?.url} type="url" required={!form.server} maxLength={2048} autoComplete="off" />
               </label>
               <label className="block space-y-1">Transport
                 <select name="transport" defaultValue={form.server?.transport ?? "streamable-http"}
@@ -176,8 +177,9 @@ export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false }: 
                   <option value="sse">SSE</option>
                 </select>
               </label>
-              <label className="flex items-center gap-2"><input name="enabled" type="checkbox" defaultChecked={form.server?.enabled ?? true} /> Enabled</label>
-              {!form.server ? <label className="flex items-center gap-2"><input name="oauth" type="checkbox" /> Requires OAuth sign-in</label> : null}
+              <label className="flex items-center gap-2"><input name="enabled" type="checkbox" defaultChecked={form.server?.enabled ?? !preset} /> Enable on this Gateway</label>
+              {!form.server ? <label className="flex items-center gap-2"><input name="oauth" type="checkbox" defaultChecked={Boolean(preset)} /> Requires OAuth sign-in</label> : null}
+              {preset && !form.server ? <p className="text-muted-foreground">Saving adds a Gateway definition. Complete native sign-in and review the employee’s effective tools to verify access.</p> : null}
               <div className="flex flex-wrap gap-2">
                 <Button type="submit" size="sm" disabled={busy}>Save server</Button>
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setForm(undefined)}>Cancel</Button>

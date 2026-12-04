@@ -609,6 +609,7 @@ export type OpenClawSkillListPayload = {
     eligible?: boolean;
     disabled?: boolean;
     blockedByAllowlist?: boolean;
+    missing?: { bins?: string[]; anyBins?: string[] };
     source?: string;
     bundled?: boolean;
   }>;
@@ -866,6 +867,7 @@ export type OpenClawPluginListPayload = {
   plugins: Array<{
     id: string;
     name: string;
+    version?: string;
     status?: string;
     enabled?: boolean;
     installed?: boolean;

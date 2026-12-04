@@ -5212,6 +5212,7 @@ export function MissionControlShell({
             accountSecureBrowserCapabilities?.typedTaskDispatch === "supported" &&
             accountSecureBrowserCapabilities.liveView === "supported" && accountSecureBrowserCapabilities.humanTakeover === "supported"}
           onOpenBrowserAccount={(agentId, website) => openConnectAccountDialog({ agentId, website })}
+          onOpenEmployeeTools={(agentId) => handleConfigureAgentCapabilities(agentId, "tools")}
           onOpenChange={(nextOpen) => {
             setIsAgentConnectionsOpen(nextOpen);
             if (!nextOpen) {

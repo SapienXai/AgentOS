@@ -108,6 +108,24 @@ function openClawSurfaceDescriptor(input: {
   } satisfies IntegrationDescriptor;
 }
 
+function externalConnector(
+  id: IntegrationId,
+  name: string,
+  category: IntegrationCategory,
+  description: string
+): IntegrationDescriptor {
+  return {
+    id, name, category, description,
+    managedBy: "external-config",
+    providerType: "external-app",
+    permissions: ["Explicit account and employee authorization"],
+    setupRequirements: ["A supported OpenClaw connection method"],
+    configure: { supported: true, reason: "Review connection methods in Connect apps." },
+    reconnect: { supported: false, reason: "Verify access using the selected native connection method." },
+    disable: { supported: false, reason: "Manage the account or server in Connect apps." }
+  };
+}
+
 export const integrationRegistry: readonly IntegrationDescriptor[] = [
   openClawSurfaceDescriptor({
     id: "telegram",
@@ -153,98 +171,10 @@ export const integrationRegistry: readonly IntegrationDescriptor[] = [
     category: "Communication",
     permissions: ["Inbox access", "Outbound mail when configured", "OAuth or IMAP/SMTP configuration"]
   }),
-  {
-    id: "notion",
-    name: "Notion",
-    category: "Productivity",
-    description: "Sync knowledge bases, briefs, and planning pages.",
-    managedBy: "unsupported",
-    providerType: "external-app",
-    permissions: ["Unavailable until an AgentOS/OpenClaw Notion connector exists."],
-    setupRequirements: ["OpenClaw connector support"],
-    configure: {
-      supported: false,
-      reason: "No Notion setup route or OpenClaw connector is exposed in this codebase."
-    },
-    reconnect: {
-      supported: false,
-      reason: "No Notion health check method is exposed in this codebase."
-    },
-    disable: {
-      supported: false,
-      reason: "No Notion connection record exists to disable."
-    },
-    docsUrl: null
-  },
-  {
-    id: "google-drive",
-    name: "Google Drive",
-    category: "Productivity",
-    description: "Use shared documents and generated outputs as workspace context.",
-    managedBy: "unsupported",
-    providerType: "external-app",
-    permissions: ["Unavailable until a Drive connector is exposed."],
-    setupRequirements: ["OpenClaw connector support"],
-    configure: {
-      supported: false,
-      reason: "Workspace files are local AgentOS/OpenClaw files; no Google Drive connector is exposed yet."
-    },
-    reconnect: {
-      supported: false,
-      reason: "No Google Drive health check method is exposed in this codebase."
-    },
-    disable: {
-      supported: false,
-      reason: "No Google Drive connection record exists to disable."
-    },
-    docsUrl: null
-  },
-  {
-    id: "github",
-    name: "GitHub",
-    category: "Developer Tools",
-    description: "Connect repositories, issues, pull requests, and release automation.",
-    managedBy: "unsupported",
-    providerType: "external-app",
-    permissions: ["Unavailable until a GitHub connector is exposed."],
-    setupRequirements: ["OpenClaw connector support"],
-    configure: {
-      supported: false,
-      reason: "No GitHub setup route or OpenClaw connector is exposed in this codebase."
-    },
-    reconnect: {
-      supported: false,
-      reason: "No GitHub health check method is exposed in this codebase."
-    },
-    disable: {
-      supported: false,
-      reason: "No GitHub connection record exists to disable."
-    },
-    docsUrl: null
-  },
-  {
-    id: "linear",
-    name: "Linear",
-    category: "Developer Tools",
-    description: "Sync tasks, roadmaps, and delivery queues.",
-    managedBy: "unsupported",
-    providerType: "external-app",
-    permissions: ["Unavailable until a Linear connector is exposed."],
-    setupRequirements: ["OpenClaw connector support"],
-    configure: {
-      supported: false,
-      reason: "No Linear setup route or OpenClaw connector is exposed in this codebase."
-    },
-    reconnect: {
-      supported: false,
-      reason: "No Linear health check method is exposed in this codebase."
-    },
-    disable: {
-      supported: false,
-      reason: "No Linear connection record exists to disable."
-    },
-    docsUrl: null
-  },
+  externalConnector("notion", "Notion", "Productivity", "Review a native MCP connection for pages and databases."),
+  externalConnector("google-drive", "Google Drive", "Productivity", "Review a Google Workspace skill, MCP or signed-in browser."),
+  externalConnector("github", "GitHub", "Developer Tools", "Review the official GitHub MCP server and repository scopes."),
+  externalConnector("linear", "Linear", "Developer Tools", "Review a scoped native MCP connection for issues and projects."),
   {
     id: "chrome",
     name: "Chrome",

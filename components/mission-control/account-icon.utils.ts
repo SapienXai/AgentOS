@@ -6,6 +6,18 @@ export type AccountLogoInput = {
 
 const accountIconKeys: Record<string, string> = {
   chrome: "siGooglechrome",
+  "google-drive": "siGoogledrive",
+  "drive.google.com": "siGoogledrive",
+  "google-calendar": "siGooglecalendar",
+  "calendar.google.com": "siGooglecalendar",
+  "google-contacts": "siGoogle",
+  "contacts.google.com": "siGoogle",
+  notion: "siNotion",
+  linear: "siLinear",
+  vercel: "siVercel",
+  supabase: "siSupabase",
+  neon: "siNeon",
+  stripe: "siStripe",
   "product-hunt": "siProducthunt",
   "producthunt.com": "siProducthunt",
   gmail: "siGmail",

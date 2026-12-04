@@ -18,6 +18,10 @@ import {
   resolveRequiredScopes
 } from "@/lib/openclaw/identity/authorization";
 import type { OpenClawCommandOptions } from "@/lib/openclaw/client/types";
+import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
+import { getOpenClawStateRootPath } from "@/lib/openclaw/state/paths";
+import { isLoopbackHost } from "@/lib/security/local-operator";
+import type { ConnectorCatalogResponse, NativeChannelListing } from "@/lib/agentos/integrations/connector-catalog";
 
 export const CHANNEL_CONNECT_PROVIDERS = [
   "whatsapp",
@@ -164,6 +168,68 @@ export type ChannelConnectRuntimeEvidence = {
   pluginDiscoveryError: string | null;
   configAccounts: Awaited<ReturnType<typeof readChannelAccounts>>;
 };
+
+// The Gateway lists runtime accounts and plugins. The host's read-only
+// channels list supplies the release's installable channel IDs and docs paths.
+let cachedChannelCatalog: {
+  key: string;
+  expires: number;
+  result: Promise<ConnectorCatalogResponse>;
+} | undefined;
+
+export async function getNativeConnectorChannelCatalog(): Promise<ConnectorCatalogResponse> {
+  const gateway = resolveGatewayUrl();
+  const local = URL.canParse(gateway) && isLoopbackHost(new URL(gateway).host);
+  const version = local ? await resolveOpenClawVersion() : null;
+  const key = JSON.stringify([gateway, local ? getOpenClawStateRootPath() : null, version]);
+  if (cachedChannelCatalog?.key === key && cachedChannelCatalog.expires > Date.now()) {
+    return cachedChannelCatalog.result;
+  }
+  const result = readNativeConnectorChannels(version);
+  cachedChannelCatalog = { key, expires: Date.now() + 60_000, result };
+  void result.then((catalog) => {
+    if (!catalog.complete && cachedChannelCatalog?.result === result) cachedChannelCatalog = undefined;
+  });
+  return result;
+}
+
+async function readNativeConnectorChannels(version: string | null): Promise<ConnectorCatalogResponse> {
+  const adapter = getOpenClawAdapter();
+  const [catalog, plugins] = await Promise.all([
+    version ? runOpenClawJson<{ chat?: Record<string, unknown> }>(
+      ["channels", "list", "--all", "--json"], { timeoutMs: 8_000 }
+    ).catch(() => null) : null,
+    adapter.listPlugins({ timeoutMs: 8_000, allowCliFallback: false }).catch(() => null)
+  ]);
+  const channels = new Map<string, NativeChannelListing>();
+  for (const [id, entry] of Object.entries(catalog?.chat ?? {})) {
+    if (!isRecord(entry) || !/^[a-z0-9][a-z0-9_-]{0,79}$/.test(id) ||
+      typeof entry.label !== "string" || !entry.label.trim()) continue;
+    const path = typeof entry.docsPath === "string" && /^\/channels\/[a-z0-9/-]+$/.test(entry.docsPath) ? entry.docsPath : null;
+    channels.set(id, {
+      id, label: entry.label.slice(0, 80), docsUrl: path ? `https://docs.openclaw.ai${path}` : null,
+      installed: entry.installed === true, origin: entry.origin === "installable" ? "installable" : "available"
+    });
+  }
+  for (const plugin of plugins?.plugins ?? []) {
+    if (plugin.installed === false) continue;
+    for (const id of plugin.channelIds ?? []) {
+      if (!/^[a-z0-9][a-z0-9_-]{0,79}$/.test(id)) continue;
+      const entry = channels.get(id);
+      channels.set(id, {
+        id, label: entry?.label ?? plugin.name.slice(0, 80), docsUrl: entry?.docsUrl ?? null,
+        installed: true, origin: entry?.origin ?? "runtime",
+        packageName: plugin.id, version: plugin.version
+      });
+    }
+  }
+  return {
+    source: catalog?.chat ? "openclaw-cli+gateway" : "openclaw-gateway",
+    catalogVersion: catalog?.chat ? version : null,
+    channels: [...channels.values()],
+    complete: Boolean(catalog?.chat && Object.keys(catalog.chat).length)
+  };
+}
 
 export async function getChannelConnectRuntimeEvidence(): Promise<ChannelConnectRuntimeEvidence> {
   const adapter = getOpenClawAdapter();

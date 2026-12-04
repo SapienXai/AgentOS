@@ -513,7 +513,7 @@ test("Agent card connections use the Agent-scoped channel flow and verify native
   );
 
   assert.match(agentConnectionsSource, /AgentChannelsSection/);
-  assert.match(agentConnectionsSource, /Connect a company group/);
+  assert.match(agentConnectionsSource, /startInSetup=\{view !== "channels"\}/);
   assert.match(agentConnectionsSource, /workspaceId/);
   assert.match(agentConnectionsSource, /workspacePath/);
   assert.doesNotMatch(agentConnectionsSource, /ChannelCenterAddAccountDialog|onConnectAccount/);

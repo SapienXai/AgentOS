@@ -27,11 +27,13 @@ export function AccountIcon({
   serviceId,
   serviceName,
   primaryDomain,
+  localOnly = false,
   className
 }: {
   serviceId?: string | null;
   serviceName?: string | null;
   primaryDomain?: string | null;
+  localOnly?: boolean;
   className?: string;
 }) {
   const faviconSources = useMemo(
@@ -41,6 +43,7 @@ export function AccountIcon({
   const faviconSourcesKey = faviconSources.join("\u0000");
   const iconKey = resolveAccountIconKey({ serviceId, primaryDomain, serviceName });
   const icon = iconKey ? simpleIconMap[iconKey] : undefined;
+  const useForeground = icon && ["000000", "181717", "191919"].includes(icon.hex.toUpperCase());
   const appLogo = iconKey ? appLogoByIconKey[iconKey] : undefined;
   const preferBrandIcon = Boolean(iconKey);
   const fallbackLabel = (serviceName || primaryDomain || serviceId || "Account").trim().slice(0, 1).toUpperCase();
@@ -49,8 +52,8 @@ export function AccountIcon({
   ) : icon ? (
     <svg
       viewBox="0 0 24 24"
-      className="h-[58%] w-[58%] select-none"
-      fill={`#${icon.hex}`}
+      className="h-[58%] w-[58%] select-none text-foreground"
+      fill={useForeground ? "currentColor" : `#${icon.hex}`}
     >
       <path d={icon.path} />
     </svg>
@@ -70,7 +73,7 @@ export function AccountIcon({
       )}
       aria-hidden="true"
     >
-      {faviconSources.length > 0 && !preferBrandIcon ? (
+      {!localOnly && faviconSources.length > 0 && !preferBrandIcon ? (
         <AccountFavicon key={faviconSourcesKey} sources={faviconSources} fallback={fallbackIcon} />
       ) : (
         fallbackIcon

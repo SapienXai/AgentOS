@@ -36,6 +36,7 @@ type MissionControlDialogShellProps = {
   disableOutsideDismiss?: boolean;
   onOutsideInteraction?: () => void;
   onCloseAutoFocus?: (event: Event) => void;
+  onOpenAutoFocus?: (event: Event) => void;
   closeLabel?: string;
 };
 
@@ -60,6 +61,7 @@ export function MissionControlDialogShell({
   disableOutsideDismiss = false,
   onOutsideInteraction,
   onCloseAutoFocus,
+  onOpenAutoFocus,
   closeLabel
 }: MissionControlDialogShellProps) {
   const isLight = surfaceTheme === "light";
@@ -71,6 +73,7 @@ export function MissionControlDialogShell({
       {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
       <DialogContent
         onCloseAutoFocus={onCloseAutoFocus}
+        onOpenAutoFocus={onOpenAutoFocus}
         onInteractOutside={onOutsideInteraction ? (event) => event.preventDefault() : disableOutsideDismiss ? (event) => event.preventDefault() : undefined}
         onPointerDownOutside={onOutsideInteraction ? (event) => { event.preventDefault(); onOutsideInteraction(); } : disableOutsideDismiss ? (event) => event.preventDefault() : undefined}
         closeLabel={closeLabel}

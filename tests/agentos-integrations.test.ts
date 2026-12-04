@@ -191,12 +191,13 @@ test("integration state marks available model providers connected from real mode
   assert.equal(summary.connected >= 1, true);
 });
 
-test("unsupported integrations stay explicit instead of pretending to be configured", () => {
+test("a documented app setup remains unconnected until OpenClaw reports operational data", () => {
   const snapshot = buildSnapshot({});
   const github = buildIntegrationStates(snapshot).find((integration) => integration.id === "github");
 
-  assert.equal(github?.status, "unsupported");
-  assert.match(github?.connectionHealth.detail ?? "", /No GitHub setup route/);
+  assert.equal(github?.status, "pending-setup");
+  assert.equal(github?.actionSupport.configure.supported, true);
+  assert.deepEqual(github?.accountIds, []);
   assert.equal(github?.linkedAgentCount, 0);
 });
 
