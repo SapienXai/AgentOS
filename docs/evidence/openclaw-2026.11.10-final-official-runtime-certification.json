@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T22:44:23.982Z",
+  "generatedAt": "2026-12-04T23:45:26.805Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "agentosHead": "060fb5a083815123ea7133aa3d476e0137e5d034",
-    "certifiedCodeHead": "060fb5a083815123ea7133aa3d476e0137e5d034",
+    "agentosHead": "bc75bb8b9937c320347f61ebe08a5cdb1b7980a9",
+    "certifiedCodeHead": "bc75bb8b9937c320347f61ebe08a5cdb1b7980a9",
     "branch": "main",
     "workingTreeClean": true,
     "repositoryDirtyFilesCount": 0,
-    "gitDescribe": "archive/codex/agentos-v0.9.0-rc-178-g060fb5a0",
+    "gitDescribe": "archive/codex/agentos-v0.9.0-rc-181-gbc75bb8b",
     "openClaw": {
       "version": "2026.11.10",
       "sourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -120,8 +120,8 @@
       "taskSuggestions.acceptModes",
       "talk-session-close-disposition"
     ],
-    "connectionId": "995905c5-4b23-41ba-bbfc-329e249cecc6",
-    "deviceId": "78712ee89412f50970589dd37f9c4625088aee24a219e3b7667b611e6d0e8c68"
+    "connectionId": "1a229424-efe9-495b-a2e7-f830c15e4846",
+    "deviceId": "4668995f7592910d91aa9b11735b6c4771d528722086a51cc37755e892011a5b"
   },
   "auth": {
     "defaultSharedStateMode": "managed-write",
@@ -665,8 +665,8 @@
     }
   ],
   "observations": {
-    "firstConnectionId": "995905c5-4b23-41ba-bbfc-329e249cecc6",
-    "reconnectConnectionId": "8be3a945-9b8f-4e3d-9675-9dabddac213c",
+    "firstConnectionId": "1a229424-efe9-495b-a2e7-f830c15e4846",
+    "reconnectConnectionId": "d47f2800-f2e8-4800-93e0-79da2390620c",
     "deviceIdStableAcrossRestart": true,
     "eventBridgeStarted": true,
     "eventBridgeReconnected": true,

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-native-doctor-update-recovery-certification",
-  "generatedAt": "2026-12-04T22:44:34.012Z",
-  "certifiedCodeHead": "060fb5a083815123ea7133aa3d476e0137e5d034",
+  "generatedAt": "2026-12-04T23:43:07.120Z",
+  "certifiedCodeHead": "bef246ccf87dd50869d8a9f953f116e055dc4fe9",
   "openClaw": {
     "release": "2026.11.10",
     "source": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -100,23 +100,23 @@
       "productIntegration": "typed-only",
       "authority": "OpenClaw-native",
       "status": "PASS",
-      "result": "busy"
+      "result": "ready"
     },
     "gateway.suspend.status": {
       "scope": "operator.read",
       "params": "{suspensionId}",
       "productIntegration": "typed-only",
       "authority": "OpenClaw-native",
-      "status": "SKIPPED",
-      "result": "No suspension lease was issued by the disposable runtime."
+      "status": "PASS",
+      "result": "native response shape accepted"
     },
     "gateway.suspend.resume": {
       "scope": "operator.admin",
       "params": "{suspensionId}",
       "productIntegration": "typed-only",
       "authority": "OpenClaw-native",
-      "status": "SKIPPED",
-      "result": "No suspension lease was issued by the disposable runtime."
+      "status": "PASS",
+      "result": "native response shape accepted"
     }
   },
   "runtime": {
@@ -238,7 +238,9 @@
     "update.status": 1,
     "gateway.restart.preflight": 1,
     "update.hold": 1,
-    "gateway.suspend.prepare": 1
+    "gateway.suspend.prepare": 1,
+    "gateway.suspend.status": 1,
+    "gateway.suspend.resume": 1
   },
   "cleanup": {
     "status": "complete",

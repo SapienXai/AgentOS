@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-native-work-hardening-certification",
-  "generatedAt": "2026-12-04T22:43:48.286Z",
+  "generatedAt": "2026-12-04T23:42:20.576Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "main",
-    "codeCommitUnderTest": "f27d3372b186a0b0009e6d9fb90dda5030112472",
+    "codeCommitUnderTest": "bef246ccf87dd50869d8a9f953f116e055dc4fe9",
     "openClaw": {
       "version": "2026.11.10",
       "sourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -165,12 +165,12 @@
     "cleanup": true
   },
   "observations": {
-    "sessionKey": "agent:main:dashboard:323e9413-b1a3-417c-a251-fcb087436f22",
+    "sessionKey": "agent:main:dashboard:50879724-0530-45d1-ab35-8c5ae268739d",
     "sessionIdPresent": true,
-    "worktreeId": "41c454af-f8e4-4872-9c60-e05314351d87",
+    "worktreeId": "939db45c-fd7d-4a7b-9066-d80db7060b1c",
     "worktreePathReported": true,
-    "suggestionId": "task_f29c819b-e26e-49b7-a6b9-7e4d4f43ea08",
-    "acceptedSessionKey": "agent:main:dashboard:8929bbaa-5520-4821-bb48-ecd1aeb269a7",
+    "suggestionId": "task_d7ecd2d3-f718-42bd-8563-a9937e2e2828",
+    "acceptedSessionKey": "agent:main:dashboard:01b373c1-2309-47cd-b59f-ed08d51af3b8",
     "eventNames": [
       "worktrees.branches.changed",
       "plugins.changed",
