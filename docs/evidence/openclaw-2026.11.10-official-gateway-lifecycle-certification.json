@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T18:38:52.203Z",
+  "generatedAt": "2026-12-04T19:50:16.813Z",
   "target": {
     "version": "2026.11.10",
     "sourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -50,7 +50,7 @@
     "nativeSessionReadUsed": true,
     "cliFallbackUsed": false,
     "gatewayHealthAfterTaskProbe": true,
-    "deviceId": "6b8abb76315a360961717f6fb11cc05b78f234a10dbc3513b255255448ae0192",
+    "deviceId": "1a4926bb84058f3c0f348b5d253db996c58393547d404c13fc68825e70780574",
     "transportDeviceIdPresent": true,
     "canonicalIdentityPresent": true,
     "canonicalIdentityIdMatches": true,
