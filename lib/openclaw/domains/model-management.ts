@@ -237,6 +237,7 @@ export type ModelManagementSnapshot = {
   models: ModelManagementModel[];
   providers: ModelManagementProvider[];
   selection?: ModelSelectionProjection;
+  defaultAgent?: { id: string | null; options: Array<{ id: string; name: string }> };
   diagnostics: {
     authStatusAvailable: boolean;
     setupMetadataAvailable: boolean;
@@ -246,6 +247,8 @@ export type ModelManagementSnapshot = {
   permissions?: {
     canManageModels: boolean;
     canManageSecrets: boolean;
+    canManageAgentModels?: boolean;
+    canSetDefaultAgent?: boolean;
   };
 };
 

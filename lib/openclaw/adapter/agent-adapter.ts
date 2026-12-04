@@ -51,7 +51,8 @@ export function buildAgentPayloadsFromGatewayList(
       workspace,
       agentDir: configured?.agentDir || path.join(openClawStateRootPath, "agents", entry.id, "agent"),
       model,
-      isDefault: entry.id === gatewayPayload.defaultId || Boolean(configured?.default)
+      isDefault: !gatewayPayload.selectionRequired &&
+        (gatewayPayload.defaultId ? entry.id === gatewayPayload.defaultId : Boolean(configured?.default))
     };
   }), openClawStateRootPath);
 }

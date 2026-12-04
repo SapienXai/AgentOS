@@ -517,6 +517,7 @@ export type AgentPayload = Array<{
 
 export type OpenClawAgentListPayload = {
   defaultId?: string;
+  selectionRequired?: boolean;
   mainKey?: string;
   scope?: "per-sender" | "global" | string;
   agents: Array<{

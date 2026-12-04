@@ -787,7 +787,6 @@ export async function updateAgent(input: AgentUpdateInput, gatewayOptions: OpenC
       theme: currentTheme,
       enabled: true,
       modelId: nextModelId,
-      isPrimary: agent.isDefault,
       policy,
       workerProfile
     });
@@ -1661,7 +1660,7 @@ async function upsertWorkspaceProjectAgentMetadata(
             .filter((toolId) => Boolean(toolId) && toolId !== "fs.workspaceOnly")
         )
       : existingAgent?.toolIds ?? [],
-    modelId: agent.modelId ?? existingAgent?.modelId ?? null,
+    modelId: agent.modelId !== undefined ? agent.modelId : existingAgent?.modelId ?? null,
     policy: agent.policy,
     workerProfile: agent.workerProfile ?? existingAgent?.workerProfile ?? null,
     channelIds: Array.isArray(agent.channelIds)

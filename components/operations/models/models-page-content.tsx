@@ -1,19 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleAlert, CircleHelp, LoaderCircle, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 
 import { ConnectProviderDialog } from "@/components/operations/models/connect-provider-dialog";
+import { AgentModelPickerDialog } from "@/components/mission-control/agent-model-picker-dialog";
+import { DefaultAgentControl } from "@/components/mission-control/default-agent-control";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { modelLogoProvider, ProviderLogo } from "@/components/mission-control/provider-logo";
 import { ModelCatalogPanel } from "@/components/operations/models/model-catalog-panel";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
+import { invalidateModelCatalogCache } from "@/hooks/use-model-catalog";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { ModelManagementProvider, ModelManagementSnapshot } from "@/lib/openclaw/domains/model-management";
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { formatModelProviderLabel } from "@/lib/openclaw/model-provider-registry";
 import { cn } from "@/lib/utils";
 import { EmptyState, InspectorPanelFrame, KeyValue, MiniBadge, OperationsPageLayout, PageHeader, SectionCard, StatusBadge } from "@/components/operations/operations-ui";
@@ -33,6 +38,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const scopedAgentId = scope?.id;
   const scopedState = scopedConnection?.agentId === scopedAgentId ? scopedConnection?.state : undefined;
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [agentModelPicker, setAgentModelPicker] = useState<{ initialModelId?: string } | null>(null);
   const [catalog, setCatalog] = useState<ModelManagementSnapshot["models"]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -153,6 +159,8 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const providers = scope ? scopedState?.providers ?? buildFallbackProviders(displayModels) : management?.providers ?? buildFallbackProviders(models);
   const canManageModels = management?.permissions?.canManageModels === true;
   const canManageSecrets = management?.permissions?.canManageSecrets === true;
+  const canManageAgentModels = management?.permissions?.canManageAgentModels === true;
+  const defaultAgent = management?.permissions?.canSetDefaultAgent ? management.defaultAgent : undefined;
   const visibleFallbacks = fallbackDraft;
   const modalProviders = !scope || scopedState ? providers : null;
   const showConnection = Boolean(connectTarget && canManageSecrets && modalProviders && (!requestedAgentId || scope));
@@ -192,6 +200,11 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
     await Promise.all([loadManagement(true), scopedAgentId && readEmployee(scopedAgentId, true)]);
   };
   const setDefault = () => draftDefault && draftDefault !== defaultModel ? void mutate({ action: "set-default", modelId: draftDefault }, "Default model updated.") : undefined;
+  const onDefaultAgentChanged = (id: string) => {
+    invalidateModelCatalogCache();
+    setManagement((state) => state?.defaultAgent ? { ...state, defaultAgent: { ...state.defaultAgent, id } } : state);
+    void refresh().catch(() => undefined);
+  };
   const saveFallbacks = () => void mutate({ action: "set-fallbacks", modelIds: fallbackDraft }, "Fallback order updated.");
   const savePolicy = () => void mutate({ action: "set-policy", allow: policyDraft.length ? policyDraft : null }, policyDraft.length ? "Model access policy updated." : "All models are allowed.");
   const statusText = loading ? "Loading OpenClaw catalog..." : error ? error : `${models.length} models from OpenClaw`;
@@ -228,6 +241,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
           </TabsList>
 
           <TabsContent value="models" className="space-y-3">
+        {defaultAgent ? <DefaultAgentControl key={scope?.id ?? "global"} defaultAgent={defaultAgent} agentId={scope?.id} onChange={onDefaultAgentChanged} /> : null}
         {scope ? <SectionCard title="Employee model">
           <div className="flex flex-wrap items-center gap-3 p-4">
             <ProviderLogo provider={modelLogoProvider(shownModel ?? "", shownModel?.split("/")[0] ?? "")} fallback className="size-11 rounded-xl" />
@@ -238,6 +252,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
             <StatusBadge label={scopedState?.selection?.configuredStatus === "not-configured" ? "Not configured" :
               modelAvailabilityLabel(scopedState?.selection?.configuredStatus ?? "unknown")}
               tone={modelStatusTone(scopedState?.selection?.configuredStatus === "not-configured" ? "unknown" : scopedState?.selection?.configuredStatus ?? "unknown")} />
+            {canManageAgentModels ? <Button type="button" size="sm" variant="secondary" className="min-h-11 max-sm:w-full" onClick={() => setAgentModelPicker({})}>Change Model</Button> : null}
           </div>
         </SectionCard> : <>
         <SectionCard>
@@ -288,10 +303,24 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
         </Tabs>
       </div>}
       inspector={selectedModel ? <ModelInspector model={selectedModel} defaultModel={shownModel} fallbackPosition={displayFallbacks.indexOf(selectedModel.id) + 1}
+        onUse={scope && canManageAgentModels && selectedModel.id !== shownModel && isSelectableModel({
+          ...selectedModel, disabled: selectedModel.advanced.disabled, deprecated: selectedModel.advanced.deprecated
+        }) ? () => {
+          setAgentModelPicker({ initialModelId: selectedModel.id });
+          setSelectedModelId(null);
+          setInspectedCatalogModel(null);
+        } : undefined}
         onReconnect={canManageSecrets && ["needs-auth", "auth-failed"].includes(selectedModel.availability) ?
           () => openConnection(selectedModel.provider) : undefined}
         onClose={() => { setSelectedModelId(null); setInspectedCatalogModel(null); }} /> : null}
     />
+    {scope && agentModelPicker ? <AgentModelPickerDialog
+      open agentId={scope.id} snapshot={snapshot} initialModelId={agentModelPicker.initialModelId}
+      surfaceTheme={surfaceTheme}
+      onOpenChange={(open) => { if (!open) setAgentModelPicker(null); }}
+      onRefresh={async () => { await Promise.all([refresh(), readEmployee(scope.id, true), loadManagement()]); }}
+      onOpenAddModels={(provider) => provider ? openConnection(provider) : setLocation({ view: "all" })}
+    /> : null}
     {showConnection && modalProviders ? <ConnectProviderDialog key={connectTarget} open providers={modalProviders}
       initialProviderId={connectTarget === "all" ? undefined : connectTarget ?? undefined}
       agentId={scope?.id} agentName={scope?.name} affectedModels={affectedModels}
@@ -370,10 +399,83 @@ function ProviderCard({ provider, canManageSecrets, onManage }: {
   );
 }
 
-function ModelInspector({ model, defaultModel, fallbackPosition, onClose, onReconnect }: { model: ModelManagementSnapshot["models"][number]; defaultModel: string | null; fallbackPosition: number; onClose: () => void; onReconnect?: () => void }) {
+const modelInspectorRailQuery = "(min-width: 80rem)";
+
+function subscribeToModelInspectorViewport(onChange: () => void) {
+  const media = window.matchMedia(modelInspectorRailQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+
+function hasModelInspectorRail() {
+  return window.matchMedia(modelInspectorRailQuery).matches;
+}
+
+function ModelInspector({ model, defaultModel, fallbackPosition, onClose, onReconnect, onUse }: { model: ModelManagementSnapshot["models"][number]; defaultModel: string | null; fallbackPosition: number; onClose: () => void; onReconnect?: () => void; onUse?: () => void }) {
+  const showRail = useSyncExternalStore(subscribeToModelInspectorViewport, hasModelInspectorRail, () => true);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const restoreFocusRef = useRef(false);
   const statusLabel = modelAvailabilityLabel(model.availability);
   const capabilities = [model.reasoning === true ? "Reasoning" : null, model.supportsTools === true ? "Tools" : null].filter(Boolean).join(" · ") || "OpenClaw did not report metadata";
-  return <InspectorPanelFrame title="Model details" onClose={onClose}><div className="space-y-4"><div className="flex items-start gap-3"><ProviderLogo provider={modelLogoProvider(model.id, model.provider)} fallback className="size-12 rounded-xl" /><div className="min-w-0"><h2 className="truncate text-base font-semibold text-foreground">{model.name}</h2><p className="mt-1 text-xs text-muted-foreground">{model.providerName}</p><div className="mt-2"><StatusBadge label={statusLabel} tone={modelStatusTone(model.availability)} /></div></div></div>{onReconnect ? <Button className="min-h-11 w-full" onClick={onReconnect}>Reconnect provider</Button> : null}<div className="rounded-xl border border-border bg-muted/25 px-3"><KeyValue label="Role" value={defaultModel?.toLowerCase() === model.id.toLowerCase() ? "Default" : fallbackPosition > 0 ? `Fallback ${fallbackPosition}` : statusLabel} /><KeyValue label="Context window" value={model.contextWindow ? `${model.contextWindow.toLocaleString()} tokens` : "—"} /><KeyValue label="Capabilities" value={capabilities} /><KeyValue label="Linked agents" value={String(model.linkedAgents)} /></div>{model.unavailableReason ? <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs leading-5 text-amber-800 dark:text-amber-200"><CircleHelp className="mr-1 inline h-3.5 w-3.5" />{humanizeUnavailableReason(model.unavailableReason)}</div> : null}<details className="rounded-xl border border-border bg-muted/20 p-3"><summary className="cursor-pointer text-xs font-semibold text-foreground">Advanced details</summary><div className="mt-3 space-y-2"><KeyValue label="Model ref" value={<span className="break-all font-mono text-[0.66rem]">{model.advanced.rawId}</span>} /><KeyValue label="Provider ID" value={<span className="font-mono text-[0.66rem]">{model.advanced.providerId}</span>} /><KeyValue label="Runtime route" value={model.advanced.runtimeRoute ?? "Not reported"} /><KeyValue label="Catalog tags" value={model.tags.length ? model.tags.join(", ") : "—"} /></div></details></div></InspectorPanelFrame>;
+  const details = (
+    <div className="space-y-4">
+      <div className="flex items-start gap-3">
+        <ProviderLogo provider={modelLogoProvider(model.id, model.provider)} fallback className="size-12 rounded-xl" />
+        <div className="min-w-0">
+          <h2 className="truncate text-base font-semibold text-foreground">{model.name}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">{model.providerName}</p>
+          <div className="mt-2"><StatusBadge label={statusLabel} tone={modelStatusTone(model.availability)} /></div>
+        </div>
+      </div>
+      {onUse ? <Button className="min-h-11 w-full" onClick={onUse}>Use for this agent</Button> : null}
+      {onReconnect ? <Button className="min-h-11 w-full" onClick={onReconnect}>Reconnect provider</Button> : null}
+      <div className="rounded-xl border border-border bg-muted/25 px-3">
+        <KeyValue label="Role" value={defaultModel?.toLowerCase() === model.id.toLowerCase() ? "Default" : fallbackPosition > 0 ? `Fallback ${fallbackPosition}` : statusLabel} />
+        <KeyValue label="Context window" value={model.contextWindow ? `${model.contextWindow.toLocaleString()} tokens` : "—"} />
+        <KeyValue label="Capabilities" value={capabilities} />
+        <KeyValue label="Linked agents" value={String(model.linkedAgents)} />
+      </div>
+      {model.unavailableReason ? (
+        <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs leading-5 text-amber-800 dark:text-amber-200">
+          <CircleHelp className="mr-1 inline h-3.5 w-3.5" />{humanizeUnavailableReason(model.unavailableReason)}
+        </div>
+      ) : null}
+      <details className="rounded-xl border border-border bg-muted/20 p-3">
+        <summary className="cursor-pointer text-xs font-semibold text-foreground">Advanced details</summary>
+        <div className="mt-3 space-y-2">
+          <KeyValue label="Model ref" value={<span className="break-all font-mono text-[0.66rem]">{model.advanced.rawId}</span>} />
+          <KeyValue label="Provider ID" value={<span className="font-mono text-[0.66rem]">{model.advanced.providerId}</span>} />
+          <KeyValue label="Runtime route" value={model.advanced.runtimeRoute ?? "Not reported"} />
+          <KeyValue label="Catalog tags" value={model.tags.length ? model.tags.join(", ") : "—"} />
+        </div>
+      </details>
+    </div>
+  );
+  if (showRail) return <InspectorPanelFrame title="Model details" onClose={onClose}>{details}</InspectorPanelFrame>;
+
+  return (
+    <Dialog open onOpenChange={(open) => {
+      if (!open) {
+        restoreFocusRef.current = true;
+        onClose();
+      }
+    }}>
+      <DialogContent
+        className="max-h-[85vh] w-[calc(100%_-_2rem)] supports-[height:100dvh]:max-h-[85dvh] overflow-y-auto overscroll-contain"
+        aria-describedby={undefined}
+        onOpenAutoFocus={() => {
+          triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (restoreFocusRef.current) triggerRef.current?.focus();
+        }}
+      >
+        <DialogTitle className="pr-10">Model details</DialogTitle>
+        {details}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function buildFallbackProviders(models: Array<{ provider: string; providerName: string; available: boolean | null }>): ModelManagementProvider[] {

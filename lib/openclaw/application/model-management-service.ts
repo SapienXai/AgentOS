@@ -266,6 +266,13 @@ export async function readModelManagementState(
     modelPolicy: { allow: defaults.modelPolicy.allow },
     models,
     providers,
+    ...(agentsResult.ok ? { defaultAgent: {
+      id: agentsResult.value.selectionRequired ? null : agentsResult.value.defaultId ?? null,
+      options: agentsResult.value.agents.filter((agent) => agent.kind !== "system").map((agent) => ({
+        id: agent.id,
+        name: agent.name || agent.id
+      }))
+    } } : {}),
     selection: buildModelSelectionProjection({
       agentId: options.agentId,
       sessionKey: options.sessionKey,

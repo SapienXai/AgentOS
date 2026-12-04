@@ -23,7 +23,7 @@ export function isWorkspaceHiddenFromProduct(input: {
     const tools = input.config.find((agent) => agent.id === manager.id)?.tools;
     if (!tools?.fs?.workspaceOnly || !tools.allow?.includes("read")) return true;
   }
-  const nativeBootstrap = input.agents.length === 1 && input.agents[0].id === "main" && input.agents[0].isDefault &&
+  const nativeBootstrap = input.agents.length === 1 && input.agents[0].id === "main" &&
     path.dirname(path.resolve(input.workspacePath)) === path.resolve(input.stateRoot);
   return Boolean(nativeBootstrap && !input.manifest?.name && !input.manifest?.template);
 }

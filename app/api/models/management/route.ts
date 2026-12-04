@@ -28,6 +28,7 @@ import type { ModelManagementSnapshot } from "@/lib/openclaw/domains/model-manag
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 import {
   canAgentOsActorUseProductPermission,
+  requireOwnerProductPermission,
   requireAgentOsProductPermission
 } from "@/lib/security/agentos-product-authorization";
 
@@ -141,8 +142,7 @@ export async function GET(request: Request) {
 
   try {
     const state = await readModelManagementState({ view, includeSetup, refresh, agentId, sessionKey });
-    const canManageModels = canAgentOsActorUseProductPermission(permission.actor, "models.manage");
-    return NextResponse.json(presentManagementState(state, canManageSecrets, canManageModels), { status: 200, headers });
+    return NextResponse.json(presentManagementState(state, permission.actor), { status: 200, headers });
   } catch (error) {
     return NextResponse.json(
       { error: redactErrorMessage(error, "OpenClaw model management is temporarily unavailable.") },
@@ -306,9 +306,8 @@ export async function POST(request: Request) {
     }
 
     const canManageSecrets = canAgentOsActorUseProductPermission(permission.actor, "secrets.manage");
-    const canManageModels = canAgentOsActorUseProductPermission(permission.actor, "models.manage");
     const state = await readModelManagementState({ includeSetup: canManageSecrets, refresh: true });
-    return NextResponse.json({ ok: true, message, state: presentManagementState(state, canManageSecrets, canManageModels) });
+    return NextResponse.json({ ok: true, message, state: presentManagementState(state, permission.actor) });
   } catch (error) {
     return NextResponse.json(
       { error: redactErrorMessage(error, "OpenClaw could not complete this model management action.") },
@@ -323,15 +322,25 @@ async function requireCustomConnection(provider: string) {
   }
 }
 
-function presentManagementState(state: ModelManagementSnapshot, canManageSecrets: boolean, canManageModels: boolean) {
+function presentManagementState(state: ModelManagementSnapshot, actor: Parameters<typeof canAgentOsActorUseProductPermission>[0]) {
+  const canManageSecrets = canAgentOsActorUseProductPermission(actor, "secrets.manage");
+  const canManageModels = canAgentOsActorUseProductPermission(actor, "models.manage");
+  const canSetDefaultAgent = requireOwnerProductPermission(actor, "gateway.manage");
+  const { defaultAgent, ...catalog } = state;
   return redactSecrets({
-    ...(canManageSecrets ? state : {
+    ...(canManageSecrets ? catalog : {
       checkedAt: state.checkedAt,
       models: state.models,
       selection: state.selection,
       ...(canManageModels ? { defaultModel: state.defaultModel, fallbackModels: state.fallbackModels, modelPolicy: state.modelPolicy } : {}),
       diagnostics: { catalogWarning: state.diagnostics.catalogWarning }
     }),
-    permissions: { canManageModels, canManageSecrets }
+    ...(canSetDefaultAgent && defaultAgent ? { defaultAgent } : {}),
+    permissions: {
+      canManageModels,
+      canManageSecrets,
+      canManageAgentModels: canAgentOsActorUseProductPermission(actor, "agents.manage"),
+      canSetDefaultAgent
+    }
   });
 }

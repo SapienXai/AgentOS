@@ -17,6 +17,8 @@ type ModelCatalogPayload = {
   checkedAt: string;
   warning?: string;
   selection?: ModelSelectionProjection;
+  permissions?: ModelManagementSnapshot["permissions"];
+  defaultAgent?: ModelManagementSnapshot["defaultAgent"];
 };
 
 export type ModelCatalogView = "default" | "all";
@@ -66,7 +68,9 @@ async function loadModelCatalog(view: ModelCatalogView, force = false, agentId?:
           age: null,
           checkedAt: managementPayload.checkedAt,
           warning: managementPayload.diagnostics.catalogWarning || managementPayload.diagnostics.configWarning || undefined,
-          selection: managementPayload.selection
+          selection: managementPayload.selection,
+          permissions: managementPayload.permissions,
+          defaultAgent: managementPayload.defaultAgent
         }
       : {
           models: Array.isArray((payload as ModelCatalogPayload).models) ? (payload as ModelCatalogPayload).models : [],
@@ -99,7 +103,8 @@ export function useModelCatalog({
   sessionKey?: string | null;
 }) {
   const cacheKey = `${view}:${agentId ?? "global"}:${sessionKey ?? "global"}`;
-  const [payload, setPayload] = useState<ModelCatalogPayload | null>(() => cachedPayloads.get(cacheKey) ?? null);
+  const [loaded, setLoaded] = useState<{ key: string; payload: ModelCatalogPayload } | null>(null);
+  const payload = loaded?.key === cacheKey ? loaded.payload : cachedPayloads.get(cacheKey) ?? null;
   const [isLoading, setIsLoading] = useState(enabled && !cachedPayloads.has(cacheKey));
   const [error, setError] = useState<string | null>(null);
   const recommendedModelIds = useMemo(
@@ -121,7 +126,7 @@ export function useModelCatalog({
 
     try {
       const nextPayload = await loadModelCatalog(view, force, agentId ?? undefined, sessionKey ?? undefined);
-      setPayload(nextPayload);
+      setLoaded({ key: cacheKey, payload: nextPayload });
       return nextPayload;
     } catch (error) {
       // Configured snapshot models remain usable when the optional global catalog is unavailable.
@@ -164,6 +169,9 @@ export function useModelCatalog({
 
   return {
     models,
+    nativeModels: payload?.models,
+    permissions: payload?.permissions,
+    defaultAgent: payload?.defaultAgent,
     isLoading,
     error,
     source: payload?.source ?? null,

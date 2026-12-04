@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { DefaultAgentControl } from "@/components/mission-control/default-agent-control";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -43,7 +44,7 @@ import type {
   AddModelsProviderId,
   MissionControlSnapshot
 } from "@/lib/agentos/contracts";
-import { useModelCatalog } from "@/hooks/use-model-catalog";
+import { invalidateModelCatalogCache, useModelCatalog } from "@/hooks/use-model-catalog";
 import { cn } from "@/lib/utils";
 
 type AgentModelRecord = MissionControlSnapshot["models"][number];
@@ -52,6 +53,7 @@ export function AgentModelPickerDialog({
   open,
   agentId,
   snapshot,
+  initialModelId,
   onOpenChange,
   onSnapshotChange,
   onRefresh,
@@ -61,6 +63,7 @@ export function AgentModelPickerDialog({
   open: boolean;
   agentId: string | null;
   snapshot: MissionControlSnapshot;
+  initialModelId?: string;
   onOpenChange: (open: boolean) => void;
   onSnapshotChange?: (updater: (snapshot: MissionControlSnapshot) => MissionControlSnapshot) => void;
   onRefresh?: () => Promise<void>;
@@ -69,8 +72,7 @@ export function AgentModelPickerDialog({
 }) {
   const isLight = surfaceTheme === "light";
   const agent = agentId ? snapshot.agents.find((entry) => entry.id === agentId) ?? null : null;
-  const currentModelId = agent?.modelId && agent.modelId !== "unassigned" ? normalizeOpenAiModelId(agent.modelId) : "";
-  const [selectedModelId, setSelectedModelId] = useState(currentModelId);
+  const [selectionDraft, setSelectedModelId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("ready");
@@ -87,6 +89,11 @@ export function AgentModelPickerDialog({
   const pendingSetupModelIdRef = useRef<string | null>(null);
   const {
     models: sharedCatalogModels,
+    nativeModels,
+    permissions,
+    defaultAgent,
+    isLoading: catalogLoading,
+    error: catalogError,
     refresh: refreshSharedCatalog,
     selection: nativeSelection
   } = useModelCatalog({
@@ -94,10 +101,16 @@ export function AgentModelPickerDialog({
     snapshot,
     agentId
   });
-  const modelOptions = useMemo(
-    () => dedupeSnapshotModels(buildConfiguredModelRecords(sharedCatalogModels, snapshot.models)),
-    [sharedCatalogModels, snapshot.models]
-  );
+  const assignedModelId = nativeSelection?.scope === "worker"
+    ? nativeSelection.configuredModelId
+    : agent?.modelId;
+  const currentModelId = assignedModelId && assignedModelId !== "unassigned" ? normalizeOpenAiModelId(assignedModelId) : "";
+  const selectedModelId = selectionDraft ?? currentModelId;
+  const modelOptions = useMemo(() => dedupeSnapshotModels(buildPickerModelRecords(
+    nativeModels ?? sharedCatalogModels.filter((model) => model.alreadyAdded), snapshot.models
+  )), [nativeModels, sharedCatalogModels, snapshot.models]);
+  const configuredModelIds = useMemo(() => new Set((nativeModels ?? sharedCatalogModels)
+    .filter((model) => model.alreadyAdded).map((model) => normalizeOpenAiModelId(model.id))), [nativeModels, sharedCatalogModels]);
   const currentModel = currentModelId ? findModelByCanonicalId(modelOptions, currentModelId) : null;
   const currentModelSelectable = currentModel ? isSelectableModel(currentModel) : false;
   const deleteTargetModel = deleteTargetModelId ? findModelByCanonicalId(modelOptions, deleteTargetModelId) : null;
@@ -123,33 +136,31 @@ export function AgentModelPickerDialog({
       return;
     }
 
-    const currentAgent = snapshotRef.current.agents.find((entry) => entry.id === agentId);
-
-    if (!currentAgent) {
-      return;
-    }
-
-    const pendingModelId = pendingSetupModelIdRef.current;
-    const pendingModel = pendingModelId ? findModelByCanonicalId(modelOptions, pendingModelId) : null;
-    setSelectedModelId(
-      pendingModel && isSelectableModel(pendingModel)
-        ? pendingModel.id
-        : currentAgent.modelId === "unassigned"
-          ? ""
-          : normalizeOpenAiModelId(currentAgent.modelId)
-    );
+    setSelectedModelId(initialModelId ?? null);
     setSearch("");
     setProviderFilter("all");
-    setTypeFilter(pendingModel && !isSelectableModel(pendingModel) ? "needs-setup" : "ready");
+    setTypeFilter("ready");
     setSortMode("name");
-    setShowNeedsSetup(Boolean(pendingModel && !isSelectableModel(pendingModel)));
+    setShowNeedsSetup(false);
     setMobileFiltersOpen(false);
     setError(null);
-  }, [agentId, modelOptions, open]);
+  }, [agentId, initialModelId, open]);
 
   useEffect(() => {
     pendingSetupModelIdRef.current = null;
   }, [agentId]);
+
+  useEffect(() => {
+    if (!open || !nativeModels || !pendingSetupModelIdRef.current) return;
+    const pendingModel = findModelByCanonicalId(modelOptions, pendingSetupModelIdRef.current);
+    if (!pendingModel) return;
+    if (isSelectableModel(pendingModel)) setSelectedModelId(pendingModel.id);
+    else {
+      setTypeFilter("needs-setup");
+      setShowNeedsSetup(true);
+    }
+    pendingSetupModelIdRef.current = null;
+  }, [modelOptions, nativeModels, open]);
 
   const visibleModels = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -238,7 +249,7 @@ export function AgentModelPickerDialog({
     [modelOptions]
   );
   const saveModel = async () => {
-    if (!agent || !hasChanges || (selectedModelId && (!selectedModel || !selectedModelSelectable))) {
+    if (!agent || permissions?.canManageAgentModels !== true || !hasChanges || (selectedModelId && (!selectedModel || !selectedModelSelectable))) {
       return;
     }
 
@@ -265,6 +276,8 @@ export function AgentModelPickerDialog({
 
       onSnapshotChange?.((current) => updateSnapshotAgentModel(current, agent.id, selectedModelId || null));
       pendingSetupModelIdRef.current = null;
+      invalidateModelCatalogCache();
+      void refreshSharedCatalog(true);
       toast.success("Agent model updated.", {
         description: selectedModel?.name || "Automatic — OpenClaw global default"
       });
@@ -363,7 +376,7 @@ export function AgentModelPickerDialog({
       onSnapshotChange?.(() => nextSnapshot);
       void refreshSharedCatalog(true);
       setSelectedModelId((currentSelected) =>
-        normalizeOpenAiModelId(currentSelected) === removedModelId
+        normalizeOpenAiModelId(currentSelected ?? currentModelId) === removedModelId
           ? resolveFallbackSelectedModelId(nextSnapshot)
           : currentSelected
       );
@@ -571,6 +584,23 @@ export function AgentModelPickerDialog({
                 <span className={cn("ml-1.5", isLight ? "text-muted-foreground" : "text-slate-400")}>{nativeSelection.explanation}</span>
               </div>
             ) : null}
+            {permissions?.canSetDefaultAgent && defaultAgent ? (
+              <div className="mb-2">
+                <DefaultAgentControl
+                  agentId={agent.id}
+                  defaultAgent={{ ...defaultAgent, id: snapshot.agents.find((entry) => entry.isDefault)?.id ?? defaultAgent.id }}
+                  onChange={(id) => {
+                    onSnapshotChange?.((current) => ({
+                      ...current,
+                      agents: current.agents.map((entry) => ({ ...entry, isDefault: entry.id === id }))
+                    }));
+                    invalidateModelCatalogCache();
+                    void refreshSharedCatalog(true);
+                    void onRefresh?.().catch(() => undefined);
+                  }}
+                />
+              </div>
+            ) : null}
             <div className="flex flex-col gap-1.5 xl:flex-row">
               <div className="flex min-w-0 flex-1 gap-1.5">
                 <div className="relative min-w-0 flex-1">
@@ -739,7 +769,7 @@ export function AgentModelPickerDialog({
                           </Badge>
                         </button>
 
-                        <button
+                        {permissions?.canManageSecrets && configuredModelIds.has(normalizeOpenAiModelId(model.id)) ? <button
                           type="button"
                           aria-label={`Remove ${formatModelLabel(model.id)} from config`}
                           title="Remove from config"
@@ -757,24 +787,26 @@ export function AgentModelPickerDialog({
                           ) : (
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           )}
-                        </button>
+                        </button> : null}
                       </div>
                     );
                   })
                 ) : (
                   <div className={cn("rounded-[18px] border border-dashed px-4 py-12 text-center", isLight ? "border-border bg-muted/35" : "border-white/12 bg-white/[0.03]")}>
-                    <p className={cn("text-sm", isLight ? "text-muted-foreground" : "text-slate-300")}>{search.trim() ? "No models matched this search." : "No usable models are available yet."}</p>
-                    <Button type="button" className="mt-4 rounded-full" onClick={handleOpenAddModels}>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Browse catalog
-                    </Button>
+                    <p role="status" className={cn("text-sm", isLight ? "text-muted-foreground" : "text-slate-300")}>
+                      {catalogLoading ? "Loading models for this agent…" : catalogError ?? (search.trim() ? "No models matched this search." : "No usable models are available yet.")}
+                    </p>
+                    {catalogError ? <Button type="button" className="mt-4 rounded-full" onClick={() => void refreshSharedCatalog(true)}>Retry</Button> :
+                      !catalogLoading ? <Button type="button" className="mt-4 rounded-full" onClick={handleOpenAddModels}>
+                        <Plus className="mr-2 h-4 w-4" /> Browse catalog
+                      </Button> : null}
                   </div>
                 )}
               </div>
             </div>
 
             {error ? (
-              <div className={cn("mt-3 rounded-[16px] border px-4 py-3 text-[0.82rem]", isLight ? "border-rose-200 bg-rose-50 text-rose-800" : "border-rose-400/25 bg-rose-400/[0.10] text-rose-100")}>
+              <div role="alert" className={cn("mt-3 rounded-[16px] border px-4 py-3 text-[0.82rem]", isLight ? "border-rose-200 bg-rose-50 text-rose-800" : "border-rose-400/25 bg-rose-400/[0.10] text-rose-100")}>
                 {error}
               </div>
             ) : null}
@@ -821,7 +853,7 @@ export function AgentModelPickerDialog({
                     ? "bg-primary text-primary-foreground hover:bg-primary/90"
                     : "bg-[linear-gradient(135deg,#8b5cf6,#6d28d9)]"
                 )}
-                disabled={saving || !hasChanges || (Boolean(selectedModelId) && !selectedModelSelectable)}
+                disabled={permissions?.canManageAgentModels !== true || saving || !hasChanges || (Boolean(selectedModelId) && !selectedModelSelectable)}
                 onClick={() => {
                   void saveModel();
                 }}
@@ -1220,7 +1252,7 @@ function dedupeSnapshotModels(models: AgentModelRecord[]) {
   return Array.from(recordsByIdentity.values());
 }
 
-function buildConfiguredModelRecords(
+function buildPickerModelRecords(
   catalogModels: AddModelsCatalogModel[],
   snapshotModels: AgentModelRecord[]
 ) {
@@ -1229,7 +1261,6 @@ function buildConfiguredModelRecords(
   );
 
   return catalogModels
-    .filter((model) => model.alreadyAdded)
     .map((model): AgentModelRecord => {
       const snapshotModel = snapshotByIdentity.get(modelRecordIdentityKey(model.id, model.provider));
 
@@ -1241,8 +1272,8 @@ function buildConfiguredModelRecords(
         contextWindow: model.contextWindow,
         local: model.local,
         available: model.available,
-        deprecated: snapshotModel?.deprecated ?? model.deprecated,
-        disabled: snapshotModel?.disabled ?? model.disabled,
+        deprecated: model.deprecated,
+        disabled: model.disabled,
         missing: model.missing,
         tags: model.tags,
         usageCount: snapshotModel?.usageCount ?? 0
