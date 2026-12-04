@@ -388,6 +388,8 @@ export const OPENCLAW_STATIC_METHOD_SCOPES: Record<string, readonly string[]> = 
   "exec.approval.list": ["operator.approvals"],
   "plugin.approval.list": ["operator.approvals"],
   "plugin.approval.resolve": ["operator.approvals"],
+  "openclaw.approval.list": ["operator.approvals"],
+  "approval.resolve": ["operator.approvals"],
   "question.list": ["operator.questions"],
   "question.resolve": ["operator.questions"],
   "talk.catalog": ["operator.read"],

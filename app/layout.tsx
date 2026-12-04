@@ -7,7 +7,6 @@ import { InstanceProtectionProvider } from "@/components/auth/instance-protectio
 import { AgentChatSoundProvider } from "@/components/mission-control/agent-chat-sounds";
 import { DesktopNativeTitlebar } from "@/components/desktop/native-titlebar";
 import { PwaServiceWorkerRegistration } from "@/components/pwa/pwa-service-worker-registration";
-import { WorkspaceCreationActivityIndicator } from "@/components/workspace-creation-activity-indicator";
 import { getInstanceProtectionStatus, INSTANCE_PROTECTION_COOKIE } from "@/lib/security/instance-protection";
 
 import "@/app/globals.css";
@@ -119,7 +118,6 @@ export default async function RootLayout({
           <InstanceProtectionProvider initialStatus={initialProtectionStatus}>
             <AgentChatSoundProvider>
               {children}
-              <WorkspaceCreationActivityIndicator />
               <PwaServiceWorkerRegistration />
               <Toaster richColors closeButton />
             </AgentChatSoundProvider>

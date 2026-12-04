@@ -7,20 +7,19 @@ import { isNavigationItemActive, navigationItems } from "@/components/mission-co
 
 test("workforce navigation starts at the canvas and keeps settings secondary", () => {
   assert.deepEqual(navigationItems.filter(item => item.section === "operate").map(item => item.label), [
-    "Mission Control", "Chat", "Team", "Tasks", "Knowledge", "Integrations"
+    "Mission Control", "Team", "Resources"
   ]);
   assert.deepEqual(navigationItems.filter(item => item.section === "system").map(item => item.label), ["Settings"]);
-  assert.deepEqual(navigationItems.flatMap(item => item.mobileLabel ?? []), ["Canvas", "Chat", "Team", "Tasks"]);
+  assert.deepEqual(navigationItems.flatMap(item => item.mobileLabel ?? []), ["Canvas", "Team", "Resources"]);
   assert.equal(navigationItems[0]?.href, "/");
 });
 
 test("canonical and legacy routes map to the same workforce destinations", () => {
   const cases = [
     ["/", "mission-control"], ["/mission-control", "mission-control"], ["/dashboard", "mission-control"],
-    ["/chat", "chat"], ["/team", "agents"], ["/agents", "agents"], ["/agents/sam", "agents"],
-    ["/missions", "missions"], ["/missions/example", "missions"], ["/human-control", "missions"], ["/tasks", "missions"],
-    ["/knowledge", "files"], ["/files", "files"], ["/integrations", "integrations"],
-    ["/channels", "integrations"], ["/accounts/browser-live", "integrations"],
+    ["/team", "agents"], ["/agents", "agents"], ["/agents/sam", "agents"],
+    ["/knowledge", "files"], ["/files", "files"], ["/integrations", "files"],
+    ["/channels", "files"], ["/accounts/browser-live", "files"],
     ["/settings", "settings"], ["/models", "settings"], ["/updates", "settings"], ["/operations", "settings"]
   ];
   for (const [route, id] of cases) {

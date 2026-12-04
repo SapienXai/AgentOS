@@ -28,11 +28,14 @@ export function mergeNodePositions(previousNodes: CanvasNode[], nextNodes: Canva
     if (node.type === "workspace") {
       return {
         ...node,
-        width: previous.width ?? node.width,
-        height: previous.height ?? node.height,
+        width: node.width ?? previous.width,
+        height: node.height ?? previous.height,
         measured: previous.measured ?? node.measured,
         selected: previous.selected ?? node.selected
       };
+    }
+    if (node.type === "task" && node.data.workspaceManagedPosition) {
+      return node;
     }
 
     const selected = previous.selected ?? node.selected;

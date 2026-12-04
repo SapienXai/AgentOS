@@ -19,6 +19,7 @@ import type { MissionControlSnapshot, MissionResponse, MissionSubmission } from 
 import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
 import { DEFAULT_TASK_THINKING } from "@/lib/openclaw/task-reasoning";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { cn } from "@/lib/utils";
 
 type ThinkingLevel = NonNullable<MissionSubmission["thinking"]>;
@@ -145,7 +146,8 @@ export function CommandBar({
   const availableAgents = snapshot.agents.filter((agent) =>
     targetWorkspace ? agent.workspaceId === targetWorkspace.id : true
   );
-  const selectedAgent = availableAgents.find((agent) => agent.id === targetAgentId) ?? availableAgents[0] ?? null;
+  const selectedAgent = availableAgents.find((agent) => agent.id === targetAgentId) ??
+    availableAgents.find(isWorkspaceManager) ?? availableAgents[0] ?? null;
   const selectedAgentLabel = selectedAgent ? formatAgentDisplayName(selectedAgent) : null;
   const effectiveTargetAgentId = selectedAgent?.id ?? null;
   const eligibleBrowserAccounts = secureBrowserAccounts.filter((account) =>
@@ -166,7 +168,9 @@ export function CommandBar({
     mission.trim() && effectiveTargetAgentId && !isSubmitting &&
     (!browserAccountId || (secureAccountsLoadedForWorkspace && selectedBrowserAccount))
   );
-  const dynamicPlaceholder = "What should this agent accomplish?";
+  const dynamicPlaceholder = selectedAgent && isWorkspaceManager(selectedAgent)
+    ? "What should your manager work on?"
+    : "What should this agent accomplish?";
   const isLightTheme = surfaceTheme === "light";
   const isComposerEmpty =
     !isComposerActive &&

@@ -23,6 +23,7 @@ export const LIFECYCLE_OPERATION_RETENTION_MS = {
 } as const;
 
 export type LifecycleOperationKind = "agent.create" | "agent.delete" | "workspace.delete" | "workspace.move";
+type LifecycleOperationLockKind = LifecycleOperationKind | "workspace.create" | "mission.dispatch";
 export type LifecycleOperationState = "requested" | "running" | "ready" | "partial" | "failed" | "unknown";
 export type LifecycleOperationStage =
   | "requested"
@@ -118,11 +119,11 @@ export class LifecycleOperationConflictError extends Error {
 const inProcessLifecycleOperationLocks = new Map<string, Promise<void>>();
 const cleanupLastRunByRoot = new Map<string, number>();
 
-function storageKey(kind: LifecycleOperationKind, targetId: string) {
+function storageKey(kind: LifecycleOperationLockKind, targetId: string) {
   return `${kind}:${targetId.trim()}`;
 }
 
-function operationResourceKey(kind: LifecycleOperationKind, targetId: string) {
+function operationResourceKey(kind: LifecycleOperationLockKind, targetId: string) {
   return `operation:${storageKey(kind, targetId)}`;
 }
 
@@ -140,7 +141,7 @@ function agentResourceKey(agentId: string) {
  * acquisition so workspace/agent nested operations cannot deadlock.
  */
 export async function withLifecycleOperationLock<T>(input: {
-  kind: LifecycleOperationKind;
+  kind: LifecycleOperationLockKind;
   targetId: string;
   resourceKeys?: string[];
   rootPath?: string;

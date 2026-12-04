@@ -831,8 +831,9 @@ function renderContextSourceNotes(contextSources?: WorkspaceScaffoldDocumentCont
             ? "Folder"
             : "Prompt";
     const confidenceLabel = typeof source.confidence === "number" ? ` (${source.confidence}%)` : "";
+    const reference = source.url && /^https?:\/\//i.test(source.url) ? ` <${source.url}>` : "";
 
-    return `- ${kindLabel}: ${source.label}${confidenceLabel} - ${source.summary}`;
+    return `- ${kindLabel}: ${source.label}${confidenceLabel}${reference} - ${source.summary}`;
   };
 
   const sections: string[] = [];

@@ -42,7 +42,7 @@ import {
   buildAgentPayloadsFromConfig
 } from "@/lib/openclaw/adapter/agent-adapter";
 import { buildPresenceRecords } from "@/lib/openclaw/adapter/presence-adapter";
-import { buildVisibleSnapshotCollections } from "@/lib/openclaw/adapter/visibility-adapter";
+import { buildVisibleSnapshotCollections, isWorkspaceHiddenFromProduct } from "@/lib/openclaw/adapter/visibility-adapter";
 import {
   CachedPayloadController,
   createDeferredPayloadResult,
@@ -370,9 +370,9 @@ async function loadMissionControlSnapshots({
       loadPayloadCaches.agentConfig = entry;
     });
     const agentConfig = resolvedAgentConfig.value ?? [];
-    const configuredModelIds = configuredModelIdsResult.status === "fulfilled"
+    const configuredModelIds = new Set(configuredModelIdsResult.status === "fulfilled"
       ? configuredModelIdsResult.value
-      : [];
+      : []);
     const credentialProviderIds = credentialProviderIdsResult.status === "fulfilled"
       ? credentialProviderIdsResult.value
       : [];
@@ -424,6 +424,13 @@ async function loadMissionControlSnapshots({
       ? { value: undefined, reusedCachedValue: false, failed: false }
       : updateStatusPayloadCache.resolve(updateStatusResult);
     const agentsList = resolvedAgents.value ?? buildAgentPayloadsFromConfig(agentConfig, stateRoot);
+    const defaultAgent = agentsList.find((agent) => agent.isDefault);
+    const defaultAgentModel = agentConfig.find((agent) => agent.id === defaultAgent?.id)?.model;
+    // Native setup can pin a verified route to the default agent instead of
+    // setting agents.defaults.model. The auth suffix belongs to OpenClaw.
+    if (defaultAgentModel) {
+      configuredModelIds.add(defaultAgentModel.split("@", 1)[0]);
+    }
     const modelStatus = mergeModelStatusWithGatewayCredentials(
       mergeModelStatusWithAgentConfigDefaults(resolvedModelStatus.value, agentConfig, agentsList),
       credentialProviderIds
@@ -510,7 +517,13 @@ async function loadMissionControlSnapshots({
       agents,
       runtimes,
       relationships,
-      isWorkspaceHidden: (workspace) => Boolean(manifestByWorkspace.get(workspace.path)?.hidden)
+      isWorkspaceHidden: (workspace) => isWorkspaceHiddenFromProduct({
+        workspacePath: workspace.path,
+        stateRoot,
+        agents: agents.filter((agent) => agent.workspaceId === workspace.id),
+        config: agentConfig,
+        manifest: manifestByWorkspace.get(workspace.path)
+      })
     });
 
     const [runtimeTasks, visibleRuntimeTasks, operations] = await Promise.all([

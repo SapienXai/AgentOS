@@ -73,7 +73,7 @@ test("system onboarding keeps setup rows compact and the log collapsed", () => {
   assert.match(source, /h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-\[9px\]/);
   const progress = readFileSync(path.join(process.cwd(), "components/workforce/onboarding-progress.tsx"), "utf8");
   assert.match(source, /<OnboardingProgress/);
-  assert.match(progress, /"Connect your AI", "Create your workspace", "Build your team"/);
+  assert.match(progress, /"Connect your AI", "Create your workspace"/);
   assert.match(progress, /aria-current=.*"step"/);
   assert.match(source, /<OnboardingOwnerForm/);
   assert.match(source, /<SetupSystemStage/);
@@ -112,7 +112,7 @@ test("ChatGPT return stays on model selection until the user confirms", () => {
   assert.match(flowSource, /id="chatgpt-model-select"/);
   assert.match(flowSource, /id="chatgpt-reasoning-select"/);
   assert.match(flowSource, /\["xhigh", "Xhigh"\]/);
-  assert.match(shellSource, /thinking: selectedOnboardingThinking/);
+  assert.match(shellSource, /selectedThinking=\{selectedOnboardingThinking\}/);
   const modelSetDefaultStart = shellSource.indexOf("const runModelSetDefault = async");
   const modelSetDefaultSource = shellSource.slice(modelSetDefaultStart, shellSource.indexOf("  const dismissOnboarding", modelSetDefaultStart));
   assert.match(

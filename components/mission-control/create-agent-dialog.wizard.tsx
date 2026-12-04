@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { DraftAbilities } from "@/components/workforce/draft-abilities";
 import { EmployeeTemplateHire } from "@/components/workforce/employee-template-hire";
 import { HireKnowledge } from "@/components/workforce/hire-knowledge";
@@ -700,7 +699,7 @@ export function CreateAgentDialog({
         }
       >
       {showHireChoices ? (
-        <div className="mx-auto grid max-w-2xl gap-3 sm:grid-cols-3">
+        <div className="mx-auto grid max-w-2xl gap-3 sm:grid-cols-2">
           <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4 text-left"
             aria-labelledby={`${hireChoiceId}-template-title`} aria-describedby={`${hireChoiceId}-template-workspace`}
             onClick={() => setHireMode("template")}>
@@ -708,11 +707,6 @@ export function CreateAgentDialog({
               <span id={`${hireChoiceId}-template-title`}>Ready-made employee</span>
               <span id={`${hireChoiceId}-template-workspace`} className="block text-xs text-muted-foreground">Start with a reviewed role</span>
             </span>
-          </Button>
-          <Button asChild variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4">
-            <Link href="/?workspaceCreationReopen=1">
-              <span>Create with AI<span className="block text-xs text-muted-foreground">Plan a workspace and team</span></span>
-            </Link>
           </Button>
           <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4 text-left"
             aria-labelledby={`${hireChoiceId}-custom-title`} aria-describedby={`${hireChoiceId}-custom-workspace`}

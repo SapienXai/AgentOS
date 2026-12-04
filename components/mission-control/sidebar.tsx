@@ -1814,8 +1814,7 @@ function WorkspaceSwitcher({
                   <Plus className="h-3.5 w-3.5" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[0.82rem] font-medium">Create Workspace</span>
-                  <span className="mt-0.5 block text-[0.67rem] text-muted-foreground">Start a new workspace</span>
+                  <span className="block truncate text-[0.82rem] font-medium">New workspace</span>
                 </span>
               </button>
             </div>

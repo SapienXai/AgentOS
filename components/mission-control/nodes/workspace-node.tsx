@@ -1,6 +1,7 @@
 "use client";
 
 import type { Node, NodeProps } from "@xyflow/react";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Activity, Bot, ChevronDown, Cpu, Eye, EyeOff, FolderKanban, Layers3, Orbit, Plus } from "lucide-react";
@@ -16,6 +17,27 @@ type WorkspaceFlowNode = Node<WorkspaceNodeData, "workspace">;
 
 export function WorkspaceNode({ data, selected }: NodeProps<WorkspaceFlowNode>) {
   const canOpenWorkspaceContextEngine = Boolean(data.onOpenWorkspaceContextEngine);
+
+  if (data.managerCanvas) {
+    return (
+      <section
+        aria-label={data.workspace.name}
+        className="h-full rounded-[26px] border border-border/70 bg-card/35 p-4 shadow-sm"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="truncate pl-2 text-lg font-semibold tracking-tight text-foreground">{data.workspace.name}</h2>
+          <nav aria-label="Workspace views" className="flex items-center gap-1">
+            <Link href={`/missions?workspaceId=${encodeURIComponent(data.workspace.id)}`} onClick={(event) => event.stopPropagation()}
+              className="nodrag nopan inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">Tasks</Link>
+            <Link href={`/knowledge?workspaceId=${encodeURIComponent(data.workspace.id)}`} onClick={(event) => event.stopPropagation()}
+              className="nodrag nopan inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">
+              <FolderKanban aria-hidden="true" className="size-4" /> Resources
+            </Link>
+          </nav>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <div

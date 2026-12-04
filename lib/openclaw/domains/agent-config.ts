@@ -269,6 +269,8 @@ export async function upsertAgentConfigEntry(
     heartbeat?: { every?: string } | null;
     skills?: string[];
     tools?: AgentToolPolicyInput | null;
+    subagents?: { allowAgents: string[] };
+    writeEntryOnly?: boolean;
     sandbox?: AgentSandboxInput | null;
     memorySearch?: AgentMemorySearchInput | null;
     identity?: {
@@ -357,6 +359,10 @@ export async function upsertAgentConfigEntry(
     }
   }
 
+  if (updates.subagents) {
+    nextEntry.subagents = { allowAgents: updates.subagents.allowAgents };
+  }
+
   if (updates.sandbox === null) {
     delete nextEntry.sandbox;
   } else if (updates.sandbox !== undefined) {
@@ -405,7 +411,15 @@ export async function upsertAgentConfigEntry(
     return nextEntry;
   }
 
-  await measureTiming(timings, "agent-config.write", () => writeAgentConfigList(configList, options));
+  await measureTiming(timings, "agent-config.write", async () => {
+    if (updates.writeEntryOnly) {
+      await getOpenClawAdapter().setConfig(
+        `${OPENCLAW_AGENT_CONFIG_PATH}.${agentId}`, serializeAgentConfigEntry(nextEntry), { ...options, strictJson: true }
+      );
+    } else {
+      await writeAgentConfigList(configList, options);
+    }
+  });
   return nextEntry;
 }
 
@@ -456,6 +470,10 @@ function mergeAgentToolsConfig(
     } else {
       next.deny = uniqueStrings(patch.deny.map((entry) => entry.trim()).filter(Boolean));
     }
+  }
+
+  if (patch.openclaw) {
+    next.openclaw = { autoApproveChanges: false };
   }
 
   if (patch.fs !== undefined) {

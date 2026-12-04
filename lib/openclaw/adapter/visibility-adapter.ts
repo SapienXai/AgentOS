@@ -1,9 +1,32 @@
+import path from "node:path";
+
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
+import type { WorkspaceProjectManifest } from "@/lib/openclaw/domains/workspace-manifest";
+import type { AgentConfigPayload } from "@/lib/openclaw/client/types";
 import type {
   OpenClawAgent,
   RelationshipRecord,
   RuntimeRecord,
   WorkspaceProject
 } from "@/lib/openclaw/types";
+
+export function isWorkspaceHiddenFromProduct(input: {
+  workspacePath: string;
+  stateRoot: string;
+  agents: ReadonlyArray<Pick<OpenClawAgent, "id" | "kind"> & { isDefault?: boolean }>;
+  config: AgentConfigPayload;
+  manifest?: WorkspaceProjectManifest;
+}) {
+  if (input.manifest?.hidden) return true;
+  const manager = input.agents.find(isWorkspaceManager);
+  if (manager) {
+    const tools = input.config.find((agent) => agent.id === manager.id)?.tools;
+    if (!tools?.fs?.workspaceOnly || !tools.allow?.includes("read")) return true;
+  }
+  const nativeBootstrap = input.agents.length === 1 && input.agents[0].id === "main" && input.agents[0].isDefault &&
+    path.dirname(path.resolve(input.workspacePath)) === path.resolve(input.stateRoot);
+  return Boolean(nativeBootstrap && !input.manifest?.name && !input.manifest?.template);
+}
 
 export function buildVisibleSnapshotCollections(input: {
   workspaces: WorkspaceProject[];

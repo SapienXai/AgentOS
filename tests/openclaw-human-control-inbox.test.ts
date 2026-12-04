@@ -123,6 +123,31 @@ test("expired or terminal Human Control records are not actionable", () => {
   }, [], []), null);
 });
 
+test("projects a native system change only for its exact Workspace Manager task and decisions", () => {
+  const managerId = "ghostchat-workspace-manager";
+  const managers = [{ id: managerId, name: "GhostChat Manager" }] as typeof agent[];
+  const managerTask = { ...task, primaryAgentId: managerId };
+  const record = {
+    id: "manager-proposal",
+    request: {
+      agentId: managerId,
+      sessionKey: "session-1",
+      description: "Update agents.entries.ghostchat-workspace-manager.description.",
+      allowedDecisions: ["allow-once", "deny", "allow-always"]
+    },
+    expiresAtMs: Date.now() + 60_000
+  };
+  const proposal = projectApprovalRecord(record, "openclaw", managers, [managerTask]);
+  assert.equal(proposal?.source.taskId, managerTask.id);
+  assert.equal(proposal?.summary, record.request.description);
+  assert.deepEqual(proposal?.evidence?.allowedDecisions, ["allow-once", "deny"]);
+  assert.deepEqual(proposal?.availableActions.map((action) => action.id), ["deny", "approve"]);
+  assert.equal(projectApprovalRecord(record, "openclaw", managers, [task]), null);
+  assert.equal(projectApprovalRecord(record, "openclaw", managers, []), null);
+  assert.equal(projectApprovalRecord({ ...record, expiresAtMs: Date.now() - 1 }, "openclaw", managers, [managerTask]), null);
+  assert.equal(projectApprovalRecord({ ...record, request: { ...record.request, allowedDecisions: [] } }, "openclaw", managers, [managerTask]), null);
+});
+
 test("Gateway-wide Human Control records are filtered to visible workers", async () => {
   const inbox = await getHumanControlInbox({
     snapshot: snapshot(),

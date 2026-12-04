@@ -76,16 +76,11 @@ test("provisioning API authenticates the actor and never accepts a client actor 
   assert.doesNotMatch(source, /projectPath: z\./);
 });
 
-test("Create Workspace follows the real provisioning run and exposes live signals", async () => {
+test("Create Workspace waits for native manager confirmation and retains an upload recovery path", async () => {
   const source = await readFile(createPath, "utf8");
-
-  assert.match(source, /type CreateStage = "intake" \| "generating" \| "review" \| "provisioning"/);
-  assert.match(source, /fetch\("\/api\/workspaces\/provision"/);
-  assert.match(source, /CreationProgressView/);
-  assert.doesNotMatch(source, /Live provisioning signals/);
-  assert.match(source, /while \(!isProvisioningTerminal\(current\.state\)\)/);
-  assert.match(source, /Open Workspace/);
-  assert.match(source, /onRetryProvisioning/);
-  assert.match(source, /ReviewStatusCard/);
-  assert.doesNotMatch(source, /Final creation is a Phase 6 action/);
+  assert.match(source, /setPhase\("creating"\)/);
+  assert.match(source, /!payload.nativeConfirmed/);
+  assert.match(source, /sessionStorage.setItem\(requestKey.current, requestId\)/);
+  assert.match(source, /Retry files/);
+  assert.match(source, /Open workspace/);
 });

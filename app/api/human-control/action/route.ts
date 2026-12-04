@@ -10,7 +10,7 @@ import {
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { getMissionControlSnapshot, invalidateMissionControlSnapshotCache } from "@/lib/openclaw/application/mission-control-service";
 import { requireAgentOsOpenClawPreflight } from "@/lib/security/agentos-openclaw-request";
-import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
+import { requireAgentOsProductPermission, requireOwnerProductPermission } from "@/lib/security/agentos-product-authorization";
 import { recordAgentOsAuditEvent } from "@/lib/security/agentos-audit";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 
@@ -39,9 +39,12 @@ export async function POST(request: Request) {
   const parsed = parseAttentionId(input.itemId);
   if (!parsed) return NextResponse.json({ error: "Unknown Human Control item." }, { status: 404 });
 
-  const permissionName = "runtime.inspect";
+  const permissionName = parsed.kind === "openclaw" ? "security.manage" : "runtime.inspect";
   const permission = await requireAgentOsProductPermission(request, permissionName);
   if ("response" in permission) return permission.response;
+  if (parsed.kind === "openclaw" && !requireOwnerProductPermission(permission.actor, "security.manage")) {
+    return NextResponse.json({ error: "An instance owner must decide this OpenClaw change." }, { status: 403 });
+  }
 
   // Native approval/question collections are Gateway-wide. Confirm the item
   // is present within the trusted operator boundary before allowing a mutation.
@@ -110,9 +113,11 @@ export async function POST(request: Request) {
   }
 }
 
-function resolveNativeMethod(kind: "exec" | "plugin" | "question" | "suggestion", action: string) {
-  if (kind === "exec" && (action === "approve" || action === "deny")) return "exec.approval.resolve";
-  if (kind === "plugin" && (action === "approve" || action === "deny")) return "plugin.approval.resolve";
+function resolveNativeMethod(kind: "exec" | "plugin" | "openclaw" | "question" | "suggestion", action: string) {
+  if (kind === "openclaw" && (action === "approve" || action === "deny")) return "approval.resolve";
+  if ((kind === "exec" || kind === "plugin") && (action === "approve" || action === "deny")) {
+    return `${kind}.approval.resolve`;
+  }
   if (kind === "question" && action === "answer") return "question.resolve";
   if (kind === "suggestion" && action === "accept") return "taskSuggestions.accept";
   if (kind === "suggestion" && action === "dismiss") return "taskSuggestions.dismiss";
@@ -120,11 +125,15 @@ function resolveNativeMethod(kind: "exec" | "plugin" | "question" | "suggestion"
 }
 
 function resolveNativeParams(
-  kind: "exec" | "plugin" | "question" | "suggestion",
+  kind: "exec" | "plugin" | "openclaw" | "question" | "suggestion",
   input: z.infer<typeof actionSchema>
 ) {
-  if (kind === "exec" || kind === "plugin") {
-    return { id: parseAttentionId(input.itemId)?.nativeId ?? "", decision: input.action === "deny" ? "deny" : "allow-once" };
+  if (kind === "exec" || kind === "plugin" || kind === "openclaw") {
+    return {
+      id: parseAttentionId(input.itemId)?.nativeId ?? "",
+      decision: input.action === "deny" ? "deny" : "allow-once",
+      ...(kind === "openclaw" ? { kind: "system-agent" } : {})
+    };
   }
   if (kind === "question" && input.action === "answer") return { id: parseAttentionId(input.itemId)?.nativeId ?? "", answers: input.answers };
   if (kind === "suggestion" && input.action === "accept") return { taskId: parseAttentionId(input.itemId)?.nativeId ?? "", mode: input.mode, cloudProfileId: input.cloudProfileId };

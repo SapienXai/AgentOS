@@ -21,7 +21,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const encoder = new TextEncoder();
-const taskAttentionEvents = /^(?:(?:exec|plugin)\.approval|question)\.(?:requested|resolved)$/;
+const taskAttentionEvents = /^(?:(?:exec|plugin|openclaw)\.approval|question)\.(?:requested|resolved)$/;
 
 export async function GET(
   request: Request,

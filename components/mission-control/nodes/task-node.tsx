@@ -235,9 +235,17 @@ export function TaskNode({ id, data, selected }: NodeProps<TaskFlowNode>) {
   ) : null;
 
   return (
-    <div ref={root} className={cn(styles.task, "relative max-w-[calc(100vw-40px)]", monitor ? "w-[206px]" : "w-[400px]")}
+    <div ref={root} className={cn(styles.task, "relative max-w-[calc(100vw-40px)]", monitor ? "w-[206px]" : "w-[400px]",
+      data.managerSlot && "motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-[.97] motion-safe:duration-200")}
       data-task-theme={surfaceTheme} data-task-expanded={expanded} data-testid="live-task-node">
       <Handle type="target" id="target-left" position={Position.Left} className={cn("!size-2.5 !border-0", tone.handle)} />
+      {data.managerSlot ? (
+        <>
+          <Handle id="target-right" type="target" position={Position.Right} className="!pointer-events-none !opacity-0" />
+          <Handle id="target-top" type="target" position={Position.Top} className="!pointer-events-none !opacity-0" />
+          <Handle id="target-bottom" type="target" position={Position.Bottom} className="!pointer-events-none !opacity-0" />
+        </>
+      ) : null}
       <div className={cn(styles.card, "relative grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-2.5 rounded-[18px] px-3.5 pb-3 pt-3", expanded && "invisible", !data.emphasis && !selected && "opacity-90")}
         data-selected={selected} inert={expanded}
         onPointerDown={(event) => { pressOrigin.current = { x: event.clientX, y: event.clientY }; }}
@@ -284,6 +292,11 @@ export function TaskNode({ id, data, selected }: NodeProps<TaskFlowNode>) {
             {start ? <span className="inline-flex items-center gap-1.5"><CalendarClock aria-hidden="true" className="size-3.5" /> Started {formatTime(start)}</span> : null}
             <TaskTiming start={start} updatedAt={timingEnd} active={progress} />
           </div>
+          {data.onConnectAccounts ? (
+            <button type="button" className={cn(recoveryClass, "mt-2 min-h-11")} onClick={data.onConnectAccounts}>
+              Open workspace accounts
+            </button>
+          ) : null}
           {progress ? <TaskProgress /> : null}
         </header>
         <TaskLiveConversation visible={expanded} scroller={conversationScroller} closedOffset={closedScrollOffset} entries={entries} attention={pendingAttention}

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { getMissionControlSnapshot } from "@/lib/openclaw/application/mission-control-service";
 import {
   getWorkerEffectiveCapabilities
@@ -63,6 +64,8 @@ export type CapabilityResolver = (
 export const HUMAN_CONTROL_CAPABILITY_CANDIDATE_LIMIT = 16;
 export const HUMAN_CONTROL_CAPABILITY_RESOLVER_CONCURRENCY = 4;
 
+type NativeApprovalKind = "exec" | "plugin" | "openclaw";
+
 type NativeApprovalRecord = {
   id: string;
   approvalKind?: "exec" | "plugin";
@@ -78,19 +81,21 @@ const APPROVAL_DECISIONS = ["allow-once", "allow-always", "deny"] as const;
 
 export async function getHumanControlInbox(options: HumanControlInboxOptions = {}): Promise<HumanControlInbox> {
   const adapter = options.adapter ?? getOpenClawAdapter();
-  const [snapshotResult, execResult, pluginResult, questionResult] = await Promise.all([
-    options.snapshot ? Promise.resolve(options.snapshot) : getMissionControlSnapshot(),
+  const snapshotPromise = options.snapshot ? Promise.resolve(options.snapshot) : getMissionControlSnapshot();
+  const [snapshot, execResult, pluginResult, questionResult, openClawApprovals] = await Promise.all([
+    snapshotPromise,
     settle(adapter.listNativeExecApprovals?.({ status: "pending", limit: 100 }, { timeoutMs: 8_000 })),
     settle(adapter.listNativePluginApprovals?.({}, { timeoutMs: 8_000 })),
-    settle(adapter.listQuestions?.({ timeoutMs: 8_000 }))
+    settle(adapter.listQuestions?.({ timeoutMs: 8_000 })),
+    snapshotPromise.then((current) => current.agents.some(isWorkspaceManager) ? settle(listOpenClawApprovals(adapter)) : null)
   ]);
 
-  const snapshot = snapshotResult;
   const agents = snapshot.agents;
   const tasks = snapshot.tasks;
   const nativeItems = [
     ...projectApprovalRecords(readApprovalRecords(execResult), "exec", agents, tasks),
     ...projectApprovalRecords(readApprovalRecords(pluginResult), "plugin", agents, tasks),
+    ...(openClawApprovals ? projectApprovalRecords(readApprovalRecords(openClawApprovals), "openclaw", agents, tasks) : []),
     ...projectQuestionRecords(readQuestionRecords(questionResult), agents, tasks),
     ...projectSuggestedWork(snapshot),
     ...projectRuntimeAttention(snapshot, agents)
@@ -209,7 +214,7 @@ export async function resolveHumanControlCapabilityCandidates(
 
 export function projectApprovalRecords(
   records: NativeApprovalRecord[],
-  kind: "exec" | "plugin",
+  kind: NativeApprovalKind,
   agents: OpenClawAgent[],
   tasks: TaskRecord[]
 ): AttentionItem[] {
@@ -220,7 +225,7 @@ export function projectApprovalRecords(
 
 export function projectApprovalRecord(
   record: NativeApprovalRecord,
-  kind: "exec" | "plugin",
+  kind: NativeApprovalKind,
   agents: OpenClawAgent[] = [],
   tasks: TaskRecord[] = []
 ): AttentionItem | null {
@@ -230,17 +235,23 @@ export function projectApprovalRecord(
   const workerLabel = resolveWorkerLabel(agentId, agents);
   const sessionKey = readString(request.sessionKey);
   const task = findTaskForSession(tasks, sessionKey);
+  if (kind === "openclaw" && (!task || !agentId || task.primaryAgentId !== agentId || !agents.some((agent) =>
+    agent.id === agentId && isWorkspaceManager(agent)
+  ))) return null;
   const allowedDecisions = readStringArray(request.allowedDecisions).filter((decision): decision is string =>
     APPROVAL_DECISIONS.includes(decision as (typeof APPROVAL_DECISIONS)[number])
   );
-  const effectiveAllowedDecisions = allowedDecisions.length > 0 ? allowedDecisions : [...APPROVAL_DECISIONS];
+  const effectiveAllowedDecisions = kind === "openclaw"
+    ? allowedDecisions.filter((decision) => decision === "allow-once" || decision === "deny")
+    : allowedDecisions.length > 0 ? allowedDecisions : [...APPROVAL_DECISIONS];
+  if (kind === "openclaw" && effectiveAllowedDecisions.length === 0) return null;
   const toolId = readString(request.toolName);
   const operation = kind === "exec"
     ? readString(request.commandPreview) ?? readString(request.command) ?? "a shell operation"
     : readString(request.title) ?? "a plugin operation";
   const summary = kind === "exec"
     ? `${workerLabel ?? "This worker"} wants to run ${redactSecretText(truncate(operation, 220))}.`
-    : truncate(readString(request.description) ?? `${workerLabel ?? "This worker"} requested a plugin action.`, 260);
+    : truncate(redactSecretText(readString(request.description) ?? `${workerLabel ?? "This worker"} requested approval.`), kind === "openclaw" ? 512 : 260);
   const actions: AttentionAction[] = [];
   if (effectiveAllowedDecisions.includes("deny")) actions.push({ id: "deny", label: "Deny" });
   if (effectiveAllowedDecisions.includes("allow-once") || effectiveAllowedDecisions.includes("allow-always")) {
@@ -260,7 +271,7 @@ export function projectApprovalRecord(
     worker: { id: agentId, label: workerLabel },
     ...(task ? { mission: projectTaskMission(task) } : {}),
     severity: kind === "plugin" && request.severity === "critical" ? "critical" : "high",
-    title: kind === "plugin" ? "Plugin approval required" : "Approval required",
+    title: kind === "openclaw" ? "Approve OpenClaw change" : kind === "plugin" ? "Plugin approval required" : "Approval required",
     summary,
     createdAt: toIso(record.createdAtMs),
     updatedAt: toIso(record.createdAtMs),
@@ -603,6 +614,23 @@ export async function resolveAttentionItem(
       throw error;
     }
   }
+  if (parsed.kind === "openclaw") {
+    const decision = action === "deny" ? "deny" : action === "approve" ? "allow-once" : null;
+    if (!decision) throw new Error("This approval action is not supported.");
+    const pending = await listOpenClawApprovals(adapter, commandOptions);
+    if (!readApprovalRecords({ status: "fulfilled", value: pending }).some((approval) =>
+      approval.id === parsed.nativeId && isActionableApprovalRecord(approval))) {
+      throw new AttentionMutationUncertainError("The native proposal is no longer pending. Check the task for its outcome.");
+    }
+    try {
+      return await adapter.call("approval.resolve", { kind: "system-agent", id: parsed.nativeId, decision }, {
+        ...commandOptions, timeoutMs: 12_000, allowCliFallback: false
+      });
+    } catch (error) {
+      if (!isAmbiguousMutationError(error)) throw error;
+      throw new AttentionMutationUncertainError("OpenClaw did not confirm this decision. Check the task before retrying.");
+    }
+  }
   if (parsed.kind === "exec" || parsed.kind === "plugin") {
     const decision = action === "deny" ? "deny" : action === "approve" ? "allow-once" : null;
     if (!decision) throw new Error("This approval action is not supported.");
@@ -633,6 +661,7 @@ export async function resolveAttentionItem(
 export function parseAttentionId(itemId: string) {
   if (itemId.startsWith("approval:exec:")) return { kind: "exec", nativeId: itemId.slice("approval:exec:".length) } as const;
   if (itemId.startsWith("approval:plugin:")) return { kind: "plugin", nativeId: itemId.slice("approval:plugin:".length) } as const;
+  if (itemId.startsWith("approval:openclaw:")) return { kind: "openclaw", nativeId: itemId.slice("approval:openclaw:".length) } as const;
   if (itemId.startsWith("question:")) return { kind: "question", nativeId: itemId.slice("question:".length) } as const;
   if (itemId.startsWith("suggestion:")) return { kind: "suggestion", nativeId: itemId.slice("suggestion:".length) } as const;
   return null;
@@ -663,6 +692,14 @@ async function reconcilePendingQuestion(adapter: OpenClawAdapter, id: string, er
     throw new AttentionMutationUncertainError();
   }
   throw new AttentionMutationUncertainError();
+}
+
+async function listOpenClawApprovals(adapter: OpenClawAdapter, options: OpenClawCommandOptions = {}): Promise<OpenClawGatewaySurfacePayload> {
+  const approvals = await adapter.call<unknown>("openclaw.approval.list", {}, {
+    ...options, timeoutMs: 8_000, allowCliFallback: false
+  });
+  if (!Array.isArray(approvals)) throw new Error("OpenClaw did not return its pending system approvals.");
+  return { approvals };
 }
 
 function readApprovalRecords(result: PromiseSettledResult<OpenClawExecApprovalListPayload | OpenClawGatewaySurfacePayload>): NativeApprovalRecord[] {

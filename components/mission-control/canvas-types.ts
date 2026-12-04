@@ -1,4 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
+import type { ManagerAction, ManagerActionDispatch } from "@/components/mission-control/workspace-manager-actions";
 
 import type {
   MissionControlSurfaceProvider,
@@ -12,6 +13,7 @@ import type {
 
 export type WorkspaceNodeData = Record<string, unknown> & {
   workspace: WorkspaceRecord;
+  managerCanvas?: boolean;
   surfaceTheme?: "dark" | "light";
   emphasis: boolean;
   taskCardCount: number;
@@ -144,6 +146,8 @@ export type TaskNodeData = Record<string, unknown> & {
   relativeTimeReferenceMs: number;
   pendingCreation?: boolean;
   justCreated?: boolean;
+  managerSlot?: boolean;
+  workspaceManagedPosition?: boolean;
   locked?: boolean;
   onInspect?: (task: WorkItemRecord, target: "overview" | "direction" | "output" | "result" | "files", activeCard?: TaskCardInspectorContext | null) => void;
   onActiveCardChange?: (task: WorkItemRecord, activeCard: TaskCardInspectorContext | null) => void;
@@ -153,6 +157,7 @@ export type TaskNodeData = Record<string, unknown> & {
   onHide?: (task: WorkItemRecord) => void;
   onToggleLock?: (task: WorkItemRecord) => void;
   onAbortTask?: (task: WorkItemRecord) => void;
+  onConnectAccounts?: () => void;
   onRefresh?: () => Promise<void> | void;
 };
 
@@ -174,6 +179,8 @@ export type ModelNodeData = Record<string, unknown> & {
 };
 
 export type MissionEdgeData = {
+  taskConnection?: boolean;
+  managerAnchor?: "top" | "left" | "right" | "bottom";
   composerFocused?: boolean;
   taskFocused?: boolean;
   surfaceTether?: boolean;
@@ -185,9 +192,15 @@ type WorkspaceCanvasNode = Node<WorkspaceNodeData, "workspace">;
 type AgentCanvasNode = Node<AgentNodeData, "agent">;
 type SurfaceTetherCanvasNode = Node<SurfaceTetherNodeData, "surface-module">;
 type TaskCanvasNode = Node<TaskNodeData, "task">;
+export type ManagerActionNodeData = Record<string, unknown> & ManagerActionDispatch & {
+  action: ManagerAction;
+  disabled: boolean;
+  onRequest: (event: ManagerActionDispatch) => void;
+};
+type ManagerActionCanvasNode = Node<ManagerActionNodeData, "manager-action">;
 
 export type CanvasEdge = Edge<MissionEdgeData, "simplebezier">;
-export type CanvasNode = WorkspaceCanvasNode | AgentCanvasNode | SurfaceTetherCanvasNode | TaskCanvasNode;
+export type CanvasNode = WorkspaceCanvasNode | AgentCanvasNode | SurfaceTetherCanvasNode | TaskCanvasNode | ManagerActionCanvasNode;
 export type PersistedNodePosition = {
   x: number;
   y: number;

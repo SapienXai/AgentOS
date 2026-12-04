@@ -13,6 +13,7 @@ import type { OperationProgressSnapshot, WorkspaceCreateStreamEvent } from "@/li
 import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
 import { requireAgentOsOpenClawPreflight } from "@/lib/security/agentos-openclaw-request";
 import { recordAgentOsAuditEvent } from "@/lib/security/agentos-audit";
+import { buildWorkspaceManagerCreationInput, workspaceManagerCreationSchema } from "@/lib/openclaw/domains/workspace-manager-create";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -153,7 +154,10 @@ export async function POST(request: Request) {
   if ("response" in authorization) return authorization.response;
   let targetId: string | undefined;
   try {
-    const parsed = workspaceCreateRequestSchema.parse(await request.json());
+    const body: unknown = await request.json();
+    const parsed = body && typeof body === "object" && "experience" in body
+      ? { ...buildWorkspaceManagerCreationInput(workspaceManagerCreationSchema.parse(body)), stream: false }
+      : workspaceCreateRequestSchema.parse(body);
     const { stream, ...input } = parsed;
     targetId = input.creation?.idempotencyKey ?? input.name;
     await recordAgentOsAuditEvent({

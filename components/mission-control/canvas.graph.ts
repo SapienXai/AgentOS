@@ -29,6 +29,13 @@ import { resolveAgentThemeRgb } from "@/components/mission-control/agent-profile
 import { getSurfaceCatalogEntry } from "@/lib/openclaw/surface-catalog";
 import { isSystemOwnedMonitorTask } from "@/lib/openclaw/domains/operation-task-projection";
 import { resolveAgentModelLabel } from "@/lib/openclaw/presenters";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
+import {
+  getManagerActionRequestId,
+  getManagerActions,
+  readManagerTaskRequestId,
+  type ManagerActionDispatch
+} from "@/components/mission-control/workspace-manager-actions";
 import type {
   MissionControlSnapshot,
   AgentRecord,
@@ -53,6 +60,13 @@ const taskStackColumns = 2;
 const taskStackColumnGap = 400;
 const taskStackPreferredOffsetY = 142;
 const taskStackAvailableY = 650;
+const desktopManagerSlots = [
+  { x: 400, y: 90, source: "top", target: "bottom" },
+  { x: 40, y: 225, source: "left", target: "right" },
+  { x: 760, y: 225, source: "right", target: "left" },
+  { x: 70, y: 730, source: "bottom", target: "top" },
+  { x: 730, y: 730, source: "bottom", target: "top" }
+] as const;
 
 export function buildCanvasGraph(
   snapshot: MissionControlSnapshot,
@@ -105,7 +119,9 @@ export function buildCanvasGraph(
   openWorkspaceMenu: WorkspaceMenuState | null = null,
   onWorkspaceMenuChange?: (menu: WorkspaceMenuState | null) => void,
   backgroundActivityVisibility: Record<string, boolean> = {},
-  onBackgroundActivityChange?: (workspaceId: string, show: boolean) => void
+  onBackgroundActivityChange?: (workspaceId: string, show: boolean) => void,
+  onManagerAction?: (event: ManagerActionDispatch) => void,
+  compactManagerCanvas = false
 ) {
   const safeHiddenRuntimeIds = Array.isArray(hiddenRuntimeIds) ? hiddenRuntimeIds : [];
   const safeHiddenTaskKeys = Array.isArray(hiddenTaskKeys) ? hiddenTaskKeys : [];
@@ -131,6 +147,8 @@ export function buildCanvasGraph(
   const contentNodes: CanvasNode[] = [];
   const surfaceModuleNodes: CanvasNode[] = [];
   const graphTasks: WorkItemRecord[] = [];
+  const suggestionEdges: CanvasEdge[] = [];
+  const managerTaskSlots = new Map<string, { source: NonNullable<CanvasEdge["data"]>["managerAnchor"]; target: string }>();
   let rowTopY = 42;
   let rowMaxHeight = 0;
   const liveAgentIds = new Set(snapshot.agents.map((agent) => agent.id));
@@ -190,28 +208,31 @@ export function buildCanvasGraph(
         );
     const showBackgroundActivity = backgroundActivityVisibility[workspace.id] === true;
     const workspaceTasks = filterWorkspaceTasksForCanvas(visibleWorkspaceTasks, isFocusMode ? "all" : taskCardFilter, showBackgroundActivity);
+    const manager = !isFocusMode && onManagerAction ? liveWorkspaceAgents.find(isWorkspaceManager) : undefined;
+    const compact = Boolean(manager && compactManagerCanvas);
+    const groupWidth = compact ? 340 : workspaceGroupWidth;
+    const workLaneTop = manager ? (compact ? 1230 : 920) : workspaceHeaderOffsetY + 10;
+    const managerSlots = new Map<string, { x: number; y: number }>();
     const workspaceColumn = workspaceIndex % 2;
     const groupX = workspaceColumn * workspaceColumnGap + 44;
     const groupY = rowTopY;
     const agentStackOffsetY = resolveStackOffset(workspaceAgents.length, agentStackPreferredOffsetY, agentStackAvailableY);
-    const taskStackRows = Math.ceil(workspaceTasks.length / taskStackColumns);
-    const taskStackOffsetY = resolveStackOffset(taskStackRows, taskStackPreferredOffsetY, taskStackAvailableY);
+    const taskStackRows = Math.ceil(workspaceTasks.length / (compact ? 1 : taskStackColumns));
+    const taskStackOffsetY = manager ? 152 : resolveStackOffset(taskStackRows, taskStackPreferredOffsetY, taskStackAvailableY);
     let taskStackIndex = 0;
 
     workspaceAgents.forEach((agent, agentIndex) => {
       const agentThemeRgb = resolveAgentThemeRgb(agent.id, agent.name, agent.identity.theme);
-      const agentTasks = workspaceTasks
+      const scopedAgentTasks = workspaceTasks
         .filter((task) => resolveTaskOwnerId(task) === agent.id)
-        .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
-      const agentOperatorTasks = agentTasks.filter((task) => !isSystemOwnedMonitorTask(task));
-      const agentX = groupX + agentGridStartX + (agentIndex % 3) * agentStackOffsetX;
-      const agentY = groupY + workspaceHeaderOffsetY + agentIndex * agentStackOffsetY;
+        .sort((left, right) => manager
+          ? managerTaskOrder(left) - managerTaskOrder(right) || left.key.localeCompare(right.key)
+          : (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
+      const isManager = manager?.id === agent.id;
+      const agentX = groupX + (isManager ? (groupWidth - 272) / 2 : agentGridStartX + (agentIndex % 3) * agentStackOffsetX);
+      const agentY = groupY + (isManager ? (compact ? 75 : 269) :
+        workspaceHeaderOffsetY + agentIndex * agentStackOffsetY + (manager ? workLaneTop : 0));
       const isComposerHighlightedAgent = isComposerActive && composerTargetAgentId === agent.id;
-      const hasJustCreatedTask = agentOperatorTasks.some((task) => justCreatedTaskIds.includes(task.id));
-      const isTaskFocusedAgent = selectedTaskAgentId === agent.id || hasJustCreatedTask;
-      const activeTaskCount = agentOperatorTasks.filter((task) => isLiveTask(task)).length;
-      const activeTaskTitle = agentOperatorTasks.find((task) => task.status === "running")?.title ??
-        agentOperatorTasks.find((task) => isLiveTask(task))?.title;
       const isAgentChatOpen = activeChatAgentId === agent.id;
       const agentInboxItems = (snapshot.agentInbox ?? []).filter((item) => item.agentId === agent.id);
       const isPendingCreation = pendingWorkspaceAgentIds.has(agent.id);
@@ -219,6 +240,18 @@ export function buildCanvasGraph(
       const surfaceBadges = buildAgentSurfaceBadges(snapshot, workspace, agent);
       const accountBadges = buildAgentAccountBadges(accountTargets, accountAccessRules, workspace, agent);
       const connectedBadgeCount = surfaceBadges.length + accountBadges.length;
+      const suggestions = isManager ? getManagerActions(agent.id, workspaceTaskRecords, connectedBadgeCount > 0) : [];
+      const suggestionRequestIds = new Set(suggestions.map((action) => getManagerActionRequestId(agent.id, action)));
+      const agentTasks = scopedAgentTasks.filter((task) => {
+        const requestId = isManager ? readManagerTaskRequestId(task) : null;
+        return !requestId || task.status !== "completed" || task.id === selectedNodeId || suggestionRequestIds.has(requestId);
+      });
+      const agentOperatorTasks = agentTasks.filter((task) => !isSystemOwnedMonitorTask(task));
+      const hasJustCreatedTask = agentOperatorTasks.some((task) => justCreatedTaskIds.includes(task.id));
+      const isTaskFocusedAgent = selectedTaskAgentId === agent.id || hasJustCreatedTask;
+      const activeTaskCount = agentOperatorTasks.filter((task) => isLiveTask(task)).length;
+      const activeTaskTitle = agentOperatorTasks.find((task) => task.status === "running")?.title ??
+        agentOperatorTasks.find((task) => isLiveTask(task))?.title;
       const modelLabel = resolveAgentModelLabel(agent.modelId, snapshot.models);
       const agentPosition = resolvePersistedPosition(
         toPersistedAgentPositionKey(agent),
@@ -280,6 +313,47 @@ export function buildCanvasGraph(
           onOpenAccounts: isPendingCreation ? undefined : onOpenAccounts
         }
       });
+
+      if (isManager && onManagerAction) {
+        suggestions.forEach((action, index) => {
+          const slot = compact
+            ? { x: 16, y: 550 + index * 128, source: "bottom" as const, target: "top" }
+            : desktopManagerSlots[index];
+          const requestId = getManagerActionRequestId(agent.id, action);
+          const existing = agentTasks.find((task) => readManagerTaskRequestId(task) === requestId);
+          const submitted = workspaceTaskRecords.some((task) => readManagerTaskRequestId(task) === requestId);
+          if (existing) {
+            managerSlots.set(existing.id, slot);
+            managerTaskSlots.set(existing.id, slot);
+            return;
+          }
+          if (submitted) return;
+          const nodeId = `${requestId}:suggestion`;
+          contentNodes.push({
+            id: nodeId,
+            type: "manager-action",
+            draggable: false,
+            selectable: false,
+            focusable: false,
+            position: { x: groupX + slot.x, y: groupY + slot.y },
+            style: { width: compact ? 308 : 400 },
+            zIndex: 15,
+            data: { action, agentId: agent.id, workspaceId: workspace.id, disabled: snapshot.mode !== "live" || agent.status === "offline", onRequest: onManagerAction }
+          });
+          suggestionEdges.push({
+            id: `edge:${nodeId}`,
+            type: "simplebezier",
+            source: agent.id,
+            target: nodeId,
+            sourceHandle: "source-right",
+            targetHandle: `target-${slot.target}`,
+            animated: false,
+            zIndex: 4,
+            style: { strokeWidth: 2.5 },
+            data: { agentThemeRgb, managerAnchor: slot.source }
+          });
+        });
+      }
 
       surfaceBadges.forEach((surfaceBadge, surfaceIndex) => {
         surfaceModuleNodes.push({
@@ -347,11 +421,13 @@ export function buildCanvasGraph(
       graphTasks.push(...agentTasks);
 
       agentTasks.forEach((task) => {
-        const stackIndex = taskStackIndex++;
-        const stackColumn = stackIndex % taskStackColumns;
-        const stackRow = Math.floor(stackIndex / taskStackColumns);
-        const taskX = groupX + taskLaneStartX + stackColumn * taskStackColumnGap;
-        const taskY = groupY + workspaceHeaderOffsetY + 10 + stackRow * taskStackOffsetY;
+        const slot = managerSlots.get(task.id);
+        const stackIndex = taskStackIndex;
+        if (!slot) taskStackIndex++;
+        const stackColumn = compact ? 0 : stackIndex % taskStackColumns;
+        const stackRow = Math.floor(stackIndex / (compact ? 1 : taskStackColumns));
+        const taskX = groupX + (slot?.x ?? (compact ? 16 : taskLaneStartX + stackColumn * taskStackColumnGap));
+        const taskY = groupY + (slot?.y ?? workLaneTop + stackRow * taskStackOffsetY);
         const bootstrapStage = typeof task.metadata.bootstrapStage === "string" ? task.metadata.bootstrapStage : null;
         const isBootstrapTask =
           bootstrapStage === "submitting" ||
@@ -365,9 +441,9 @@ export function buildCanvasGraph(
         contentNodes.push({
           id: task.id,
           type: "task",
-          draggable: true,
+          draggable: !manager,
           selectable: true,
-          position: resolvePersistedPosition(
+          position: manager ? { x: taskX, y: taskY } : resolvePersistedPosition(
             toPersistedTaskPositionKey(task),
             { x: taskX, y: taskY },
             persistedNodePositions,
@@ -377,6 +453,8 @@ export function buildCanvasGraph(
           selected: false,
           data: {
             task,
+            managerSlot: Boolean(slot),
+            workspaceManagedPosition: Boolean(manager),
             employee: agent,
             surfaceTheme,
             agentThemeRgb,
@@ -394,7 +472,10 @@ export function buildCanvasGraph(
             onRefresh,
             onInspect: onInspectTask,
             onActiveCardChange: onActiveTaskCardChange,
-            onReviewTask
+            onReviewTask,
+            onConnectAccounts: isManager && onOpenAccounts && readManagerTaskRequestId(task)?.endsWith(":connect")
+              ? () => onOpenAccounts(workspace.id, agent.id)
+              : undefined
           }
         });
       });
@@ -402,6 +483,10 @@ export function buildCanvasGraph(
     });
 
     if (!isFocusMode) {
+      const groupHeight = manager
+        ? Math.max(compact ? 1200 : 875, taskStackIndex > 0 || workspaceAgents.length > 1
+          ? (compact ? 1430 : 1100) + Math.max(taskStackIndex, workspaceAgents.length - 1) * 128 : 0)
+        : workspaceHeight;
       workspaceNodes.push({
         id: workspace.id,
         type: "workspace",
@@ -409,14 +494,15 @@ export function buildCanvasGraph(
         position: { x: groupX, y: groupY },
         zIndex: 0,
         style: {
-          width: workspaceGroupWidth,
-          height: workspaceHeight,
+          width: groupWidth,
+          height: groupHeight,
           cursor: "default"
         },
         selectable: true,
         selected: false,
         data: {
           workspace,
+          managerCanvas: Boolean(manager),
           surfaceTheme,
           emphasis: !activeWorkspaceId || activeWorkspaceId === workspace.id,
           taskCardCount: workspaceToggleTasks.length,
@@ -440,7 +526,7 @@ export function buildCanvasGraph(
         }
       });
 
-      rowMaxHeight = Math.max(rowMaxHeight, workspaceHeight);
+      rowMaxHeight = Math.max(rowMaxHeight, groupHeight);
 
       if (workspaceColumn === 1 || workspaceIndex === visibleWorkspaces.length - 1) {
         rowTopY += rowMaxHeight + 80;
@@ -459,11 +545,18 @@ export function buildCanvasGraph(
         selectedNodeId,
         justCreatedTaskIds,
         composerTargetAgentId,
-        isComposerActive
+        isComposerActive,
+        managerTaskSlots
       ),
-      ...buildSurfaceTetherEdges(nodes, composerTargetAgentId, isComposerActive)
+      ...buildSurfaceTetherEdges(nodes, composerTargetAgentId, isComposerActive),
+      ...suggestionEdges
     ]
   };
+}
+
+function managerTaskOrder(task: WorkItemRecord) {
+  const submittedAt = task.metadata.dispatchSubmittedAt;
+  return typeof submittedAt === "string" ? Date.parse(submittedAt) || 0 : 0;
 }
 
 function resolveVisibleWorkspaces(input: {
@@ -554,7 +647,8 @@ export function buildEdgesForNodes(
   selectedNodeId: string | null,
   justCreatedTaskIds: string[],
   composerTargetAgentId: string | null,
-  isComposerActive: boolean
+  isComposerActive: boolean,
+  managerTaskSlots: ReadonlyMap<string, { source: NonNullable<CanvasEdge["data"]>["managerAnchor"]; target: string }> = new Map()
 ) {
   const edges: CanvasEdge[] = [];
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
@@ -573,18 +667,21 @@ export function buildEdgesForNodes(
       continue;
     }
 
+    const slot = managerTaskSlots.get(task.id);
     edges.push({
       id: `edge:${ownerAgentId}:${task.id}`,
       source: ownerAgentId,
       target: task.id,
       sourceHandle: "source-right",
-      targetHandle: "target-left",
+      targetHandle: `target-${slot?.target ?? "left"}`,
       type: "simplebezier",
       zIndex: 4,
       animated: task.status === "running" && task.liveRunCount > 0,
       data: {
-        composerFocused: isComposerActive && ownerAgentId === composerTargetAgentId,
-        taskFocused: task.id === selectedNodeId || justCreatedTaskIds.includes(task.id),
+        taskConnection: true,
+        managerAnchor: slot?.source,
+        composerFocused: !slot && isComposerActive && ownerAgentId === composerTargetAgentId,
+        taskFocused: !slot && (task.id === selectedNodeId || justCreatedTaskIds.includes(task.id)),
         agentThemeRgb: resolveAgentThemeRgb(source.data.agent.id, source.data.agent.name, source.data.agent.identity.theme)
       },
       style: {

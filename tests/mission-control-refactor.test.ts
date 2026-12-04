@@ -443,7 +443,7 @@ test("Hiring adds native template discovery and preserves the quick-create form"
   );
 
   assert.match(createDialogSource, /Ready-made employee/);
-  assert.match(createDialogSource, /Create with AI/);
+  assert.doesNotMatch(createDialogSource, /Plan a workspace and team/);
   assert.match(createDialogSource, /Custom employee/);
   assert.match(createDialogSource, /<EmployeeTemplateHire/);
   assert.match(createDialogSource, /What should this agent own\?/);

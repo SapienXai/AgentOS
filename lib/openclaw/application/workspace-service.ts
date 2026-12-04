@@ -172,6 +172,19 @@ export async function createWorkspaceProject(
   input: WorkspaceCreateInput,
   options: WorkspaceCreateOptions = {}
 ): Promise<WorkspaceCreateResult> {
+  if (input.creation?.source === "manager-first") {
+    const { slug } = resolveWorkspaceBootstrapInput(input);
+    return withLifecycleOperationLock({
+      kind: "workspace.create",
+      targetId: slug,
+      resourceKeys: [lifecycleWorkspaceResourceKey(slug)],
+      run: () => createAuditedWorkspaceProject(input, options)
+    });
+  }
+  return createAuditedWorkspaceProject(input, options);
+}
+
+async function createAuditedWorkspaceProject(input: WorkspaceCreateInput, options: WorkspaceCreateOptions) {
   const existingResult = await readCompletedWorkspaceCreateResult(input);
 
   if (existingResult) {
@@ -187,7 +200,9 @@ export async function createWorkspaceProject(
       ...result,
       operationId: audit.audit.id
     } satisfies WorkspaceCreateResult;
-    await completeWorkspaceCreateAudit(audit.auditPath, audit.audit, correlatedResult);
+    if (input.creation?.source !== "manager-first" || result.nativeConfirmed === true) {
+      await completeWorkspaceCreateAudit(audit.auditPath, audit.audit, correlatedResult);
+    }
     return correlatedResult;
   } catch (error) {
     if (audit) {
@@ -201,6 +216,7 @@ async function createWorkspaceProjectInternal(
   input: WorkspaceCreateInput,
   options: WorkspaceCreateOptions = {}
 ): Promise<WorkspaceCreateResult> {
+  const managerFirst = input.creation?.source === "manager-first";
   const normalized = resolveWorkspaceBootstrapInput(input);
   const enabledAgents = normalized.agents.filter((agent) => agent.enabled);
   const progress = createOperationProgressTracker({
@@ -232,7 +248,7 @@ async function createWorkspaceProjectInternal(
   });
   await progress.addActivity("validate", `Reserved target directory ${targetDir}.`, "done");
 
-  const snapshot = await getMissionControlSnapshot({ force: true, includeHidden: true });
+  const snapshot = await getMissionControlSnapshot({ force: !managerFirst, includeHidden: true });
   const configuredWorkspaceModelId =
     normalized.modelId ??
     resolveWorkspaceBlueprintModelId(snapshot, enabledAgents) ??
@@ -269,7 +285,11 @@ async function createWorkspaceProjectInternal(
     `Workspace input and ${enabledAgents.length} agent configuration${enabledAgents.length === 1 ? "" : "s"} are ready.`
   );
 
-  const existingWorkspaceResult = await resolveExistingWorkspaceCreateResult(targetDir, snapshot, normalized.slug);
+  const existingWorkspaceResult = await resolveExistingWorkspaceCreateResult(targetDir, snapshot, normalized.slug, {
+    managerFirst,
+    modelId: workspaceModelId,
+    gatewayOptions: options.gatewayOptions
+  });
 
   if (existingWorkspaceResult) {
     await progress.startStep("source", describeWorkspaceSourceStart(normalized.sourceMode, targetDir));
@@ -364,6 +384,7 @@ async function createWorkspaceProjectInternal(
         gatewayOptions: options.gatewayOptions
       });
     } catch (error) {
+      if (managerFirst) throw error;
       agentSyncWarning = assertWorkspacePostCreateConfigSyncWarning(error);
       syncWarnings.push(agentSyncWarning);
       createdAgentId = expectedAgentId;
@@ -388,13 +409,15 @@ async function createWorkspaceProjectInternal(
   );
 
   invalidateSnapshotCache();
-  try {
-    await syncWorkspaceAgentPolicySkills(targetDir, options.gatewayOptions);
-  } catch (error) {
-    syncWarnings.push(assertWorkspacePostCreateConfigSyncWarning(error));
-    await progress.addActivity("agents", "Agent policy config sync needs a Gateway refresh.", "done");
+  if (!managerFirst) {
+    try {
+      await syncWorkspaceAgentPolicySkills(targetDir, options.gatewayOptions);
+    } catch (error) {
+      syncWarnings.push(assertWorkspacePostCreateConfigSyncWarning(error));
+      await progress.addActivity("agents", "Agent policy config sync needs a Gateway refresh.", "done");
+    }
+    await syncWorkspaceAgentsMarkdown(targetDir);
   }
-  await syncWorkspaceAgentsMarkdown(targetDir);
 
   const primaryAgentId =
     createdAgentIds.find((agentId) =>
@@ -448,16 +471,10 @@ async function createWorkspaceProjectInternal(
     await progress.completeStep("kickoff", "Workspace bootstrap finished without kickoff.");
   }
 
-  const finalNativeSnapshot = await getMissionControlSnapshot({ force: true, includeHidden: true });
   const workspaceId = resolveWorkspaceIdForSnapshotPath(snapshot.workspaces, targetDir);
-  const nativeWorkspaceConfirmed = finalNativeSnapshot.workspaces.some((workspace) =>
-    workspace.id === workspaceId || path.resolve(workspace.path) === path.resolve(targetDir)
-  );
-  const nativeConfirmed = createdAgentIds.every((agentId) =>
-    finalNativeSnapshot.agents.some((agent) =>
-      agent.id === agentId && path.resolve(agent.workspacePath) === path.resolve(targetDir)
-    )
-  ) && nativeWorkspaceConfirmed;
+  const nativeConfirmed = managerFirst
+    ? await confirmNativeWorkspaceManager(primaryAgentId, targetDir, options.gatewayOptions)
+    : await confirmWorkspaceAgentsFromSnapshot(createdAgentIds, targetDir, workspaceId);
   if (!nativeConfirmed) {
     syncWarnings.push("AgentOS could not confirm the complete workspace and agent state in the live OpenClaw snapshot.");
   }
@@ -493,6 +510,25 @@ export function formatPostCreateWorkspaceConfigSyncWarning(error: unknown) {
   }
 
   return "AgentOS created the workspace, but OpenClaw could not finish the agent config sync in time. Restart or refresh the OpenClaw Gateway if the workspace agent profile looks incomplete, then refresh AgentOS.";
+}
+
+async function confirmNativeWorkspaceManager(agentId: string, workspacePath: string, options?: OpenClawCommandOptions) {
+  try {
+    const { agents } = await getOpenClawAdapter().listAgents({ ...options, timeoutMs: 8_000, allowCliFallback: false });
+    return agents.some((agent) => agent.id === agentId &&
+      typeof agent.workspace === "string" && path.resolve(agent.workspace) === path.resolve(workspacePath));
+  } catch {
+    return false;
+  }
+}
+
+async function confirmWorkspaceAgentsFromSnapshot(agentIds: string[], workspacePath: string, workspaceId: string) {
+  const snapshot = await getMissionControlSnapshot({ force: true, includeHidden: true });
+  return snapshot.workspaces.some((workspace) =>
+    workspace.id === workspaceId || path.resolve(workspace.path) === path.resolve(workspacePath)
+  ) && agentIds.every((agentId) => snapshot.agents.some((agent) =>
+    agent.id === agentId && path.resolve(agent.workspacePath) === path.resolve(workspacePath)
+  ));
 }
 
 function assertWorkspacePostCreateConfigSyncWarning(error: unknown) {
@@ -2280,7 +2316,8 @@ function resolveWorkspaceTargetPath(currentPath: string, name?: string, director
 async function resolveExistingWorkspaceCreateResult(
   targetDir: string,
   snapshot: MissionControlSnapshot,
-  workspaceSlug: string
+  workspaceSlug: string,
+  options: { managerFirst: boolean; modelId?: string; gatewayOptions?: OpenClawCommandOptions }
 ): Promise<WorkspaceCreateResult | null> {
   const manifest = await readWorkspaceProjectManifest(targetDir);
   const enabledManifestAgents = manifest.agents.filter((agent) => agent.enabled);
@@ -2311,15 +2348,18 @@ async function resolveExistingWorkspaceCreateResult(
 
   const repairedAgentIds: string[] = [];
   for (const entry of manifestAgentRefs) {
-    if (existingAgentIds.has(entry.agentId)) {
+    const alreadyRegistered = existingAgentIds.has(entry.agentId);
+    if (alreadyRegistered && !options.managerFirst) {
       continue;
     }
 
     const createdAgentId = await createBootstrappedWorkspaceAgentFromProvisioning({
       workspacePath: targetDir,
       workspaceSlug,
-      workspaceModelId: entry.agent.modelId,
-      agent: entry.agent
+      workspaceModelId: entry.agent.modelId ?? options.modelId,
+      agent: entry.agent,
+      alreadyRegistered,
+      gatewayOptions: options.gatewayOptions
     });
     repairedAgentIds.push(createdAgentId);
     existingAgentIds.add(createdAgentId);
@@ -2345,12 +2385,20 @@ async function resolveExistingWorkspaceCreateResult(
     manifestPrimaryAgentRef?.agentId ??
     resolvedAgentIds[0];
 
+  const nativeConfirmed = options.managerFirst
+    ? await confirmNativeWorkspaceManager(primaryAgentId, targetDir, options.gatewayOptions)
+    : undefined;
+
   return {
     workspaceId: workspace?.id ?? workspaceId,
     workspaceName: workspace?.name ?? manifest.name ?? path.basename(targetDir),
     workspacePath: workspace?.path ?? targetDir,
     agentIds: resolvedAgentIds,
     primaryAgentId,
+    ...(nativeConfirmed !== undefined ? {
+      nativeConfirmed,
+      outcome: nativeConfirmed ? "ready" as const : "unknown" as const
+    } : {}),
     agentProjections: buildWorkspaceCreateAgentProjections(
       manifestAgentRefs.map((entry) => entry.agentId),
       manifestAgentRefs.map((entry) => entry.agent),

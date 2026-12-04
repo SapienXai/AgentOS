@@ -122,9 +122,8 @@ AgentOS is being built for that layer: the place where a person can turn individ
       Connect providers, discover available models, and verify readiness from the same interface.
     </td>
     <td valign="top" width="50%">
-      <img src="public/assets/screenshots/6.jpeg" alt="AgentOS workspace wizard" width="100%" />
-      <strong>Workspace design</strong><br />
-      Turn a business or project idea into a structured workspace, team, operating plan, and first missions.
+      <strong>Workspace Manager</strong><br />
+      Start with a project name or brief and one OpenClaw-powered manager. Give the manager work from the Mission Control canvas.
     </td>
   </tr>
   <tr>
@@ -210,8 +209,8 @@ agentos doctor --deep
 Then:
 
 1. Prepare OpenClaw and connect ChatGPT or another model provider.
-2. Create your first workspace and its first agent.
-3. Open the agent's chat and send a short message to confirm a reply.
+2. Create a workspace with a name or brief. Add a website, repository, or project document if you have one.
+3. Open Mission Control and select Learn the project or give the Workspace Manager a task. Use New workspace for another project.
 
 If OpenClaw is already installed, AgentOS connects to the live Gateway and projects its real state. If OpenClaw is missing or unhealthy, AgentOS shows an explicit setup or unavailable state instead of presenting fake operational data.
 
@@ -243,7 +242,8 @@ The plugin delegates to the canonical AgentOS CLI and does not embed a second Ag
 - Dispatch missions to real OpenClaw agents.
 - Create work that runs now, on a cron schedule, at an interval, or once at a future time.
 - Inspect task history, retries, runtime state, transcripts, final output, warnings, token usage, and created files.
-- Use the guided planner to move from company and product context to a deployed workspace, team, automations, channels, and first missions.
+- Follow suggested work through the existing task cards, or ask the Workspace Manager directly. The Resources view brings project files, knowledge, connected accounts, and channels together.
+- OpenClaw owns manager identity, inference, sessions, runtime tools, delegation, and approvals. AgentOS owns the workspace brief, suggestion placement, task projection, and operator controls. Where the Gateway supports delegated management, each persistent manager-initiated change requires native owner approval.
 
 ### Connect the workforce
 

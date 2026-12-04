@@ -12,6 +12,8 @@ import { createInitialWorkspaceCreationSnapshot } from "@/lib/agentos/domains/wo
 import { presentWorkspaceCreationDiscovery } from "@/lib/agentos/domains/workspace-creation-discovery";
 import type { WorkspaceArchitectResult } from "@/lib/agentos/domains/workspace-blueprint";
 
+import { buildWorkspaceManagerCreationInput, workspaceManagerCreationSchema } from "@/lib/openclaw/domains/workspace-manager-create";
+
 const componentPath = "components/mission-control/workspace-create/create-workspace-experience.tsx";
 
 function minimalResult(overrides: Partial<WorkspaceArchitectResult["reasoning"]> = {}): WorkspaceArchitectResult {
@@ -207,18 +209,27 @@ test("creation experience presents native preparation progress and degraded stat
   assert.match(unsupported.attentionItems.join("\n"), /Native preparation unavailable/);
 });
 
-test("native preparation remains opt-in in the workspace creation surface", async () => {
-  const source = await readFile(componentPath, "utf8");
-  assert.match(source, /Prepare a native OpenClaw environment/);
-  assert.match(source, /fetch\("\/api\/openclaw\/execution-topology"/);
-  assert.match(source, /Select an authorized native profile/);
-  assert.match(source, /profileId: environmentPreparation\.profileId/);
-  assert.doesNotMatch(source, /placeholder="Enter a profile ID from OpenClaw"/);
-  assert.match(source, /Preparation stays disabled/);
-  assert.match(source, /Access to the native OpenClaw profile inventory was denied/);
-  assert.match(source, /The selected native profile will be passed to OpenClaw unchanged/);
-  assert.match(source, /Retry preparation/);
-  assert.match(source, /The preparation key is retained in the durable provisioning record/);
+test("manager-first input declares sources and provisions one ordinary employee", () => {
+  const input = workspaceManagerCreationSchema.parse({
+    experience: "manager-first",
+    requestId: "57d53a8c-42a7-4134-8516-6062bf7fb9d9",
+    name: "GhostChat",
+    website: "https://ghostchat.example",
+    repository: "https://github.com/example/ghostchat"
+  });
+  const workspace = buildWorkspaceManagerCreationInput(input);
+  assert.equal(workspace.teamPreset, "solo");
+  assert.deepEqual(workspace.materialization, { mode: "empty" });
+  assert.equal(workspace.rules?.kickoffMission, false);
+  assert.equal(workspace.agents?.length, 1);
+  assert.equal(workspace.agents?.[0].role, "Workspace Manager");
+  assert.equal(workspace.agents?.[0].policy?.installScope, "none");
+  assert.equal(workspace.agents?.[0].policy?.fileAccess, "workspace-only");
+  assert.equal(workspace.agents?.[0].modelId, undefined);
+  assert.deepEqual(workspace.knowledgeSources?.map((source) => source.kind), ["website", "repository"]);
+  assert.equal(workspaceManagerCreationSchema.safeParse({ ...input, repository: "file:///tmp/project" }).success, false);
+  assert.equal(workspaceManagerCreationSchema.safeParse({ ...input, website: "https://user:pass@example.com" }).success, false);
+  assert.equal(workspaceManagerCreationSchema.safeParse({ ...input, directory: "/tmp/project" }).success, false);
 });
 
 test("final review metrics use durable Project Intelligence rather than extraction candidates", () => {
@@ -378,113 +389,24 @@ test("workspace review recovery maps observed failures to one meaningful action"
   assert.match(agentSync.description, /existing provisioning run/);
 });
 
-test("create mode is Blueprint-first and does not enter the legacy Planner", async () => {
-  const [wrapperSource, source, contextRoute, activitySource, intelligenceIndicatorSource, layoutSource, shellSource, operationsShellSource] = await Promise.all([
+test("first and later workspaces use the same manager-first create path", async () => {
+  const [wrapper, source, route, shell] = await Promise.all([
     readFile("components/mission-control/workspace-wizard/workspace-wizard-dialog.tsx", "utf8"),
     readFile(componentPath, "utf8"),
-    readFile("app/api/workspaces/context/route.ts", "utf8"),
-    readFile("components/workspace-creation-activity-indicator.tsx", "utf8"),
-    readFile("components/mission-control/workspace-intelligence-status-indicator.tsx", "utf8"),
-    readFile("app/layout.tsx", "utf8"),
-    readFile("components/mission-control/mission-control-shell.tsx", "utf8"),
-    readFile("components/operations/operations-shell.tsx", "utf8")
+    readFile("app/api/workspaces/route.ts", "utf8"),
+    readFile("components/mission-control/mission-control-shell.tsx", "utf8")
   ]);
-
-  assert.match(wrapperSource, /if \(!props\.workspaceEditId\)/);
-  assert.match(wrapperSource, /<CreateWorkspaceExperience/);
-  assert.match(source, /fetch\("\/api\/workspaces\/creation-runs"/);
-  assert.match(source, /function buildUrlSource\(draft: SourceDraft\)/);
-  assert.match(source, /const pendingSourceResult = sourceDraft\.value\.trim\(\) \? buildUrlSource\(sourceDraft\) : null/);
-  assert.match(source, /const nextSources = pendingSource \? \[\.\.\.sources, pendingSource\] : sources/);
-  assert.match(source, /const runSources = setupNoteSource \? \[\.\.\.nextSources, setupNoteSource\] : nextSources/);
-  assert.match(source, /formData\.set\("sources", JSON\.stringify\(runSources\)\)/);
-  assert.match(source, /pollCreationRun\(initial\.runId, controller, initial, runSources\)/);
-  assert.match(source, /Why this agent/);
-  assert.match(source, /Sources analyzed/);
-  assert.match(source, /Trigger:/);
-  assert.match(source, /Outputs:/);
-  assert.match(source, /Skills/);
-  assert.match(source, /Tools/);
-  assert.match(source, /fetch\(`\/api\/workspaces\/creation-runs\/\$\{runId\}\?afterSequence=/);
-  assert.match(source, /fetch\(`\/api\/workspaces\/creation-runs\/\$\{runId\}\/cancel`/);
-  assert.match(source, /fetch\(`\/api\/workspaces\/creation-runs\/\$\{creationRun\.runId\}\/revise`/);
-  assert.match(source, /WORKSPACE_KNOWLEDGE_FILE_ACCEPT/);
-  assert.match(source, /Project context/);
-  assert.match(source, /Included from your project/);
-  assert.match(source, /workspace-architect-chip-enter/);
-  assert.match(source, /import \{ PikoLoader \} from "@\/components\/ui\/piko-loader"/);
-  assert.match(source, /<PikoLoader/);
-  assert.match(source, /CreationProgressView/);
-  assert.match(source, /WorkspaceReadyView/);
-  assert.match(source, /What came online/);
-  assert.match(source, /Finish setup when ready/);
-  assert.match(source, /Background learning is on/);
-  assert.match(source, /Minimize workspace creation/);
-  assert.match(activitySource, /Reopen workspace creation/);
-  assert.match(activitySource, /creation-runs\/\$\{encodeURIComponent\(minimizedRunId\)\}/);
-  assert.match(activitySource, /workspaceCreationReopen/);
-  assert.match(activitySource, /requestWorkspaceCreationReopen/);
-  assert.match(activitySource, /clearWorkspaceCreationMinimizedRun/);
-  assert.match(activitySource, /bottom-\[calc\(max\(1rem,env\(safe-area-inset-bottom\)\)\+3\.5rem\)\]/);
-  assert.match(intelligenceIndicatorSource, /fixed inset-x-0 bottom-\[max\(1rem,env\(safe-area-inset-bottom\)\)\]/);
-  assert.doesNotMatch(intelligenceIndicatorSource, /fixed right-4 top-4/);
-  assert.match(layoutSource, /WorkspaceCreationActivityIndicator/);
-  assert.match(shellSource, /workspaceCreationReopen/);
-  assert.match(shellSource, /workspaceCreationReopenEvent/);
-  assert.match(shellSource, /event\.preventDefault\(\)/);
-  assert.match(shellSource, /creationReopenRequest/);
-  assert.match(operationsShellSource, /WorkspaceIntelligenceStatusIndicator/);
-  assert.match(operationsShellSource, /creationReviewRunId=\{workspaceCreationReviewRunId\}/);
-  assert.match(source, /reopenRequest/);
-  assert.match(source, /persistWorkspaceCreationMinimizedRun/);
-  assert.match(source, /readWorkspaceCreationMinimizedRunId/);
-  assert.match(source, /onOutsideInteraction/);
-  assert.match(source, /fetch\("\/api\/workspaces\/provision"/);
-  assert.doesNotMatch(source, /workspace-progress-shimmer/);
-  assert.match(source, /isProvisioningStarting/);
-  assert.match(source, /provisioningStarting/);
-  assert.doesNotMatch(source, /66 \+ Math\.round/);
-  assert.match(source, /Setting up your workspace…/);
-  assert.match(source, /Working for/);
-  assert.match(source, /Workspace creation progress/);
-  assert.doesNotMatch(source, /Live provisioning signals/);
-  assert.match(source, /Open Workspace/);
-  assert.match(source, /Close workspace ready screen/);
-  assert.match(source, /onClick=\{\(\) => handleDialogOpenChange\(false\)\}/);
-  assert.match(source, /if \(!nextOpen && \(provisioningRun\?\.state === "ready" \|\| provisioningRun\?\.state === "partial"\)\)/);
-  assert.match(source, /const recoverProvisioningRun = async/);
-  assert.match(source, /const recoveredProvisioning = await recoverProvisioningRun\(activeRun\)/);
-  assert.match(source, />Minimize</);
-  assert.match(source, /canProvisionBlueprint/);
-  assert.doesNotMatch(source, /setProgressPhase/);
-  assert.doesNotMatch(source, /activeStage === "review-preparation"/);
-  assert.match(source, /Architecture generated from partial project context/);
-  assert.match(source, /Start over/);
-  assert.match(source, /const \[isStartingOver, setIsStartingOver\]/);
-  assert.match(source, /if \(!creationRun\) \{\s*resetCreationState\(\);\s*return;/);
-  assert.match(source, /creation-runs\/\$\{creationRun\.runId\}\/abandon/);
-  assert.match(source, /startOverError/);
-  assert.match(source, /View project evidence/);
-  assert.match(source, /View workspace plan/);
-  assert.match(source, /ReviewStatusCard/);
-  assert.match(source, /onOpenModelSetup/);
-  assert.doesNotMatch(source, /Project highlights/);
-  assert.doesNotMatch(source, /Workspace provisioning needs attention/);
-  assert.doesNotMatch(source, /View workspace document proposals/);
-  assert.doesNotMatch(source, /AI project intelligence unavailable/);
-  assert.match(source, /provisioningRun\?\.state === "ready" \|\| provisioningRun\?\.state === "partial"/);
-  assert.match(source, /window\.setInterval\(updateClock, 1_000\)/);
-  assert.doesNotMatch(source, /setInterval\([^)]*2[,_]?400/);
-  assert.doesNotMatch(source, /Marketing intent|Management intent|Autonomous operation/);
-  assert.doesNotMatch(source, /briefSignals/);
-  assert.doesNotMatch(source, /file\.text\(/);
-  assert.doesNotMatch(source, /documents: knowledgePayload/);
-  assert.doesNotMatch(source, /fetch\(`\/api\/planner/);
-  assert.match(contextRoute, /validateWorkspaceCreationUploadMetadata/);
-  assert.match(contextRoute, /content-length/);
-  assert.match(contextRoute, /readWorkspaceCreationFileWithinLimits/);
-  assert.ok(contextRoute.indexOf("contentLengthHeader") < contextRoute.indexOf("const body = await readWorkspaceCreationRequestBodyWithinLimit"));
-  assert.ok(contextRoute.indexOf("validateWorkspaceCreationUploadMetadata(files") < contextRoute.indexOf("readWorkspaceCreationFileWithinLimits(\n"));
+  assert.match(wrapper, /if \(!props\.workspaceEditId\)/);
+  assert.match(wrapper, /<CreateWorkspaceExperience/);
+  assert.match(source, /experience: "manager-first"/);
+  assert.match(source, /fetch\("\/api\/workspaces"/);
+  assert.match(source, /!payload.nativeConfirmed/);
+  assert.match(source, /onWorkspaceCreated\(result\)/);
+  assert.doesNotMatch(source, /\/api\/workspaces\/(creation-runs|provision|architect)/);
+  assert.match(route, /buildWorkspaceManagerCreationInput\(workspaceManagerCreationSchema.parse\(body\)\)/);
+  assert.match(route, /productPermission: "workspace.manage"/);
+  assert.match(shell, /onCreateWorkspace=\{openFirstWorkspace\}/);
+  assert.match(shell, /openWorkspaceOnCanvas\(result.workspaceId/);
 });
 
 test("Architect API routes use workspace authorization and never provision the final workspace", async () => {

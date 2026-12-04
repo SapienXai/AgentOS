@@ -69,6 +69,7 @@ export type AgentToolPolicyInput = {
   fs?: {
     workspaceOnly?: boolean;
   } | null;
+  openclaw?: { autoApproveChanges: false };
 };
 
 export type AgentSandboxMode = "off" | "non-main" | "all";
@@ -2244,7 +2245,7 @@ export interface WorkspaceCreateInput {
   creation?: WorkspaceCreationContext;
 }
 
-export type WorkspaceCreationSource = "api" | "quick-create" | "launchpad" | "planner-deploy" | "planner-runtime";
+export type WorkspaceCreationSource = "api" | "quick-create" | "launchpad" | "planner-deploy" | "planner-runtime" | "manager-first";
 
 export interface WorkspaceCreationContext {
   source: WorkspaceCreationSource;

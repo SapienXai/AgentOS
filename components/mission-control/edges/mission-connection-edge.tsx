@@ -1,6 +1,6 @@
 "use client";
 
-import { BaseEdge, type Edge, type EdgeProps, getSimpleBezierPath } from "@xyflow/react";
+import { BaseEdge, Position, type Edge, type EdgeProps, getBezierPath, getSimpleBezierPath, useStore } from "@xyflow/react";
 import type { CSSProperties } from "react";
 
 import type { MissionEdgeData } from "@/components/mission-control/canvas-types";
@@ -10,6 +10,7 @@ type MissionEdge = Edge<MissionEdgeData, "simplebezier">;
 
 export function MissionConnectionEdge({
   id,
+  source,
   sourceX,
   sourceY,
   sourcePosition,
@@ -23,13 +24,21 @@ export function MissionConnectionEdge({
   markerEnd,
   interactionWidth = 28
 }: EdgeProps<MissionEdge>) {
-  const [edgePath] = getSimpleBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
+  const anchor = data?.managerAnchor;
+  const managerNode = useStore((state) => anchor ? state.nodeLookup.get(source) : undefined);
+  const box = managerNode?.internals.positionAbsolute;
+  const width = managerNode?.measured.width;
+  const height = managerNode?.measured.height;
+  const [edgePath] = anchor && box && width && height ? getBezierPath({
+    sourceX: box.x + (anchor === "left" ? 0 : anchor === "right" ? width : width / 2),
+    sourceY: box.y + (anchor === "top" ? 0 : anchor === "bottom" ? height : height / 2),
+    sourcePosition: { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right }[anchor],
     targetX,
     targetY,
-    targetPosition
+    targetPosition,
+    curvature: 0.3
+  }) : getSimpleBezierPath({
+    sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition
   });
 
   const composerFocused = Boolean(data?.composerFocused);
@@ -107,7 +116,7 @@ export function MissionConnectionEdge({
           selected && "mission-edge__path--selected"
         )}
         interactionWidth={interactionWidth}
-        markerEnd={surfaceTether ? undefined : markerEnd}
+        markerEnd={surfaceTether || anchor || data?.taskConnection ? undefined : markerEnd}
         style={coreStyle}
       />
       {observedActivity ? (

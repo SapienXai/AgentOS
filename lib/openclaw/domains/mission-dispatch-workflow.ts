@@ -7,6 +7,7 @@ import { DEFAULT_TASK_THINKING, findTaskReasoningModel, readTaskThinkingRejectio
 import { classifyNativeMutationError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { getOpenClawCapabilityMatrix } from "@/lib/openclaw/application/capability-matrix-service";
+import { withLifecycleOperationLock } from "@/lib/openclaw/application/lifecycle-operation-store";
 import { renderWorkspaceSurfaceCoordinationMarkdownForAgent } from "@/lib/openclaw/surface-coordination";
 import {
   createMissionDispatchRecord,
@@ -76,6 +77,13 @@ export async function submitMissionDispatch(
   gatewayOptions: OpenClawCommandOptions = {}
 ): Promise<MissionResponse> {
   const requestId = input.requestId?.trim() || null;
+  if (requestId?.startsWith("workspace-manager:")) {
+    return withLifecycleOperationLock({
+      kind: "mission.dispatch",
+      targetId: requestId,
+      run: () => submitMissionDispatchOnce(input, deps, gatewayOptions)
+    });
+  }
   return withRequestIdSubmissionLock(requestId, () => submitMissionDispatchOnce(input, deps, gatewayOptions));
 }
 
@@ -236,6 +244,7 @@ async function submitMissionDispatchOnce(
   const sessionKey = executionMode === "standard"
     ? buildAgentSessionKey(agentId, dispatchRecord.id)
     : null;
+  const sessionLabel = `${mission.split("\n", 1)[0].trim().slice(0, 49)} · ${dispatchRecord.id.slice(-8)}`;
   if (sessionKey) {
     dispatchRecord = { ...dispatchRecord, sessionKey };
   }
@@ -308,7 +317,7 @@ async function submitMissionDispatchOnce(
           cwd: missionWorkspace!.path,
           worktree: true,
           idempotencyKey: dispatchRecord.id,
-          label: mission.slice(0, 60)
+          label: sessionLabel
         },
         { ...gatewayOptions, timeoutMs: 60_000 }
       );
@@ -386,7 +395,7 @@ async function submitMissionDispatchOnce(
           agentId,
           key: sessionKey,
           idempotencyKey: dispatchRecord.id,
-          label: mission.slice(0, 60)
+          label: sessionLabel
         },
         { ...gatewayOptions, timeoutMs: 30_000, allowCliFallback: false }
       );

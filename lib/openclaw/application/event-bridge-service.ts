@@ -49,6 +49,8 @@ const HUMAN_CONTROL_ATTENTION_EVENTS = new Set([
   "exec.approval.resolved",
   "plugin.approval.requested",
   "plugin.approval.resolved",
+  "openclaw.approval.requested",
+  "openclaw.approval.resolved",
   "question.requested",
   "question.resolved",
   "task.suggestion",
@@ -286,6 +288,8 @@ function isCapabilityFactChange(frame: GatewayEventFrame) {
     "exec.approval.resolved",
     "plugin.approval.requested",
     "plugin.approval.resolved",
+    "openclaw.approval.requested",
+    "openclaw.approval.resolved",
     "question.requested",
     "question.resolved",
     "task.suggestion"

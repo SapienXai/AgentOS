@@ -57,7 +57,24 @@ import { isSystemOwnedMonitorTask } from "@/lib/openclaw/domains/operation-task-
 import type { MissionControlSnapshot, WorkItemRecord } from "@/lib/agentos/contracts";
 import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-types";
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
+import type { ManagerActionDispatch } from "@/components/mission-control/workspace-manager-actions";
 import { cn } from "@/lib/utils";
+
+function frameCompactWorkspace(
+  flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
+  container: HTMLDivElement | null
+) {
+  const workspace = flow?.getNodes().find((node) => node.type === "workspace" && node.data.managerCanvas);
+  if (!flow || !container || !workspace) return false;
+  const width = workspace.width ?? 340;
+  const zoom = Math.min(0.96, (container.clientWidth - 24) / width);
+  void flow.setViewport({
+    x: (container.clientWidth - width * zoom) / 2 - workspace.position.x * zoom,
+    y: 56 - workspace.position.y * zoom,
+    zoom
+  });
+  return true;
+}
 
 export function MissionCanvas({
   snapshot,
@@ -103,6 +120,7 @@ export function MissionCanvas({
   onInspectTask,
   onActiveTaskCardChange,
   onReviewTask,
+  onManagerAction,
   onSelectNode,
   onCanvasNodePointerDownCapture,
   className
@@ -150,6 +168,7 @@ export function MissionCanvas({
   onInspectTask: NonNullable<TaskNodeData["onInspect"]>;
   onActiveTaskCardChange: NonNullable<TaskNodeData["onActiveCardChange"]>;
   onReviewTask: (task: WorkItemRecord) => void;
+  onManagerAction?: (event: ManagerActionDispatch) => void;
   onSelectNode: (nodeId: string) => void;
   onCanvasNodePointerDownCapture?: () => void;
   className?: string;
@@ -177,11 +196,21 @@ export function MissionCanvas({
   const [backgroundActivityVisibility, setBackgroundActivityVisibility] = useState<Record<string, boolean>>({});
   const [workspaceTaskCardFiltersHydrated, setWorkspaceTaskCardFiltersHydrated] = useState(false);
   const [openWorkspaceMenu, setOpenWorkspaceMenu] = useState<WorkspaceMenuState | null>(null);
-  const canvasScopeKey = focusedAgentId
+  const [compactManagerCanvas, setCompactManagerCanvas] = useState(false);
+  const canvasScope = focusedAgentId
     ? `focus:${focusedAgentId}`
     : activeWorkspaceId
       ? `workspace:${activeWorkspaceId}`
       : "all";
+  const canvasScopeKey = compactManagerCanvas ? `${canvasScope}:compact` : canvasScope;
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 680px)");
+    function update() { setCompactManagerCanvas(query.matches); }
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -284,7 +313,9 @@ export function MissionCanvas({
     openWorkspaceMenu,
     handleWorkspaceMenuChange,
     backgroundActivityVisibility,
-    handleBackgroundActivityChange
+    handleBackgroundActivityChange,
+    onManagerAction,
+    compactManagerCanvas
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
@@ -301,7 +332,8 @@ export function MissionCanvas({
 
     setNodes((previousNodes) =>
       previousNodes.map((node) => {
-        if (node.type === "workspace" || node.type === "surface-module") {
+        if ((node.type !== "agent" && node.type !== "task") ||
+            (node.type === "task" && node.data.workspaceManagedPosition)) {
           return node;
         }
 
@@ -387,7 +419,9 @@ export function MissionCanvas({
       openWorkspaceMenu,
       handleWorkspaceMenuChange,
       backgroundActivityVisibility,
-      handleBackgroundActivityChange
+      handleBackgroundActivityChange,
+      onManagerAction,
+      compactManagerCanvas
     );
     const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
     lastCanvasScopeKeyRef.current = canvasScopeKey;
@@ -452,6 +486,8 @@ export function MissionCanvas({
     openWorkspaceMenu,
     handleWorkspaceMenuChange,
     relativeTimeReferenceMs,
+    onManagerAction,
+    compactManagerCanvas,
     canvasScopeKey,
     setEdges,
     setNodes
@@ -620,6 +656,7 @@ export function MissionCanvas({
         }
       }
 
+      if (compactManagerCanvas && frameCompactWorkspace(reactFlow, containerRef.current)) return;
       reactFlow?.fitView({
         padding: focusedAgentId ? 0.2 : 0.14,
         duration: 500,
@@ -628,7 +665,7 @@ export function MissionCanvas({
     }, 0);
 
     return () => clearTimeout(timeoutId);
-  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey]);
+  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, compactManagerCanvas]);
 
   useEffect(() => {
     if (!recentDispatchId || handledDispatchIdsRef.current.has(recentDispatchId)) {
@@ -724,7 +761,7 @@ export function MissionCanvas({
 
     let fitTimeoutId: ReturnType<typeof setTimeout> | null = null;
     const observer = new ResizeObserver(() => {
-      if (!reactFlowRef.current || nodes.length === 0) {
+      if (!reactFlowRef.current?.getNodes().length) {
         return;
       }
 
@@ -733,6 +770,7 @@ export function MissionCanvas({
       }
 
       fitTimeoutId = setTimeout(() => {
+        if (compactManagerCanvas && frameCompactWorkspace(reactFlowRef.current, container)) return;
         reactFlowRef.current?.fitView({ padding: 0.14, duration: 260, maxZoom: 0.9 });
       }, 90);
     });
@@ -746,7 +784,7 @@ export function MissionCanvas({
         clearTimeout(fitTimeoutId);
       }
     };
-  }, [nodes.length]);
+  }, [compactManagerCanvas]);
 
   useEffect(() => {
     if (!hasHydratedPersistedNodePositionsRef.current) {
@@ -796,6 +834,7 @@ export function MissionCanvas({
   }, [focusedAgentId]);
 
   const zoomPercent = Math.round(canvasZoom * 100);
+  const managerListNodes = nodes.filter((node) => node.type === "manager-action" || (node.type === "task" && node.data.managerSlot));
 
   return (
     <div ref={containerRef} className={cn("relative h-full w-full", className)}>
@@ -822,7 +861,7 @@ export function MissionCanvas({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={(_, node) => {
-          if (node.type === "surface-module") {
+          if (node.type === "surface-module" || node.type === "manager-action") {
             return;
           }
 
@@ -849,6 +888,25 @@ export function MissionCanvas({
         proOptions={{ hideAttribution: true }}
         className="h-full w-full rounded-[inherit]"
       />
+      {managerListNodes.length > 0 ? (
+        <details
+          key={activeWorkspaceId ?? "manager-actions"}
+          className="absolute bottom-20 left-4 z-20 max-h-[55%] w-fit max-w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-border bg-card text-sm text-foreground shadow-lg lg:bottom-5 lg:left-auto lg:right-20"
+        >
+          <summary className="flex min-h-11 cursor-pointer items-center px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-500">Workspace actions</summary>
+          <ul className="min-w-[210px] border-t border-border p-1">
+            {managerListNodes.map((node) => {
+              if (node.type === "manager-action") {
+                const { action, agentId, workspaceId, disabled, onRequest } = node.data;
+                return <li key={node.id}><button type="button" disabled={disabled} className="min-h-11 w-full rounded-lg px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-60" onClick={() => onRequest({ action, agentId, workspaceId })}>{action.title}</button></li>;
+              }
+              if (node.type !== "task") return null;
+              const { task } = node.data;
+              return <li key={node.id}><button type="button" className="block min-h-11 w-full rounded-lg px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-violet-500" onClick={() => onInspectTask(task, "overview")}>{task.title} <span className="block text-xs capitalize text-muted-foreground">{task.status}</span></button></li>;
+            })}
+          </ul>
+        </details>
+      ) : null}
       <div
         className={cn(
           "nodrag nopan absolute bottom-5 z-20 flex items-center overflow-hidden rounded-xl border p-1 shadow-[0_12px_30px_rgba(0,0,0,0.20)] backdrop-blur-xl transition-[left] duration-500",

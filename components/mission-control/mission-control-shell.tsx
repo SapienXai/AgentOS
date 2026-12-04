@@ -48,12 +48,6 @@ import { useMissionControlTaskActions } from "@/components/mission-control/use-m
 import { useMissionControlWorkspaceActions } from "@/components/mission-control/use-mission-control-workspace-actions";
 import { useTaskReviewWorkflow } from "@/components/mission-control/use-task-review-workflow";
 import { WorkspaceAccountsDialog } from "@/components/mission-control/workspace-accounts-dialog";
-import { WorkspaceIntelligenceStatusIndicator } from "@/components/mission-control/workspace-intelligence-status-indicator";
-import {
-  workspaceCreationReopenEvent,
-  type WorkspaceCreationReopenDetail
-} from "@/components/mission-control/workspace-creation-activity";
-import { resolveSuggestedAgentModelId } from "@/components/mission-control/create-agent-dialog.utils";
 import {
   buildPendingAgentsForWorkspaceResult,
   parsePendingAgentProjections,
@@ -69,7 +63,10 @@ import { ConnectAccountWizard } from "@/components/operations/accounts/accounts-
 import dynamic from "next/dynamic";
 import { toast } from "@/components/ui/sonner";
 import { useSurfaceTheme } from "@/components/ui/surface-theme-provider";
+import { useInstanceProtection } from "@/components/auth/instance-protection-provider";
 import { useMissionControlData } from "@/hooks/use-mission-control-data";
+import { getManagerActionRequestId, type ManagerActionDispatch } from "@/components/mission-control/workspace-manager-actions";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { resolveTaskWorkspaceId } from "@/components/mission-control/canvas.graph";
 import type { OptimisticMissionTask } from "@/components/mission-control/mission-control-shell.utils";
 import {
@@ -83,16 +80,15 @@ import {
   findReplacementTaskForOptimisticTask,
   readPendingMissionRequests,
   removePendingMissionRequest,
-  buildLaunchpadWorkspaceHandoffProgress,
+  writePendingMissionRequest,
+  type PendingMissionRequest,
   hasCompleteAgentOSWorkspaceSnapshot,
   hasAgentOSWorkspaceSetup,
   hasProjectWorkspace,
   isDirectChatRuntime,
   isTaskHiddenByPreferences,
   mergeSnapshotWithOptimisticTasks,
-  resolveLaunchpadWorkspaceSetupReadiness,
   resolveGatewayDraft,
-  describeLaunchpadWorkspaceSetupReadiness,
   resolveModelOnboardingActionCopy,
   resolveModelOnboardingStartPhase,
   resolveOnboardingAction,
@@ -120,11 +116,6 @@ import {
 } from "@/components/mission-control/openclaw-onboarding.utils";
 import { compactPath } from "@/lib/openclaw/presenters";
 import { compareVersionStrings } from "@/lib/openclaw/domains/control-plane-normalization";
-import { consumeNdjsonStream } from "@/lib/ndjson";
-import {
-  buildWorkspaceCreateProgressTemplate,
-  createPendingOperationProgressSnapshot
-} from "@/lib/openclaw/operation-progress";
 import {
   isOpenClawOnboardingModelReady as resolveOpenClawModelReady,
   isOpenClawOnboardingSystemReady as resolveOpenClawSystemReady
@@ -144,14 +135,12 @@ import type {
   OpenClawOnboardingPhase,
   OpenClawOnboardingStreamEvent,
   OpenClawThinkingLevel,
-  OperationProgressSnapshot,
   ResetPreview,
   ResetFailureClass,
   ResetStreamEvent,
   ResetTarget,
   OpenClawUpdateStreamEvent,
   WorkspaceCreateResult,
-  WorkspaceCreateStreamEvent,
   WorkspacePlanDeployResult,
   WorkItemRecord
 } from "@/lib/agentos/contracts";
@@ -210,13 +199,10 @@ type ModelOnboardingRunOptions = {
   verifyProvider?: AddModelsProviderId;
 };
 type InspectorScopeShortcut = "workspace" | "agent" | "tasks";
-type WorkspaceCreationReopenRequest = WorkspaceCreationReopenDetail & { nonce: number };
 
 const modelAuthTerminalAutoOpenCooldownMs = 2 * 60 * 1000;
 const modelAuthStatusPollDelaysMs = [4_000, 8_000, 15_000, 30_000, 45_000, 60_000];
 const chatGptStatusRetryDelaysMs = [0, 500, 1_000, 2_000, 4_000, 8_000];
-const launchpadWorkspaceHandoffPollDelaysMs = [0, 800, 1_200, 1_800, 2_600, 3_600, 5_000, 6_500];
-const launchpadWorkspaceHandoffSuccessPauseMs = 450;
 const openClawCapabilityDiffStorageKey = "agentos:last-openclaw-capability-diff";
 const openClawCertificationScorecardStorageKey = "agentos:last-openclaw-certification-scorecard";
 const useIsomorphicLayoutEffect = typeof globalThis.window === "undefined" ? useEffect : useLayoutEffect;
@@ -319,7 +305,6 @@ export function MissionControlShell({
   const [recentCreatedAgentId, setRecentCreatedAgentId] = useState<string | null>(null);
   const [pendingCreatedAgents, setPendingCreatedAgents] = useState<PendingAgentProjection[]>(loadPendingAgentProjections);
   const [pendingWorkspaceCreations, setPendingWorkspaceCreations] = useState<PendingWorkspaceMenuEntry[]>([]);
-  const [workspaceCreationReviewRunId, setWorkspaceCreationReviewRunId] = useState<string | null>(null);
   const [agentCreationWarnings, setAgentCreationWarnings] = useState<Record<string, string>>({});
   const [isSidebarOpenState, setIsSidebarOpen] = useState(false);
   const { isSidebarPinned, setIsSidebarPinned } = useSidebarPinning();
@@ -450,11 +435,6 @@ export function MissionControlShell({
     setResetConfirmText,
     resetResetDialogState
   } = useMissionControlResetState();
-  const [launchpadWorkspaceCreateRunState, setLaunchpadWorkspaceCreateRunState] = useState<OperationRunState>("idle");
-  const [launchpadWorkspaceCreateProgress, setLaunchpadWorkspaceCreateProgress] =
-    useState<OperationProgressSnapshot | null>(null);
-  const [launchpadWorkspaceCreateTarget, setLaunchpadWorkspaceCreateTarget] =
-    useState<WorkspaceCreateResult | null>(null);
   const recentCreatedAgentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const agentCreationWarningTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const [gatewayDraft, setGatewayDraft] = useState(() => resolveGatewayDraft(initialSnapshot));
@@ -535,6 +515,7 @@ export function MissionControlShell({
     window.localStorage.setItem(openClawCertificationScorecardStorageKey, JSON.stringify(updateCertificationScorecard));
   }, [updateCertificationScorecard]);
   const router = useRouter();
+  const { status: protectionStatus } = useInstanceProtection();
   const [selectedOnboardingModelId, setSelectedOnboardingModelId] = useState<string>("");
   const [selectedOnboardingThinking, setSelectedOnboardingThinking] = useState<OpenClawThinkingLevel>(ONBOARDING_DEFAULT_THINKING);
   const [discoveredModels, setDiscoveredModels] = useState<DiscoveredModelCandidate[]>([]);
@@ -585,8 +566,6 @@ export function MissionControlShell({
     isSidebarPinned || isSidebarCreateAgentDialogOpen || isSidebarAgentActionModalOpen;
 
   const [pendingWorkspaceOpenId, setPendingWorkspaceOpenId] = useState<string | null>(null);
-  const [workspaceCreationReopenRequest, setWorkspaceCreationReopenRequest] =
-    useState<WorkspaceCreationReopenRequest | null>(null);
   const [loadedWorkspaceSelectionRoot, setLoadedWorkspaceSelectionRoot] = useState<string | null>(null);
   const fallbackSnapshotRecoveryKeyRef = useRef<string | null>(null);
   const hydratedOnboardingModelIdRef = useRef<string | null>(null);
@@ -662,8 +641,8 @@ export function MissionControlShell({
       ...current
     ]);
     const selectedRequest = restoredTasks[0];
-    if (selectedRequest) {
-      if (selectedRequest.task.workspaceId) setActiveWorkspaceId(selectedRequest.task.workspaceId);
+    if (selectedRequest && !selectedRequest.requestId.startsWith("workspace-manager:")) {
+      if (!activeWorkspaceId && selectedRequest.task.workspaceId) setActiveWorkspaceId(selectedRequest.task.workspaceId);
       if (!selectedNodeId) {
         selectNode(selectedRequest.task.id);
         setIsInspectorOpen(true);
@@ -737,7 +716,7 @@ export function MissionControlShell({
         })
         .catch(() => undefined);
     }
-  }, [refreshSnapshot, selectNode, selectedNodeId, setActiveWorkspaceId, setIsInspectorOpen, setOptimisticMissionTasks, setRecentDispatchId, snapshot]);
+  }, [activeWorkspaceId, refreshSnapshot, selectNode, selectedNodeId, setActiveWorkspaceId, setIsInspectorOpen, setOptimisticMissionTasks, setRecentDispatchId, snapshot]);
 
   const selectedWorkspace = selectedNodeId
     ? uiSnapshot.workspaces.find((workspace) => workspace.id === selectedNodeId) ?? null
@@ -1023,50 +1002,10 @@ export function MissionControlShell({
     if (isWorkspaceWizardOpen) setHasOpenedWorkspaceWizard(true);
   }, [isWorkspaceWizardOpen]);
 
-  const openWorkspaceUpdateReview = useCallback((creationRunId: string) => {
-    setWorkspaceCreationReviewRunId(creationRunId);
-    openWorkspaceWizard("basic");
-  }, [openWorkspaceWizard]);
-  const reopenWorkspaceCreation = useCallback((runId?: string | null) => {
-    const normalizedRunId = runId?.trim() || null;
-    setWorkspaceCreationReviewRunId(null);
-    setWorkspaceCreationReopenRequest(
-      normalizedRunId
-        ? { runId: normalizedRunId, nonce: Date.now() }
-        : null
-    );
-    openWorkspaceWizard("basic");
-  }, [openWorkspaceWizard]);
-  const handleWorkspaceWizardOpenChangeWithReview = useCallback((nextOpen: boolean) => {
-    if (!nextOpen) {
-      setIsFirstWorkspace(false);
-      setWorkspaceCreationReviewRunId(null);
-      setWorkspaceCreationReopenRequest(null);
-    }
+  const handleWorkspaceWizardChange = useCallback((nextOpen: boolean) => {
+    if (!nextOpen) setIsFirstWorkspace(false);
     handleWorkspaceWizardOpenChange(nextOpen);
   }, [handleWorkspaceWizardOpenChange]);
-
-  useEffect(() => {
-    const handleWorkspaceCreationReopen = (event: Event) => {
-      event.preventDefault();
-      const detail = (event as CustomEvent<WorkspaceCreationReopenDetail>).detail;
-      reopenWorkspaceCreation(detail?.runId);
-    };
-
-    window.addEventListener(workspaceCreationReopenEvent, handleWorkspaceCreationReopen);
-    return () => window.removeEventListener(workspaceCreationReopenEvent, handleWorkspaceCreationReopen);
-  }, [reopenWorkspaceCreation]);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (!url.searchParams.has("workspaceCreationReopen")) {
-      return;
-    }
-
-    reopenWorkspaceCreation();
-    url.searchParams.delete("workspaceCreationReopen");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [reopenWorkspaceCreation]);
   const settingsRef = useRef<HTMLDivElement | null>(null);
   const canvasNodeInteractionActiveRef = useRef(false);
   const pendingComposerBlurRef = useRef(false);
@@ -1262,8 +1201,10 @@ export function MissionControlShell({
       ]);
     }
 
+    setIsInspectorOpen(false);
     openWorkspaceOnCanvas(result.workspaceId, { markPending: true });
-  }, [openWorkspaceOnCanvas]);
+    void refreshSnapshot({ force: true }).catch(() => null);
+  }, [openWorkspaceOnCanvas, refreshSnapshot]);
 
   const handleWorkspaceCreationStarted = useCallback((workspace: { id: string; name: string; createdAt: number }) => {
     setPendingWorkspaceCreations([{
@@ -1595,9 +1536,14 @@ export function MissionControlShell({
 
     const workspaceSelectionStorageKey = buildWorkspaceSelectionStorageKey(workspaceRoot);
     const storedWorkspaceId = globalThis.sessionStorage?.getItem(workspaceSelectionStorageKey) ?? null;
+    const requestedWorkspaceId = new URLSearchParams(window.location.search).get("workspaceId");
+    if (requestedWorkspaceId && !hasReceivedLiveSnapshot &&
+        !snapshot.workspaces.some((workspace) => workspace.id === requestedWorkspaceId)) return;
     const resolvedWorkspaceId = resolveWorkspaceSelection(
       snapshot.workspaces.map((workspace) => workspace.id),
-      storedWorkspaceId,
+      requestedWorkspaceId && snapshot.workspaces.some((workspace) => workspace.id === requestedWorkspaceId)
+        ? requestedWorkspaceId
+        : storedWorkspaceId,
       resolveDefaultWorkspaceId(snapshot)
     );
 
@@ -1607,8 +1553,14 @@ export function MissionControlShell({
     }
 
     setLoadedWorkspaceSelectionRoot(workspaceRoot);
+    if (requestedWorkspaceId) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("workspaceId");
+      window.history.replaceState(window.history.state, "", url);
+    }
   }, [
     activeWorkspaceId,
+    hasReceivedLiveSnapshot,
     loadedWorkspaceSelectionRoot,
     snapshot.diagnostics.loaded,
     snapshot.diagnostics.rpcOk,
@@ -1850,8 +1802,6 @@ export function MissionControlShell({
     setModelSwitchFeedback(initialModelSwitchFeedback);
     setShowOnboardingReadyState(false);
     setHasSeenMissionReady(false);
-    setLaunchpadWorkspaceCreateRunState("idle");
-    setLaunchpadWorkspaceCreateProgress(null);
     hydratedOnboardingModelIdRef.current = null;
   };
 
@@ -3189,9 +3139,6 @@ export function MissionControlShell({
     setIsOnboardingForcedOpen(false);
     setShowOnboardingReadyState(false);
     setIsOnboardingDismissed(true);
-    setLaunchpadWorkspaceCreateRunState("idle");
-    setLaunchpadWorkspaceCreateProgress(null);
-    setLaunchpadWorkspaceCreateTarget(null);
   }, [leaveSiwcOnboarding]);
 
   const beginSiwcOnboarding = () => {
@@ -3212,255 +3159,14 @@ export function MissionControlShell({
     openWorkspaceWizard("basic");
   }, [dismissOnboarding, openWorkspaceWizard]);
 
-  const verifyCreatedWorkspace = useCallback(async (result: WorkspaceCreateResult) => {
-    const live = await refreshSnapshot({ force: true });
-    return Boolean(live?.mode === "live" && resolveLaunchpadWorkspaceSetupReadiness(live, result).ready &&
-      result.agentIds.every(id => live.agents.some(agent => agent.id === id && agent.workspaceId === result.workspaceId)));
-  }, [refreshSnapshot]);
-
-  const testCreatedWorkspaceAgent = (result: WorkspaceCreateResult) => {
-    handleWorkspaceCreated(result);
-    if (!result.primaryAgentId) return;
-    inspectorChatEntryPointRef.current = "mission-control";
-    selectNode(result.primaryAgentId, "chat");
-    setIsInspectorOpen(true);
-  };
-
-  const waitForLaunchpadWorkspaceHandoff = useCallback(async (
-    result: WorkspaceCreateResult,
-    baseProgress: OperationProgressSnapshot | null
-  ) => {
-    let latestSnapshot: MissionControlSnapshot = snapshot;
-    let latestReadiness = resolveLaunchpadWorkspaceSetupReadiness(latestSnapshot, result);
-
-    setLaunchpadWorkspaceCreateProgress(
-      buildLaunchpadWorkspaceHandoffProgress({
-        progress: baseProgress,
-        readiness: latestReadiness,
-        state: latestReadiness.ready ? "ready" : "syncing"
-      })
-    );
-
-    for (const delayMs of launchpadWorkspaceHandoffPollDelaysMs) {
-      if (delayMs > 0) {
-        await wait(delayMs);
-      }
-
-      const refreshedSnapshot = await refreshSnapshot({ force: true }).catch(() => null);
-
-      if (refreshedSnapshot) {
-        latestSnapshot = refreshedSnapshot;
-      }
-
-      latestReadiness = resolveLaunchpadWorkspaceSetupReadiness(latestSnapshot, result);
-
-      setLaunchpadWorkspaceCreateProgress(
-        buildLaunchpadWorkspaceHandoffProgress({
-          progress: baseProgress,
-          readiness: latestReadiness,
-          state: latestReadiness.ready ? "ready" : "syncing"
-        })
-      );
-
-      if (latestReadiness.ready) {
-        return {
-          snapshot: latestSnapshot,
-          readiness: latestReadiness
-        };
-      }
-    }
-
-    const errorDetail = describeLaunchpadWorkspaceSetupReadiness(latestReadiness);
-    setLaunchpadWorkspaceCreateProgress(
-      buildLaunchpadWorkspaceHandoffProgress({
-        progress: baseProgress,
-        readiness: latestReadiness,
-        state: "error",
-        errorDetail
-      })
-    );
-
-    throw new Error(errorDetail);
-  }, [refreshSnapshot, snapshot]);
-
-  const finalizeLaunchpadWorkspaceCreate = useCallback(async (
-    result: WorkspaceCreateResult,
-    readySnapshot: MissionControlSnapshot
-  ) => {
-    const nextWorkspaceId =
-      readySnapshot.workspaces.some((workspace) => workspace.id === result.workspaceId)
-        ? result.workspaceId
-        : readySnapshot.workspaces[0]?.id ?? result.workspaceId;
-
-    setLaunchpadWorkspaceCreateRunState("success");
-    openWorkspaceOnCanvas(nextWorkspaceId, { markPending: true });
-    setSnapshot(readySnapshot);
-    await wait(launchpadWorkspaceHandoffSuccessPauseMs);
-    dismissOnboarding();
-
-    toast.success("Workspace ready.", {
-      description: `${result.agentIds.length} agent${result.agentIds.length === 1 ? "" : "s"} visible at ${result.workspacePath}`
-    });
-
-    if (result.warnings?.length) {
-      toast.message("Workspace created with a sync warning.", {
-        description: result.warnings[0]
-      });
-    }
-
-    if (result.kickoffError) {
-      toast.message("Workspace created, but kickoff needs attention.", {
-        description: result.kickoffError
-      });
-    }
-  }, [dismissOnboarding, openWorkspaceOnCanvas, setSnapshot]);
-
-  const runLaunchpadWorkspaceCreate = useCallback(async () => {
-    if (launchpadWorkspaceCreateRunState === "running") {
-      return null;
-    }
-
-    if (launchpadWorkspaceCreateRunState === "error" && launchpadWorkspaceCreateTarget) {
-      setIsOnboardingDismissed(false);
-      setIsOnboardingForcedOpen(true);
-      setLaunchpadWorkspaceCreateRunState("running");
-
-      try {
-        const handoff = await waitForLaunchpadWorkspaceHandoff(
-          launchpadWorkspaceCreateTarget,
-          launchpadWorkspaceCreateProgress
-        );
-        await finalizeLaunchpadWorkspaceCreate(launchpadWorkspaceCreateTarget, handoff.snapshot);
-        return launchpadWorkspaceCreateTarget;
-      } catch (error) {
-        setLaunchpadWorkspaceCreateRunState("error");
-        toast.error("Workspace setup needs attention.", {
-          description: error instanceof Error ? error.message : "AgentOS could not confirm the canvas handoff."
-        });
-        return null;
-      }
-    }
-
-    const targetModelId =
-      selectedOnboardingModelId.trim() ||
-      resolveSuggestedAgentModelId(snapshot, activeWorkspaceId) ||
-      null;
-
-    if (!targetModelId) {
-      toast.error("Choose a model first.", {
-        description: "OpenClaw needs a usable default model before it can create the first workspace."
-      });
-      return null;
-    }
-
-    let lastCreateProgress = createPendingOperationProgressSnapshot(
-      buildWorkspaceCreateProgressTemplate({
-        sourceMode: "empty",
-        agentCount: 1,
-        kickoffMission: true
-      })
-    );
-    let createdResultForError: WorkspaceCreateResult | null = null;
-
-    setIsOnboardingDismissed(false);
-    setIsOnboardingForcedOpen(true);
-    setLaunchpadWorkspaceCreateRunState("running");
-    setLaunchpadWorkspaceCreateTarget(null);
-    setLaunchpadWorkspaceCreateProgress(lastCreateProgress);
-
-    try {
-      const response = await fetch("/api/workspaces", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          name: "AgentOS Workspace",
-          brief: "First workspace created from the AgentOS launchpad.",
-          modelId: targetModelId,
-          thinking: selectedOnboardingThinking,
-          sourceMode: "empty",
-          template: "software",
-          teamPreset: "solo",
-          modelProfile: "balanced",
-          rules: {
-            workspaceOnly: true,
-            generateStarterDocs: true,
-            generateMemory: true,
-            kickoffMission: true
-          },
-          creation: {
-            source: "launchpad",
-            idempotencyKey: crypto.randomUUID()
-          },
-          stream: true
-        })
-      });
-
-      if (!response.ok) {
-        const result = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(result?.error || "OpenClaw could not create the workspace.");
-      }
-
-      let createdResult: WorkspaceCreateResult | null = null;
-      let createError: string | null = null;
-
-      await consumeNdjsonStream<WorkspaceCreateStreamEvent>(response, async (event) => {
-        if (event.type === "progress") {
-          lastCreateProgress = event.progress;
-          setLaunchpadWorkspaceCreateProgress(event.progress);
-          return;
-        }
-
-        if (event.progress) {
-          lastCreateProgress = event.progress;
-          setLaunchpadWorkspaceCreateProgress(event.progress);
-        }
-
-        if (event.ok) {
-          createdResult = event.result;
-        } else {
-          if (event.result) {
-            createdResult = event.result;
-          }
-          createError = event.error;
-        }
-      });
-
-      if (createError || !createdResult) {
-        if (createdResult) {
-          createdResultForError = createdResult;
-        }
-        throw new Error(createError || "OpenClaw could not create the workspace.");
-      }
-
-      const result = createdResult as WorkspaceCreateResult;
-      createdResultForError = result;
-      setLaunchpadWorkspaceCreateTarget(result);
-
-      const handoff = await waitForLaunchpadWorkspaceHandoff(result, lastCreateProgress);
-      await finalizeLaunchpadWorkspaceCreate(result, handoff.snapshot);
-
-      return result;
-    } catch (error) {
-      setLaunchpadWorkspaceCreateRunState("error");
-      const message = error instanceof Error ? error.message : "Unknown workspace error.";
-      toast.error(createdResultForError ? "Workspace setup needs attention." : "Workspace creation failed.", {
-        description: message
-      });
-      return null;
-    }
-  }, [
-    finalizeLaunchpadWorkspaceCreate,
-    launchpadWorkspaceCreateProgress,
-    launchpadWorkspaceCreateRunState,
-    launchpadWorkspaceCreateTarget,
-    activeWorkspaceId,
-    selectedOnboardingModelId,
-    selectedOnboardingThinking,
-    snapshot,
-    waitForLaunchpadWorkspaceHandoff
-  ]);
+  const openedInitialProjectForm = useRef(false);
+  useEffect(() => {
+    if (openedInitialProjectForm.current || mode !== "mission" || !protectionStatus?.credentialConfigured ||
+        !protectionStatus.authenticated || !hasReceivedLiveSnapshot || !isOpenClawOnboardingModelReady ||
+        hasWorkspaceSetup || isOnboardingForcedOpen || resumeSiwc) return;
+    openedInitialProjectForm.current = true;
+    openFirstWorkspace();
+  }, [hasReceivedLiveSnapshot, hasWorkspaceSetup, isOnboardingForcedOpen, isOpenClawOnboardingModelReady, mode, openFirstWorkspace, protectionStatus, resumeSiwc]);
 
   const openSetupWizard = (stage?: OnboardingWizardStage) => {
     const resolvedStage = resolveEffectiveWizardStage(
@@ -4245,7 +3951,6 @@ export function MissionControlShell({
 
   const settingsSystemOverlays = (
     <>
-      <WorkspaceIntelligenceStatusIndicator workspaceId={activeWorkspaceForDialogs?.id ?? null} surfaceTheme={surfaceTheme} onReviewUpdates={openWorkspaceUpdateReview} />
       {shouldShowOnboarding ? (
         <OpenClawOnboarding
           key={`onboarding-${onboardingSessionKey}`}
@@ -4314,31 +4019,26 @@ export function MissionControlShell({
           onContinueFromAi={continueFromAi}
           onEnterAgentOS={enterAgentOS}
           onSkipSetup={dismissOnboarding}
-          onCreateWorkspace={runLaunchpadWorkspaceCreate}
+          onCreateWorkspace={openFirstWorkspace}
           onContinueToModels={continueToModelSetup}
           onBackToSystem={() => setOnboardingStage("system")}
-          launchpadCreateProgress={launchpadWorkspaceCreateProgress}
-          launchpadCreateRunState={launchpadWorkspaceCreateRunState}
+          launchpadCreateProgress={null}
+          launchpadCreateRunState="idle"
         />
       ) : null}
 
       {(isWorkspaceWizardOpen || hasOpenedWorkspaceWizard) ? <WorkspaceWizardDialog
         firstWorkspace={isFirstWorkspace}
-        verifyWorkspace={verifyCreatedWorkspace}
-        onTestWorkspaceAgent={testCreatedWorkspaceAgent}
-        defaultModel={snapshot.diagnostics.modelReadiness.resolvedDefaultModel ?? workspaceModelCandidate}
         key={workspaceWizardEditId ? `workspace-edit:${workspaceWizardEditId}` : isFirstWorkspace ? "workspace-first-create" : "workspace-create"}
         open={isWorkspaceWizardOpen}
-        onOpenChange={handleWorkspaceWizardOpenChangeWithReview}
+        onOpenChange={handleWorkspaceWizardChange}
         initialMode={workspaceWizardInitialMode}
         workspaceEditId={workspaceWizardEditId}
         surfaceTheme={surfaceTheme}
         onOpenModelSetup={() => {
-          handleWorkspaceWizardOpenChangeWithReview(false);
+          handleWorkspaceWizardChange(false);
           openSetupWizard("models");
         }}
-        creationReviewRunId={workspaceCreationReviewRunId}
-        creationReopenRequest={workspaceCreationReopenRequest}
         snapshot={snapshot}
         onRefresh={refresh}
         onWorkspaceCreated={handleWorkspaceCreated}
@@ -4444,6 +4144,185 @@ export function MissionControlShell({
       />
     </>
   );
+
+  function handleMissionDispatchStart(event: PendingMissionRequest, inspect = true) {
+    const optimisticTask = createOptimisticMissionTaskRecord(event, snapshot);
+
+    setOptimisticMissionTasks((current) => [
+      optimisticTask,
+      ...current.filter((entry) => entry.requestId !== event.requestId)
+    ]);
+
+    if (!inspect) return;
+
+    if (event.workspaceId) {
+      setActiveWorkspaceId(event.workspaceId);
+    }
+
+    selectNode(optimisticTask.task.id);
+    setIsInspectorOpen(true);
+  }
+
+  function handleMissionDispatchFailure(requestId: string, message: string) {
+    removePendingMissionRequest(requestId);
+    setOptimisticMissionTasks((current) =>
+      current.map((entry) =>
+        entry.requestId === requestId
+          ? {
+              ...entry,
+              task: updateOptimisticMissionTask(entry.task, {
+                status: "stalled",
+                subtitle: message,
+                bootstrapStage: "stalled",
+                feedEvent: {
+                  id: `${entry.task.id}:failed:${Date.now()}`,
+                  kind: "warning",
+                  timestamp: new Date().toISOString(),
+                  title: "Dispatch failed",
+                  detail: message,
+                  isError: true
+                }
+              })
+            }
+          : entry
+      )
+    );
+  }
+
+  function handleMissionDispatchUncertain(requestId: string, message: string) {
+    setOptimisticMissionTasks((current) => current.map((entry) => entry.requestId !== requestId
+      ? entry
+      : {
+          ...entry,
+          task: updateOptimisticMissionTask(entry.task, {
+            status: "queued",
+            subtitle: "Admission is unconfirmed. Refresh before sending this goal again.",
+            bootstrapStage: "admission-unknown",
+            feedEvent: {
+              id: `${entry.task.id}:admission-unknown:${Date.now()}`,
+              kind: "status",
+              timestamp: new Date().toISOString(),
+              title: "Admission unconfirmed",
+              detail: message,
+              isError: false
+            }
+          })
+        }
+    ));
+  }
+
+  function handleMissionResponse(result: MissionResponse, context: { requestId: string }) {
+    removePendingMissionRequest(context.requestId);
+    setLastMission(result);
+    const waitingForTranscriptOutput =
+      result.status === "stalled" && isMissingTranscriptActivityMessage(result.summary);
+    const admissionUnconfirmed = result.meta?.admissionState === "unknown";
+
+    setOptimisticMissionTasks((current) =>
+      current.map((entry) =>
+        entry.requestId === context.requestId
+          ? {
+              ...entry,
+              dispatchId: result.dispatchId ?? entry.dispatchId,
+              task: updateOptimisticMissionTask(entry.task, {
+                dispatchId: result.dispatchId,
+                status:
+                  waitingForTranscriptOutput
+                    ? "running"
+                    : result.status === "stalled"
+                    ? "stalled"
+                    : result.status === "cancelled"
+                      ? "cancelled"
+                      : result.status === "completed"
+                        ? "completed"
+                      : "queued",
+                subtitle: result.summary,
+                bootstrapStage:
+                  waitingForTranscriptOutput
+                    ? "runtime-observed"
+                    : result.status === "stalled"
+                    ? "stalled"
+                    : result.status === "cancelled"
+                      ? "cancelled"
+                      : result.status === "completed"
+                        ? "completed"
+                      : result.meta?.admissionState === "unknown"
+                        ? "admission-unknown"
+                        : "accepted",
+                feedEvent: {
+                  id: `${entry.task.id}:response:${Date.now()}`,
+                  kind:
+                    result.status === "cancelled" ||
+                    (result.status === "stalled" && !waitingForTranscriptOutput)
+                      ? "warning"
+                      : "status",
+                  timestamp: new Date().toISOString(),
+                  title:
+                    admissionUnconfirmed
+                      ? "Admission unconfirmed"
+                      : waitingForTranscriptOutput
+                      ? "Waiting for output"
+                      : result.status === "stalled"
+                      ? "Task blocked"
+                      : result.status === "cancelled"
+                        ? "Task cancelled"
+                        : result.status === "completed"
+                          ? "Task done"
+                        : "Task accepted",
+                  detail:
+                    admissionUnconfirmed
+                      ? result.summary || "OpenClaw has not confirmed whether the task was admitted."
+                      : waitingForTranscriptOutput
+                      ? "The runtime is live, but AgentOS has not captured transcript output yet."
+                      : result.summary || "Task accepted and queued for OpenClaw execution.",
+                  isError:
+                    result.status === "cancelled" ||
+                    (result.status === "stalled" && !waitingForTranscriptOutput)
+                }
+              })
+            }
+          : entry
+      )
+    );
+
+    if (result.dispatchId) {
+      setRecentDispatchId(result.dispatchId);
+    }
+  }
+
+  const activeManagerRequests = useRef(new Set<string>());
+
+  async function requestManagerAction({ action, agentId, workspaceId }: ManagerActionDispatch) {
+    if ((activeWorkspaceId && workspaceId !== activeWorkspaceId) || snapshot.mode !== "live" ||
+        !snapshot.agents.some((agent) => agent.id === agentId && agent.workspaceId === workspaceId && isWorkspaceManager(agent))) return;
+    const requestId = getManagerActionRequestId(agentId, action);
+    if (activeManagerRequests.current.has(requestId)) return;
+    activeManagerRequests.current.add(requestId);
+    const mission = action.title + "\n\n" + action.goal;
+    const pending = { requestId, mission, agentId, workspaceId, submittedAt: Date.now() };
+    writePendingMissionRequest(pending);
+    handleMissionDispatchStart(pending, false);
+    try {
+      const response = await fetch("/api/mission", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId, agentId, workspaceId, mission })
+      });
+      const result = await response.json() as MissionResponse & { error?: string };
+      if (response.ok && result.dispatchId) {
+        handleMissionResponse(result, { requestId });
+      } else if (response.status >= 500) {
+        handleMissionDispatchUncertain(requestId, result.error ?? "OpenClaw did not confirm admission.");
+      } else {
+        handleMissionDispatchFailure(requestId, result.error ?? "OpenClaw rejected the request.");
+      }
+    } catch {
+      handleMissionDispatchUncertain(requestId, "Connection lost while OpenClaw was confirming admission.");
+    } finally {
+      activeManagerRequests.current.delete(requestId);
+      void refreshSnapshot({ force: true }).catch(() => null);
+    }
+  }
 
   const firstWorkspaceAction = (
     <button type="button" className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-ring"
@@ -4844,6 +4723,7 @@ export function MissionControlShell({
             onSelectNode={(nodeId) => {
               selectNode(nodeId);
             }}
+            onManagerAction={requestManagerAction}
             onCanvasNodePointerDownCapture={handleCanvasNodePointerDownCapture}
           />
         </div>
@@ -4889,7 +4769,6 @@ export function MissionControlShell({
         </>
       ) : null}
 
-      <WorkspaceIntelligenceStatusIndicator workspaceId={activeWorkspaceForDialogs?.id ?? null} surfaceTheme={surfaceTheme} onReviewUpdates={openWorkspaceUpdateReview} />
 
       <div className="relative z-20 min-h-[100dvh] pointer-events-none lg:h-screen">
         {!isFloatingHeaderHidden && !isInspectorOpen ? (
@@ -5238,7 +5117,9 @@ export function MissionControlShell({
               </button>
             ) : null}
           </div>
-          {isComposerVisible ? (
+          {isComposerVisible || (!isInspectorOpen && uiSnapshot.agents.some((agent) =>
+            agent.workspaceId === activeWorkspaceId && isWorkspaceManager(agent)
+          )) ? (
             <CommandBar
             snapshot={uiSnapshot}
             surfaceTheme={surfaceTheme}
@@ -5257,67 +5138,9 @@ export function MissionControlShell({
             onTargetAgentSelect={handleComposerTargetAgentSelect}
             onComposerActiveChange={handleComposerActiveChange}
             onRefresh={refresh}
-            onMissionDispatchStart={(event) => {
-              const optimisticTask = createOptimisticMissionTaskRecord(event, snapshot);
-
-              setOptimisticMissionTasks((current) => [
-                optimisticTask,
-                ...current.filter((entry) => entry.requestId !== event.requestId)
-              ]);
-
-              if (event.workspaceId) {
-                setActiveWorkspaceId(event.workspaceId);
-              }
-
-              selectNode(optimisticTask.task.id);
-              setIsInspectorOpen(true);
-            }}
-            onMissionDispatchFailure={(requestId, message) => {
-              removePendingMissionRequest(requestId);
-              setOptimisticMissionTasks((current) =>
-                current.map((entry) =>
-                  entry.requestId === requestId
-                    ? {
-                        ...entry,
-                        task: updateOptimisticMissionTask(entry.task, {
-                          status: "stalled",
-                          subtitle: message,
-                          bootstrapStage: "stalled",
-                          feedEvent: {
-                            id: `${entry.task.id}:failed:${Date.now()}`,
-                            kind: "warning",
-                            timestamp: new Date().toISOString(),
-                            title: "Dispatch failed",
-                            detail: message,
-                            isError: true
-                          }
-                        })
-                      }
-                    : entry
-                )
-              );
-            }}
-            onMissionDispatchUncertain={(requestId, message) => {
-              setOptimisticMissionTasks((current) => current.map((entry) => entry.requestId !== requestId
-                ? entry
-                : {
-                    ...entry,
-                    task: updateOptimisticMissionTask(entry.task, {
-                      status: "queued",
-                      subtitle: "Admission is unconfirmed. Refresh before sending this goal again.",
-                      bootstrapStage: "admission-unknown",
-                      feedEvent: {
-                        id: `${entry.task.id}:admission-unknown:${Date.now()}`,
-                        kind: "status",
-                        timestamp: new Date().toISOString(),
-                        title: "Admission unconfirmed",
-                        detail: message,
-                        isError: false
-                      }
-                    })
-                  }
-              ));
-            }}
+            onMissionDispatchStart={handleMissionDispatchStart}
+            onMissionDispatchFailure={handleMissionDispatchFailure}
+            onMissionDispatchUncertain={handleMissionDispatchUncertain}
             onOperationScheduled={(event) => {
               const optimisticTask = createOptimisticScheduledTaskRecord({ ...event, snapshot });
               setOptimisticMissionTasks((current) => [optimisticTask, ...current.filter((entry) => entry.operationJobId !== event.jobId)]);
@@ -5325,84 +5148,7 @@ export function MissionControlShell({
               selectNode(optimisticTask.task.id);
               setIsInspectorOpen(true);
             }}
-            onMissionResponse={(result, context) => {
-              removePendingMissionRequest(context.requestId);
-              setLastMission(result);
-              const waitingForTranscriptOutput =
-                result.status === "stalled" && isMissingTranscriptActivityMessage(result.summary);
-              const admissionUnconfirmed = result.meta?.admissionState === "unknown";
-
-              setOptimisticMissionTasks((current) =>
-                current.map((entry) =>
-                  entry.requestId === context.requestId
-                    ? {
-                        ...entry,
-                        dispatchId: result.dispatchId ?? entry.dispatchId,
-                        task: updateOptimisticMissionTask(entry.task, {
-                          dispatchId: result.dispatchId,
-                          status:
-                            waitingForTranscriptOutput
-                              ? "running"
-                              : result.status === "stalled"
-                              ? "stalled"
-                              : result.status === "cancelled"
-                                ? "cancelled"
-                                : result.status === "completed"
-                                  ? "completed"
-                                : "queued",
-                          subtitle: result.summary,
-                          bootstrapStage:
-                            waitingForTranscriptOutput
-                              ? "runtime-observed"
-                              : result.status === "stalled"
-                              ? "stalled"
-                              : result.status === "cancelled"
-                                ? "cancelled"
-                                : result.status === "completed"
-                                  ? "completed"
-                                : result.meta?.admissionState === "unknown"
-                                  ? "admission-unknown"
-                                  : "accepted",
-                          feedEvent: {
-                            id: `${entry.task.id}:response:${Date.now()}`,
-                            kind:
-                              result.status === "cancelled" ||
-                              (result.status === "stalled" && !waitingForTranscriptOutput)
-                                ? "warning"
-                                : "status",
-                            timestamp: new Date().toISOString(),
-                            title:
-                              admissionUnconfirmed
-                                ? "Admission unconfirmed"
-                                : waitingForTranscriptOutput
-                                ? "Waiting for output"
-                                : result.status === "stalled"
-                                ? "Task blocked"
-                                : result.status === "cancelled"
-                                  ? "Task cancelled"
-                                  : result.status === "completed"
-                                    ? "Task done"
-                                  : "Task accepted",
-                            detail:
-                              admissionUnconfirmed
-                                ? result.summary || "OpenClaw has not confirmed whether the task was admitted."
-                                : waitingForTranscriptOutput
-                                ? "The runtime is live, but AgentOS has not captured transcript output yet."
-                                : result.summary || "Task accepted and queued for OpenClaw execution.",
-                            isError:
-                              result.status === "cancelled" ||
-                              (result.status === "stalled" && !waitingForTranscriptOutput)
-                          }
-                        })
-                      }
-                    : entry
-                )
-              );
-
-              if (result.dispatchId) {
-                setRecentDispatchId(result.dispatchId);
-              }
-            }}
+            onMissionResponse={handleMissionResponse}
             />
           ) : null}
         </div>
@@ -5558,43 +5304,29 @@ export function MissionControlShell({
             onContinueFromAi={continueFromAi}
             onEnterAgentOS={enterAgentOS}
             onSkipSetup={dismissOnboarding}
-            onCreateWorkspace={runLaunchpadWorkspaceCreate}
+            onCreateWorkspace={openFirstWorkspace}
             onContinueToModels={continueToModelSetup}
             onBackToSystem={() => setOnboardingStage("system")}
-            launchpadCreateProgress={launchpadWorkspaceCreateProgress}
-            launchpadCreateRunState={launchpadWorkspaceCreateRunState}
+            launchpadCreateProgress={null}
+            launchpadCreateRunState="idle"
           />
         ) : null}
 
         {(isWorkspaceWizardOpen || hasOpenedWorkspaceWizard) ? <WorkspaceWizardDialog
           firstWorkspace={isFirstWorkspace}
-          verifyWorkspace={verifyCreatedWorkspace}
-          onTestWorkspaceAgent={testCreatedWorkspaceAgent}
-          defaultModel={snapshot.diagnostics.modelReadiness.resolvedDefaultModel ?? workspaceModelCandidate}
           key={workspaceWizardEditId ? `workspace-edit:${workspaceWizardEditId}` : isFirstWorkspace ? "workspace-first-create" : "workspace-create"}
           open={isWorkspaceWizardOpen}
-          onOpenChange={handleWorkspaceWizardOpenChangeWithReview}
+          onOpenChange={handleWorkspaceWizardChange}
           initialMode={workspaceWizardInitialMode}
           workspaceEditId={workspaceWizardEditId}
           surfaceTheme={surfaceTheme}
           onOpenModelSetup={() => {
-            handleWorkspaceWizardOpenChangeWithReview(false);
+            handleWorkspaceWizardChange(false);
             openSetupWizard("models");
           }}
-          creationReviewRunId={workspaceCreationReviewRunId}
-          creationReopenRequest={workspaceCreationReopenRequest}
           snapshot={snapshot}
           onRefresh={refresh}
-          onWorkspaceCreated={(result) => {
-            handleWorkspaceCreated(result);
-            if (isFirstWorkspace && result.primaryAgentId) {
-              toast.success("Your workspace is ready", {
-                action: { label: "Start a conversation", onClick: () => {
-                  window.location.assign(`/chat?employee=${encodeURIComponent(result.primaryAgentId)}`);
-                } }
-              });
-            }
-          }}
+          onWorkspaceCreated={handleWorkspaceCreated}
           onWorkspaceCreationStarted={handleWorkspaceCreationStarted}
           onWorkspaceCreationFinished={handleWorkspaceCreationFinished}
           onWorkspaceUpdated={(workspaceId) => {
