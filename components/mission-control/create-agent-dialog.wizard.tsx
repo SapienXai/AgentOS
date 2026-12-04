@@ -6,7 +6,7 @@ import { DraftAbilities } from "@/components/workforce/draft-abilities";
 import { EmployeeTemplateHire } from "@/components/workforce/employee-template-hire";
 import { HireKnowledge } from "@/components/workforce/hire-knowledge";
 import { EMPLOYEE_PORTRAITS, EmployeeAvatar } from "@/components/workforce/employee-avatar";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Copy, LoaderCircle } from "lucide-react";
 
 import { AgentCreationProgress } from "@/components/mission-control/agent-creation-progress";
@@ -99,6 +99,7 @@ export function CreateAgentDialog({
   onOpenChange: onControlledOpenChange
 }: CreateAgentDialogProps) {
   void onSnapshotChange;
+  const hireChoiceId = useId();
   const isLight = surfaceTheme === "light";
   const initialWorkspaceId = resolveInitialWorkspaceId(snapshot, defaultWorkspaceId);
   const initialAgentName = buildUniqueAgentName(
@@ -610,10 +611,11 @@ export function CreateAgentDialog({
         trigger={trigger}
         title={workforce || showNativeHire ? "Hire employee" : "Create agent"}
         description={showHireChoices ? "Choose how to bring a new employee onto your team."
-          : showNativeHire ? "Choose and review an OpenClaw employee template."
+          : showNativeHire ? "OpenClaw creates a workspace for this employee."
           : workforce ? "Give your employee a name, a role, and a clear responsibility." : headerDescription}
         contentClassName={cn("sm:h-[min(calc(100dvh-48px),760px)] sm:max-h-[calc(100dvh-48px)] sm:w-[min(92vw,720px)] sm:rounded-xl",
-          workforce && "workforce-setup-card sm:w-[min(94vw,920px)]")}
+          workforce && "workforce-setup-card sm:w-[min(94vw,920px)]",
+          showHireChoices && "sm:h-auto sm:w-[min(94vw,740px)]")}
         headerClassName="px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-7"
         bodyClassName={cn(
           "px-5 py-5 sm:px-7 sm:py-6",
@@ -699,15 +701,27 @@ export function CreateAgentDialog({
       >
       {showHireChoices ? (
         <div className="mx-auto grid max-w-2xl gap-3 sm:grid-cols-3">
-          <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4"
-            onClick={() => setHireMode("template")}>Ready-made employee</Button>
+          <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4 text-left"
+            aria-labelledby={`${hireChoiceId}-template-title`} aria-describedby={`${hireChoiceId}-template-workspace`}
+            onClick={() => setHireMode("template")}>
+            <span>
+              <span id={`${hireChoiceId}-template-title`}>Ready-made employee</span>
+              <span id={`${hireChoiceId}-template-workspace`} className="block text-xs text-muted-foreground">Create a separate workspace</span>
+            </span>
+          </Button>
           <Button asChild variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4">
             <Link href="/?workspaceCreationReopen=1">
               <span>Create with AI<span className="block text-xs text-muted-foreground">Plan a workspace and team</span></span>
             </Link>
           </Button>
-          <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4"
-            onClick={() => setHireMode("custom")}>Custom employee</Button>
+          <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4 text-left"
+            aria-labelledby={`${hireChoiceId}-custom-title`} aria-describedby={`${hireChoiceId}-custom-workspace`}
+            onClick={() => setHireMode("custom")}>
+            <span className="min-w-0">
+              <span id={`${hireChoiceId}-custom-title`}>Custom employee</span>
+              <span id={`${hireChoiceId}-custom-workspace`} className="block break-words text-xs text-muted-foreground">Join {selectedWorkspace?.name ?? "an existing workspace"}</span>
+            </span>
+          </Button>
         </div>
       ) : showNativeHire ? (
         <EmployeeTemplateHire onBusyChange={setTemplateBusy} onRefresh={onRefresh} />

@@ -16,6 +16,7 @@ import {
   serializeHeartbeatConfig
 } from "@/lib/openclaw/agent-heartbeat";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { bindNewEmployeeToWorkspaceKnowledge } from "@/lib/agentos/application/workspace-native-knowledge-service";
 import {
   AGENTOS_WORKER_PROFILE_SCHEMA_VERSION,
   mergeAgentOSWorkerProfile,
@@ -100,7 +101,11 @@ import type {
 
 const LEGACY_CUSTOM_PRESET_SKILL_IDS = ["project-researcher", "project-builder", "project-analyst"];
 
-export async function createAgent(input: AgentCreateInput, gatewayOptions: OpenClawCommandOptions = {}) {
+export async function createAgent(
+  input: AgentCreateInput,
+  gatewayOptions: OpenClawCommandOptions = {},
+  authorizeWorkspaceKnowledge?: () => Promise<OpenClawCommandOptions>
+) {
   const agentId = slugify(input.id.trim());
   if (!agentId) {
     throw new Error("Agent id is required.");
@@ -114,11 +119,15 @@ export async function createAgent(input: AgentCreateInput, gatewayOptions: OpenC
       lifecycleWorkspaceResourceKey(workspaceResourceId ?? input.workspaceId),
       lifecycleAgentResourceKey(agentId)
     ],
-    run: () => createAgentInternal(input, gatewayOptions)
+    run: () => createAgentInternal(input, gatewayOptions, authorizeWorkspaceKnowledge)
   });
 }
 
-async function createAgentInternal(input: AgentCreateInput, gatewayOptions: OpenClawCommandOptions = {}) {
+async function createAgentInternal(
+  input: AgentCreateInput,
+  gatewayOptions: OpenClawCommandOptions,
+  authorizeWorkspaceKnowledge?: () => Promise<OpenClawCommandOptions>
+) {
   const agentId = slugify(input.id.trim());
 
   if (!agentId) {
@@ -501,7 +510,16 @@ async function createAgentInternal(input: AgentCreateInput, gatewayOptions: Open
       label: "sync workspace policy skills",
       formatError: formatPostCreateAgentConfigSyncWarning,
       run: () => syncWorkspaceAgentPolicySkills(resolvedWorkspacePath, gatewayOptions)
-    }
+    },
+    ...(authorizeWorkspaceKnowledge && input.memorySearch?.enabled !== false ? [{
+      id: "workspace-knowledge",
+      label: "connect the employee to shared knowledge",
+      run: () => bindNewEmployeeToWorkspaceKnowledge({
+        agentId,
+        workspacePath: resolvedWorkspacePath,
+        authorize: authorizeWorkspaceKnowledge
+      })
+    }] : [])
   ], {
     completed: lifecycleOperation.sidecars,
     onSuccess: async (stepId) => {

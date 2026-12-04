@@ -4,7 +4,7 @@ import { z } from "zod";
 import { validateGuidedToolIds } from "@/lib/agentos/application/guided-abilities";
 import { createAgent, deleteAgent, getMissionControlSnapshot, updateAgent } from "@/lib/agentos/control-plane";
 import { requireAgentOsOpenClawPreflight } from "@/lib/security/agentos-openclaw-request";
-import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
+import { canAgentOsActorUseProductPermission, requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
 import { recordAgentOsAuditEvent } from "@/lib/security/agentos-audit";
 import { redactSecretText, redactSecrets } from "@/lib/security/redaction";
 
@@ -139,7 +139,25 @@ export async function POST(request: Request) {
       result: "started"
     }).catch(() => {});
     const guided = await validateGuidedToolIds(guidedToolIds ?? [], authorization.commandOptions);
-    const created = await createAgent(guided.length ? { ...input, tools: [...new Set([...(input.tools ?? []), ...guided])] } : input, authorization.commandOptions);
+    const authorizeWorkspaceKnowledge = canAgentOsActorUseProductPermission(authorization.actor, "workspace.manage")
+      ? async () => {
+          const knowledgeAuthorization = await requireAgentOsOpenClawPreflight(request, {
+            operation: "workspace.knowledge.bind-on-hire",
+            method: "config.patch",
+            targetKind: "workspace",
+            securityClass: "privileged-mutation",
+            executionPath: "gateway-native",
+            productPermission: "workspace.manage"
+          });
+          if ("response" in knowledgeAuthorization) throw new Error("Shared knowledge configuration was denied or unavailable.");
+          return knowledgeAuthorization.commandOptions;
+        }
+      : undefined;
+    const created = await createAgent(
+      guided.length ? { ...input, tools: [...new Set([...(input.tools ?? []), ...guided])] } : input,
+      authorization.commandOptions,
+      authorizeWorkspaceKnowledge
+    );
     await recordAgentOsAuditEvent({
       actor: authorization.actor,
       operation: "agent.create",

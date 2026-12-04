@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { createWorkspaceKnowledgeSource } from "@/lib/agentos/domains/workspace-knowledge";
 import { ingestKnowledgeSources } from "@/lib/agentos/domains/workspace-knowledge-ingestion";
 import {
+  bindNewEmployeeToWorkspaceKnowledge,
   ensureWorkspaceNativeKnowledge,
   getWorkspaceNativeKnowledgeStatus,
   planWorkspaceKnowledgeBinding,
@@ -87,6 +88,58 @@ async function ingestPrompt(workspacePath: string, text: string) {
 function entries(...agentIds: string[]) {
   return Object.fromEntries(agentIds.map((agentId) => [agentId, {}]));
 }
+
+test("new hire binds the approved corpus only to a verified workspace and config revision", async (t) => {
+  const workspacePath = await makeWorkspace(t);
+  const otherWorkspace = await makeWorkspace(t);
+  const personalPath = { path: "knowledge/employee-brief.md" };
+  const config = {
+    agents: { entries: {
+      "agent-a": { workspace: workspacePath, memory: { search: { extraPaths: [personalPath] } } },
+      "agent-b": { workspace: otherWorkspace }
+    } }
+  };
+  const revision = "verified-revision";
+  let authorizationCount = 0;
+  let writeCount = 0;
+  const adapter = {
+    async getConfigSnapshot() {
+      return { config, hash: revision };
+    },
+    async setConfig(configPath, value, options) {
+      assert.equal(configPath, 'agents.entries["agent-a"].memory.search.extraPaths');
+      assert.equal(options?.baseHash, revision);
+      assert.equal(options?.allowCliFallback, false);
+      writeCount++;
+      config.agents.entries["agent-a"].memory.search.extraPaths = value as typeof personalPath[];
+      return { stdout: "", stderr: "", metadata: { openClawConfig: { restartRequired: false } } };
+    }
+  } satisfies Partial<OpenClawAdapter>;
+  const input = {
+    workspacePath,
+    agentId: "agent-a",
+    adapter: adapter as unknown as OpenClawAdapter,
+    authorize: async () => {
+      authorizationCount++;
+      return {};
+    }
+  };
+
+  await bindNewEmployeeToWorkspaceKnowledge(input);
+  assert.equal(authorizationCount, 0);
+  await ingestPrompt(workspacePath, "AUTHORIZED_SHARED_FACT");
+  await assert.rejects(() => bindNewEmployeeToWorkspaceKnowledge({ ...input, agentId: "agent-b" }), /confirm this employee’s workspace/);
+  await assert.rejects(() => bindNewEmployeeToWorkspaceKnowledge({
+    ...input, authorize: async () => { throw new Error("denied"); }
+  }), /denied/);
+  assert.equal(writeCount, 0);
+
+  await bindNewEmployeeToWorkspaceKnowledge(input);
+  await bindNewEmployeeToWorkspaceKnowledge(input);
+  assert.equal(writeCount, 1);
+  assert.deepEqual(config.agents.entries["agent-a"].memory.search.extraPaths, [personalPath, { path: "knowledge/sources" }]);
+  assert.deepEqual(config.agents.entries["agent-b"], { workspace: otherWorkspace });
+});
 
 test("native binding preserves per-agent and global memory settings, is idempotent, and removes only its canonical entry", async (t) => {
   const workspacePath = await makeWorkspace(t);

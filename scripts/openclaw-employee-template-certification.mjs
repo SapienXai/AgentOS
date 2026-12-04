@@ -19,6 +19,8 @@ const { createOfficialBackedOpenClawGatewayClient } = require("../lib/openclaw/c
 const { createOpenClawRuntimeProviderFixture } = require("./openclaw-runtime-provider-fixture.ts");
 const { createDisposableOpenClawEnvironment, stopDisposableProcess } = require("./lib/disposable-openclaw-env.ts");
 const { enableInstanceProtection, INSTANCE_PROTECTION_COOKIE } = require("../lib/security/instance-protection.ts");
+const { createWorkspaceKnowledgeSource } = require("../lib/agentos/domains/workspace-knowledge.ts");
+const { ingestKnowledgeSources } = require("../lib/agentos/domains/workspace-knowledge-ingestion.ts");
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const standalone = process.env.AGENTOS_EMPLOYEE_TEMPLATE_STANDALONE;
@@ -68,6 +70,10 @@ await writeFile(env.OPENCLAW_CONFIG_PATH, JSON.stringify({
     controlUi: { experimental: { templates: true } }
   },
   agents: { defaults: { workspace: path.join(root, "workspace"), model: { primary: `agentos-fixture/${provider.modelId}` } } },
+  memory: { search: {
+    provider: "openai", model: "text-embedding-3-small", fallback: "none",
+    remote: { baseUrl: provider.baseUrl, apiKey: "employee-template-embedding-fixture" }
+  } },
   models: { mode: "merge", providers: {
     "agentos-fixture": {
       baseUrl: provider.baseUrl, api: "openai-completions", apiKey: "employee-template-fixture",
@@ -112,6 +118,8 @@ try {
   assert.equal(unauthorized.status, 401);
 
   const desktop = await openTeam({ viewport: { width: 1440, height: 960 }, colorScheme: "light" });
+  await expect(desktop.getByRole("button", { name: "Ready-made employee", exact: true })).toHaveAccessibleDescription("Create a separate workspace");
+  await capture(desktop, "desktop-hiring-options.png");
   await desktop.getByRole("button", { name: "Ready-made employee", exact: true }).click();
   await expect(desktop.getByRole("heading", { name: "Ready-made employees" })).toBeVisible();
   await expect.poll(() => desktop.getByRole("dialog").locator("img").evaluateAll(images =>
@@ -161,6 +169,7 @@ try {
   await capture(desktop, "mission-control.png");
 
   const phone = await openTeam({ viewport: { width: 390, height: 844 }, colorScheme: "dark", isMobile: true, hasTouch: true });
+  await capture(phone, "mobile-hiring-options.png");
   await phone.getByRole("button", { name: "Ready-made employee", exact: true }).click();
   await phone.getByRole("button", { name: /Growth Manager Research distribution/ }).click();
   await expect(phone.getByText(/Research can start independently/)).toBeVisible();
@@ -200,9 +209,40 @@ try {
   assert.notEqual((await jobsFor(other.agentId))[0].id, nativeJob.id);
 
   const tablet = await openTeam({ viewport: { width: 820, height: 1100 }, colorScheme: "light" });
+  await expect(tablet.getByRole("button", { name: "Custom employee", exact: true })).toHaveAccessibleDescription(/^Join /);
   await tablet.getByRole("button", { name: "Custom employee", exact: true }).click();
   await expect(tablet.getByLabel("Start with a role")).toBeVisible();
   await capture(tablet, "tablet-custom.png");
+
+  await ingestKnowledgeSources({
+    sources: [createWorkspaceKnowledgeSource({
+      id: "shared-certification-brief", kind: "prompt", label: "Shared certification brief",
+      summary: "A shared test fact", locator: { kind: "prompt", text: "The shared test fact is cerulean." },
+      createdAt: new Date().toISOString()
+    })],
+    corpusRoot: path.join(monitorAgent.workspace, "knowledge"),
+    stateRoot: path.join(monitorAgent.workspace, ".openclaw", "knowledge")
+  });
+  const customHire = await tablet.request.post(`${webUrl}/api/agents`, {
+    headers: { Origin: webUrl },
+    data: {
+      id: "shared-context-cert-employee", name: "Shared context employee", workspaceId: projected.workspaceId,
+      modelId: `agentos-fixture/${provider.modelId}`
+    }
+  });
+  const custom = await customHire.json();
+  assert.equal(custom.nativeConfirmed, true, JSON.stringify(custom));
+  assert.equal(custom.workspaceId, projected.workspaceId);
+  const customAgent = (await rpc("agents.list")).agents.find(({ id }) => id === custom.agentId);
+  assert.equal(customAgent?.workspace, monitorAgent.workspace);
+  const nativeConfig = (await rpc("config.get")).config;
+  const sharedPaths = [{ path: "knowledge/sources" }];
+  assert.deepEqual(nativeConfig.agents.entries[custom.agentId].memory.search.extraPaths, sharedPaths, JSON.stringify(custom.warnings));
+  assert.ok(!nativeConfig.agents.entries[growth.agentId].memory?.search?.extraPaths?.some(entry => entry.path === "knowledge/sources"));
+  await client.setConfig(`agents.entries[${JSON.stringify(monitor.agentId)}].memory.search.extraPaths`, sharedPaths, { allowCliFallback: false });
+  await expect.poll(() => canFindSharedFact(monitor.agentId), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => canFindSharedFact(custom.agentId), { timeout: 20_000 }).toBe(true);
+  assert.equal(await canFindSharedFact(growth.agentId), false);
 
   client.close();
   await stopDisposableProcess(gateway);
@@ -210,10 +250,20 @@ try {
   await waitForHttp(`http://127.0.0.1:${gatewayPort}/healthz`, gateway);
   client = createClient();
   const ids = (await rpc("agents.list")).agents.map(({ id }) => id);
-  assert.ok([...originalAgents, monitor.agentId, growth.agentId, other.agentId].every(id => ids.includes(id)));
+  assert.ok([...originalAgents, monitor.agentId, growth.agentId, other.agentId, custom.agentId].every(id => ids.includes(id)));
   assert.equal((await rpc("cron.get", { id: nativeJob.id })).enabled, true);
   assert.match(await contextFor(monitor.agentId), /example.com/);
-  console.log(`OpenClaw ${metadata.version} verified browser hiring, native runs, and restart persistence with an isolated model fixture.`);
+  const confirmedConfig = await rpc("config.get");
+  assert.deepEqual(confirmedConfig.config.agents.entries[custom.agentId].memory.search.extraPaths, sharedPaths);
+  assert.equal(await canFindSharedFact(custom.agentId), true);
+  await client.setConfig(`agents.entries[${JSON.stringify(custom.agentId)}].memory.search.extraPaths`, [], {
+    allowCliFallback: false,
+    baseHash: confirmedConfig.hash,
+    replacePaths: [`agents.entries.${custom.agentId}.memory.search.extraPaths`]
+  });
+  await expect.poll(() => canFindSharedFact(custom.agentId), { timeout: 20_000 }).toBe(false);
+  assert.equal(await canFindSharedFact(monitor.agentId), true);
+  console.log(`OpenClaw ${metadata.version} verified browser hiring, same-workspace knowledge retrieval, native runs, and restart persistence with an isolated model fixture.`);
   console.log(`Evidence: ${artifacts}`);
 } catch (error) {
   console.error(String(error.stack ?? error).replaceAll(token, "[redacted]").replaceAll(session, "[redacted]"));
@@ -245,6 +295,13 @@ function createClient() {
 
 function rpc(method, params = {}) {
   return client.callNative(method, params, { timeoutMs: 60_000, allowCliFallback: false });
+}
+
+async function canFindSharedFact(agentId) {
+  const result = await client.searchMemory({ agentId, query: "The shared test fact is cerulean", maxResults: 5, minScore: 0 }, {
+    timeoutMs: 12_000, allowCliFallback: false
+  });
+  return result.results.some(({ snippet }) => snippet?.includes("The shared test fact is cerulean"));
 }
 
 async function openTeam(options) {
