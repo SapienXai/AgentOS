@@ -19,6 +19,7 @@ import { useWorkspaceAccountAccess } from "@/components/mission-control/use-work
 import type { MissionControlSnapshot, SurfaceBindingRepairResult } from "@/lib/agentos/contracts";
 import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-types";
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
+import { cn } from "@/lib/utils";
 
 /**
  * Workspace account access remains useful for browser-profile permissions.
@@ -174,55 +175,58 @@ export function WorkspaceAccountsDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className={surfaceTheme === "light"
-          ? "w-[calc(100vw-1.5rem)] max-w-4xl rounded-[22px] bg-background text-foreground"
-          : "w-[calc(100vw-1.5rem)] max-w-4xl rounded-[22px] bg-slate-950 text-slate-100"}
-      >
-        <DialogHeader>
-          <div className="flex items-start gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <KeyRound className="h-5 w-5" />
-            </span>
-            <div className="min-w-0">
-              <DialogTitle>Workspace accounts</DialogTitle>
-              <DialogDescription className="mt-1">
-                Manage browser-profile account access for agents in {workspace?.name ?? "this workspace"}. Channel connections are managed from the selected Agent.
-              </DialogDescription>
+        <DialogContent
+          className={cn(
+            "flex max-h-[calc(100vh_-_1.5rem)] w-[calc(100%_-_1.5rem)] max-w-4xl flex-col gap-0 overflow-hidden rounded-[22px] p-0 supports-[height:100dvh]:max-h-[calc(100dvh_-_1.5rem)]",
+            surfaceTheme === "light" ? "bg-background text-foreground" : "bg-slate-950 text-slate-100"
+          )}
+        >
+          <DialogHeader className="shrink-0 border-b border-border px-4 py-4 pr-14 sm:px-6 sm:pr-14">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <KeyRound className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <DialogTitle>Workspace accounts</DialogTitle>
+                <DialogDescription className="mt-1">
+                  Manage browser-profile account access for agents in {workspace?.name ?? "this workspace"}. Channel connections are managed from the selected Agent.
+                </DialogDescription>
+              </div>
             </div>
+          </DialogHeader>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+            <AccountsSurfaceSection
+              workspaceAgents={workspaceAgents}
+              selectedAgentId={selectedAccountAgentId}
+              onSelectedAgentIdChange={setSelectedAccountAgentId}
+              accountTargets={workspaceAccountTargets}
+              accountRulesByTargetId={accountRulesByTargetId}
+              isSaving={isSaving}
+              onToggleAccountAccess={(target, linked) => void updateAgentAccountAccess(target, linked)}
+              onRefreshAccounts={() => void handleRefreshAccounts()}
+              onConnectAccount={handleConnectAccount}
+            />
+
+            <section className="rounded-xl border border-border bg-muted/20 p-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-sm font-medium text-foreground">OpenClaw binding diagnostics</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">Preview a bounded workspace repair when the native OpenClaw binding projection has drifted. Preview does not change OpenClaw config.</p>
+                </div>
+                <Button type="button" variant="secondary" size="sm" className="h-8 shrink-0 rounded-lg px-2.5 text-xs" onClick={() => void handleRepairSurfaceDrift()} disabled={!workspace || isSaving || repairBusy}>
+                  {repairBusy ? "Preparing…" : "Preview binding repair"}
+                </Button>
+              </div>
+            </section>
           </div>
-        </DialogHeader>
 
-        <AccountsSurfaceSection
-          workspaceAgents={workspaceAgents}
-          selectedAgentId={selectedAccountAgentId}
-          onSelectedAgentIdChange={setSelectedAccountAgentId}
-          accountTargets={workspaceAccountTargets}
-          accountRulesByTargetId={accountRulesByTargetId}
-          isSaving={isSaving}
-          onToggleAccountAccess={(target, linked) => void updateAgentAccountAccess(target, linked)}
-          onRefreshAccounts={() => void handleRefreshAccounts()}
-          onConnectAccount={handleConnectAccount}
-        />
-
-        <section className="rounded-xl border border-border bg-muted/20 p-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium text-foreground">OpenClaw binding diagnostics</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">Preview a bounded workspace repair when the native OpenClaw binding projection has drifted. Preview does not change OpenClaw config.</p>
-            </div>
-            <Button type="button" variant="secondary" size="sm" className="h-8 shrink-0 rounded-lg px-2.5 text-xs" onClick={() => void handleRepairSurfaceDrift()} disabled={!workspace || isSaving || repairBusy}>
-              {repairBusy ? "Preparing…" : "Preview binding repair"}
+          <DialogFooter className="shrink-0 border-t border-border px-4 py-3 sm:px-6">
+            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              Close
             </Button>
-          </div>
-        </section>
-
-        <DialogFooter>
-          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-            Close
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
       <Dialog

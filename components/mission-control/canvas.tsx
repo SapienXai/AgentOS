@@ -27,10 +27,6 @@ import {
   resolveNodeZIndex,
   resolveSurfaceModuleAnchorPosition,
   stepSurfaceModuleSpring,
-  toLegacyPersistedAgentPositionKey,
-  toLegacyPersistedTaskPositionKey,
-  toPersistedAgentPositionKey,
-  toPersistedTaskPositionKey,
   writeToLocalStorage,
   writeWorkspaceTaskCardFilters
 } from "@/components/mission-control/canvas.utils";
@@ -57,7 +53,7 @@ import { isSystemOwnedMonitorTask } from "@/lib/openclaw/domains/operation-task-
 import type { MissionControlSnapshot, WorkItemRecord } from "@/lib/agentos/contracts";
 import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-types";
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
-import type { ManagerActionDispatch } from "@/components/mission-control/workspace-manager-actions";
+import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 import { cn } from "@/lib/utils";
 
 function frameCompactWorkspace(
@@ -120,7 +116,7 @@ export function MissionCanvas({
   onInspectTask,
   onActiveTaskCardChange,
   onReviewTask,
-  onManagerAction,
+  onManagerSetup,
   onSelectNode,
   onCanvasNodePointerDownCapture,
   className
@@ -168,7 +164,7 @@ export function MissionCanvas({
   onInspectTask: NonNullable<TaskNodeData["onInspect"]>;
   onActiveTaskCardChange: NonNullable<TaskNodeData["onActiveCardChange"]>;
   onReviewTask: (task: WorkItemRecord) => void;
-  onManagerAction?: (event: ManagerActionDispatch) => void;
+  onManagerSetup?: (event: ManagerSetupRequest) => void;
   onSelectNode: (nodeId: string) => void;
   onCanvasNodePointerDownCapture?: () => void;
   className?: string;
@@ -315,58 +311,17 @@ export function MissionCanvas({
     handleWorkspaceMenuChange,
     backgroundActivityVisibility,
     handleBackgroundActivityChange,
-    onManagerAction,
+    onManagerSetup,
     compactManagerCanvas
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
 
   useEffect(() => {
-    const persistedPositions = readPersistedNodePositions(canvasScopeKey);
-    persistedNodePositionsRef.current = persistedPositions;
+    persistedNodePositionsRef.current = readPersistedNodePositions(canvasScopeKey);
     hasHydratedPersistedNodePositionsRef.current = true;
     skipNextPersistRef.current = true;
-
-    if (Object.keys(persistedPositions).length === 0) {
-      return;
-    }
-
-    setNodes((previousNodes) =>
-      previousNodes.map((node) => {
-        if ((node.type !== "agent" && node.type !== "task") ||
-            (node.type === "task" && node.data.workspaceManagedPosition)) {
-          return node;
-        }
-
-        const persistedKey =
-          node.type === "agent"
-            ? toPersistedAgentPositionKey(node.data.agent)
-            : toPersistedTaskPositionKey(node.data.task);
-        const legacyPersistedKey =
-          node.type === "agent"
-            ? toLegacyPersistedAgentPositionKey(node.data.agent.id)
-            : toLegacyPersistedTaskPositionKey(node.data.task.id);
-        const savedPosition =
-          persistedPositions[persistedKey] ||
-          (legacyPersistedKey ? persistedPositions[legacyPersistedKey] : undefined);
-        if (!savedPosition) {
-          return node;
-        }
-
-        if (node.position.x === savedPosition.x && node.position.y === savedPosition.y) {
-          return node;
-        }
-
-        return {
-          ...node,
-          position: {
-            x: savedPosition.x,
-            y: savedPosition.y
-          }
-        };
-      })
-    );
-  }, [canvasScopeKey, setNodes]);
+  }, [canvasScopeKey]);
 
   useEffect(() => {
     const nextGraph = buildCanvasGraph(
@@ -421,7 +376,7 @@ export function MissionCanvas({
       handleWorkspaceMenuChange,
       backgroundActivityVisibility,
       handleBackgroundActivityChange,
-      onManagerAction,
+      onManagerSetup,
       compactManagerCanvas
     );
     const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
@@ -487,7 +442,7 @@ export function MissionCanvas({
     openWorkspaceMenu,
     handleWorkspaceMenuChange,
     relativeTimeReferenceMs,
-    onManagerAction,
+    onManagerSetup,
     compactManagerCanvas,
     canvasScopeKey,
     setEdges,
@@ -801,6 +756,8 @@ export function MissionCanvas({
       return;
     }
 
+    if (nodes.some((node) => node.dragging)) return;
+
     const nextPositions = extractPersistedNodePositions(nodes);
     const mergedPositions = { ...persistedNodePositionsRef.current, ...nextPositions };
 
@@ -839,7 +796,7 @@ export function MissionCanvas({
   }, [focusedAgentId]);
 
   const zoomPercent = Math.round(canvasZoom * 100);
-  const managerListNodes = nodes.filter((node) => node.type === "manager-action" || (node.type === "task" && node.data.managerSlot));
+  const managerListNodes = nodes.filter((node) => node.type === "manager-action");
 
   return (
     <div ref={containerRef} className={cn("relative h-full w-full", className)}>
@@ -864,6 +821,7 @@ export function MissionCanvas({
         }}
         elevateNodesOnSelect={false}
         autoPanOnNodeDrag={false}
+        nodeDragThreshold={5}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={(_, node) => {
@@ -897,17 +855,13 @@ export function MissionCanvas({
           key={activeWorkspaceId ?? "manager-actions"}
           className="absolute bottom-20 left-4 z-20 max-h-[55%] w-fit max-w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-border bg-card text-sm text-foreground shadow-lg lg:bottom-5 lg:left-auto lg:right-20"
         >
-          <summary className="flex min-h-11 cursor-pointer items-center px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-500">Workspace actions</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-500">Workspace setup</summary>
           <ul className="min-w-[210px] border-t border-border p-1">
-            {managerListNodes.map((node) => {
-              if (node.type === "manager-action") {
-                const { action, agentId, workspaceId, disabled, onRequest } = node.data;
-                return <li key={node.id}><button type="button" disabled={disabled} className="min-h-11 w-full rounded-lg px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-60" onClick={() => onRequest({ action, agentId, workspaceId })}>{action.title}</button></li>;
-              }
-              if (node.type !== "task") return null;
-              const { task } = node.data;
-              return <li key={node.id}><button type="button" className="block min-h-11 w-full rounded-lg px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-violet-500" onClick={() => onInspectTask(task, "overview")}>{task.title} <span className="block text-xs capitalize text-muted-foreground">{task.status}</span></button></li>;
-            })}
+            {managerListNodes.map(({ id, data: { topic, agentId, workspaceId, disabled, onRequest } }) => (
+              <li key={id}>
+                <button type="button" disabled={disabled} className="min-h-11 w-full rounded-lg px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-60" onClick={() => onRequest({ topic, agentId, workspaceId })}>{topic.title}</button>
+              </li>
+            ))}
           </ul>
         </details>
       ) : null}

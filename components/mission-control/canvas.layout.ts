@@ -34,9 +34,6 @@ export function mergeNodePositions(previousNodes: CanvasNode[], nextNodes: Canva
         selected: previous.selected ?? node.selected
       };
     }
-    if (node.type === "task" && node.data.workspaceManagedPosition) {
-      return node;
-    }
 
     const selected = previous.selected ?? node.selected;
     const zIndex = previous.selected ? previous.zIndex : node.zIndex;

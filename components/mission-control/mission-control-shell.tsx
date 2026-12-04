@@ -3,6 +3,7 @@
 import {
   EyeOff,
   Menu,
+  MessageCircle,
   PanelRightOpen,
   RefreshCw,
 } from "lucide-react";
@@ -65,7 +66,7 @@ import { toast } from "@/components/ui/sonner";
 import { useSurfaceTheme } from "@/components/ui/surface-theme-provider";
 import { useInstanceProtection } from "@/components/auth/instance-protection-provider";
 import { useMissionControlData } from "@/hooks/use-mission-control-data";
-import { getManagerActionRequestId, type ManagerActionDispatch } from "@/components/mission-control/workspace-manager-actions";
+import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { resolveTaskWorkspaceId } from "@/components/mission-control/canvas.graph";
 import type { OptimisticMissionTask } from "@/components/mission-control/mission-control-shell.utils";
@@ -80,7 +81,6 @@ import {
   findReplacementTaskForOptimisticTask,
   readPendingMissionRequests,
   removePendingMissionRequest,
-  writePendingMissionRequest,
   type PendingMissionRequest,
   hasCompleteAgentOSWorkspaceSnapshot,
   hasAgentOSWorkspaceSetup,
@@ -153,7 +153,6 @@ import {
   startChatGptBrowserAuth,
   submitChatGptBrowserAuth
 } from "@/lib/openclaw/model-provider-adapters";
-import { syncTauriDesktopPlatformMarker } from "@/lib/desktop/window-platform";
 import { cn } from "@/lib/utils";
 
 const OpenClawOnboarding = dynamic(
@@ -280,6 +279,7 @@ export function MissionControlShell({
   const [composerTargetAgentId, setComposerTargetAgentId] = useState<string | null>(null);
   const [isComposerActive, setIsComposerActive] = useState(false);
   const [isComposerVisible, setIsComposerVisible] = useState(false);
+  const [managerSetup, setManagerSetup] = useState<ManagerSetupRequest>();
   const [composerViewportResetNonce, setComposerViewportResetNonce] = useState(0);
   const [lastMission, setLastMission] = useState<MissionResponse | null>(null);
   const [composeIntent, setComposeIntent] = useState<ComposeIntent | null>(null);
@@ -297,10 +297,6 @@ export function MissionControlShell({
     safeLockedTaskKeys,
     clearPreferenceState
   } = useMissionControlPreferences();
-
-  useEffect(() => {
-    syncTauriDesktopPlatformMarker();
-  }, []);
 
   const [recentCreatedAgentId, setRecentCreatedAgentId] = useState<string | null>(null);
   const [pendingCreatedAgents, setPendingCreatedAgents] = useState<PendingAgentProjection[]>(loadPendingAgentProjections);
@@ -777,6 +773,7 @@ export function MissionControlShell({
     agentModelRequest,
     setAgentModelRequest,
     contextEngineAgentId,
+    setContextEngineAgentId,
     handleFocusAgent,
     handleInspectAgentDetail,
     handleConfigureAgentCapabilities,
@@ -4290,39 +4287,41 @@ export function MissionControlShell({
     }
   }
 
-  const activeManagerRequests = useRef(new Set<string>());
+  const openAgentConversation = useCallback((agentId: string, setup?: ManagerSetupRequest) => {
+    const agent = uiSnapshot.agents.find((entry) => entry.id === agentId);
 
-  async function requestManagerAction({ action, agentId, workspaceId }: ManagerActionDispatch) {
-    if ((activeWorkspaceId && workspaceId !== activeWorkspaceId) || snapshot.mode !== "live" ||
-        !snapshot.agents.some((agent) => agent.id === agentId && agent.workspaceId === workspaceId && isWorkspaceManager(agent))) return;
-    const requestId = getManagerActionRequestId(agentId, action);
-    if (activeManagerRequests.current.has(requestId)) return;
-    activeManagerRequests.current.add(requestId);
-    const mission = action.title + "\n\n" + action.goal;
-    const pending = { requestId, mission, agentId, workspaceId, submittedAt: Date.now() };
-    writePendingMissionRequest(pending);
-    handleMissionDispatchStart(pending, false);
-    try {
-      const response = await fetch("/api/mission", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId, agentId, workspaceId, mission })
-      });
-      const result = await response.json() as MissionResponse & { error?: string };
-      if (response.ok && result.dispatchId) {
-        handleMissionResponse(result, { requestId });
-      } else if (response.status >= 500) {
-        handleMissionDispatchUncertain(requestId, result.error ?? "OpenClaw did not confirm admission.");
-      } else {
-        handleMissionDispatchFailure(requestId, result.error ?? "OpenClaw rejected the request.");
-      }
-    } catch {
-      handleMissionDispatchUncertain(requestId, "Connection lost while OpenClaw was confirming admission.");
-    } finally {
-      activeManagerRequests.current.delete(requestId);
-      void refreshSnapshot({ force: true }).catch(() => null);
-    }
-  }
+    if (!agent) return;
+    if (setup && (setup.workspaceId !== agent.workspaceId || !isWorkspaceManager(agent))) return;
+
+    setManagerSetup(setup ? { ...setup } : undefined);
+    setAgentActionRequest(null);
+    setActiveWorkspaceId(agent.workspaceId);
+    inspectorChatEntryPointRef.current = "mission-control";
+    selectNode(agentId, "chat");
+    setIsSidebarOpen(false);
+    setIsInspectorOpen(true);
+  }, [selectNode, setActiveWorkspaceId, setAgentActionRequest, setIsSidebarOpen, uiSnapshot.agents]);
+
+  const openManagerSetup = useCallback((setup: ManagerSetupRequest) => {
+    if (snapshot.mode === "live") openAgentConversation(setup.agentId, setup);
+  }, [openAgentConversation, snapshot.mode]);
+
+  const workspaceManager = uiSnapshot.agents.find((agent) =>
+    agent.workspaceId === activeWorkspaceId && isWorkspaceManager(agent)
+  );
+  const selectedManagerSetup = managerSetup?.agentId === selectedNodeId && managerSetup.workspaceId === activeWorkspaceId
+    ? managerSetup : undefined;
+  const setupResource = selectedManagerSetup && {
+    brief: { label: "Open project knowledge", open: () => setContextEngineAgentId(selectedManagerSetup.agentId) },
+    accounts: { label: "Open workspace accounts", open: () => openAccountsConnect(undefined, selectedManagerSetup.agentId) },
+    capabilities: { label: "Open tools and skills", open: () => setCapabilityEditorRequest({
+      requestId: `capabilities:${selectedManagerSetup.agentId}:tools:${Date.now()}`,
+      agentId: selectedManagerSetup.agentId,
+      focus: "tools"
+    }) },
+    specialist: undefined,
+    "first-task": undefined
+  }[selectedManagerSetup.topic.id];
 
   const firstWorkspaceAction = (
     <button type="button" className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-ring"
@@ -4636,19 +4635,7 @@ export function MissionControlShell({
               setIsSidebarCreateAgentDialogOpen(true);
             }}
             onAddWorkspaceModel={() => openAddModelsDialog()}
-            onMessageAgent={(agentId) => {
-              const agent = uiSnapshot.agents.find((entry) => entry.id === agentId);
-
-              if (!agent) {
-                return;
-              }
-
-              setAgentActionRequest(null);
-              setActiveWorkspaceId(agent.workspaceId);
-              inspectorChatEntryPointRef.current = "mission-control";
-              selectNode(agentId, "chat");
-              setIsInspectorOpen(true);
-            }}
+            onMessageAgent={openAgentConversation}
             onReplyTask={(task) => {
               const prompt = resolveTaskPrompt(task);
               const agent = uiSnapshot.agents.find((entry) => entry.id === task.primaryAgentId);
@@ -4723,7 +4710,7 @@ export function MissionControlShell({
             onSelectNode={(nodeId) => {
               selectNode(nodeId);
             }}
-            onManagerAction={requestManagerAction}
+            onManagerSetup={openManagerSetup}
             onCanvasNodePointerDownCapture={handleCanvasNodePointerDownCapture}
           />
         </div>
@@ -5045,6 +5032,8 @@ export function MissionControlShell({
             surfaceTheme={surfaceTheme}
             selectedNodeId={selectedNodeId}
             activeTaskCard={activeTaskCardContext}
+            managerSetup={selectedManagerSetup}
+            setupResource={setupResource}
             agentDetailFocus={selectedAgentDetailFocus}
             lastMission={lastMission}
             onRefresh={refresh}
@@ -5093,7 +5082,8 @@ export function MissionControlShell({
 
         <div
           className={cn(
-            "pointer-events-auto absolute bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] left-4 right-4 z-40 lg:bottom-6 lg:left-1/2 lg:right-auto lg:block lg:w-[min(800px,calc(100vw-320px))] lg:-translate-x-1/2",
+            "absolute bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] left-4 right-4 z-40 lg:bottom-6 lg:left-1/2 lg:right-auto lg:block lg:w-[min(800px,calc(100vw-320px))] lg:-translate-x-1/2",
+            isComposerVisible ? "pointer-events-auto" : "pointer-events-none",
             isInspectorOpen && "hidden"
           )}
         >
@@ -5108,7 +5098,7 @@ export function MissionControlShell({
               <button
                 type="button"
                 onClick={handleResetFocus}
-                className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/18 bg-[linear-gradient(180deg,rgba(16,25,38,0.98),rgba(8,12,20,0.96))] px-3 py-1 text-[8px] text-cyan-100 shadow-[0_10px_24px_rgba(0,0,0,0.14)] transition-colors hover:border-cyan-200/30 hover:bg-[linear-gradient(180deg,rgba(20,33,49,0.98),rgba(10,15,25,0.96))]"
+                className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-cyan-300/18 bg-[linear-gradient(180deg,rgba(16,25,38,0.98),rgba(8,12,20,0.96))] px-3 py-1 text-[8px] text-cyan-100 shadow-[0_10px_24px_rgba(0,0,0,0.14)] transition-colors hover:border-cyan-200/30 hover:bg-[linear-gradient(180deg,rgba(20,33,49,0.98),rgba(10,15,25,0.96))]"
                 aria-label="Reset focus and show the full workspace"
                 title="Reset Focus"
               >
@@ -5117,9 +5107,15 @@ export function MissionControlShell({
               </button>
             ) : null}
           </div>
-          {isComposerVisible || (!isInspectorOpen && uiSnapshot.agents.some((agent) =>
-            agent.workspaceId === activeWorkspaceId && isWorkspaceManager(agent)
-          )) ? (
+          {!isComposerVisible && !isInspectorOpen && workspaceManager ? (
+            <button type="button" aria-label="Message Workspace Manager" className="pointer-events-auto ml-auto flex min-h-11 w-fit items-center gap-2 rounded-full border border-violet-500/40 bg-card px-4 text-sm font-semibold text-foreground shadow-lg hover:border-violet-500 focus-visible:outline-2 focus-visible:outline-violet-500 lg:mx-auto"
+              onClick={() => openAgentConversation(workspaceManager.id)}>
+              <MessageCircle aria-hidden="true" className="size-4 text-violet-500" />
+              <span className="lg:hidden">Message manager</span>
+              <span className="hidden lg:inline">Message Workspace Manager</span>
+            </button>
+          ) : null}
+          {isComposerVisible ? (
             <CommandBar
             snapshot={uiSnapshot}
             surfaceTheme={surfaceTheme}

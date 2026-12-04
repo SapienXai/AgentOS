@@ -1,3 +1,4 @@
+import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 import type {
   CanvasNode,
   PersistedNodePosition,
@@ -133,10 +134,10 @@ export function resolvePersistedPosition(
   return { x: saved.x, y: saved.y };
 }
 
-type PersistableCanvasNode = Extract<CanvasNode, { type: "agent" | "task" }>;
+type PersistableCanvasNode = Extract<CanvasNode, { type: "agent" | "task" | "manager-action" }>;
 
 function isPersistableCanvasNode(node: CanvasNode): node is PersistableCanvasNode {
-  return node.type === "agent" || node.type === "task";
+  return node.type === "agent" || node.type === "task" || node.type === "manager-action";
 }
 
 export function resolveNodePersistedPositionKey(node: PersistableCanvasNode) {
@@ -144,7 +145,9 @@ export function resolveNodePersistedPositionKey(node: PersistableCanvasNode) {
     return toPersistedAgentPositionKey(node.data.agent);
   }
 
-  return toPersistedTaskPositionKey(node.data.task);
+  return node.type === "manager-action"
+    ? toPersistedManagerSetupPositionKey(node.data)
+    : toPersistedTaskPositionKey(node.data.task, node.data.managerCanvas);
 }
 
 export function toPersistedAgentPositionKey(agent: AgentRecord) {
@@ -155,8 +158,12 @@ export function toLegacyPersistedAgentPositionKey(agentId: string) {
   return `agent:${agentId}`;
 }
 
-export function toPersistedTaskPositionKey(task: WorkItemRecord) {
-  return `task:${task.workspaceId || "global"}:${task.key}`;
+export function toPersistedTaskPositionKey(task: WorkItemRecord, managerCanvas = false) {
+  return `${managerCanvas ? "manager-task" : "task"}:${task.workspaceId || "global"}:${task.key}`;
+}
+
+export function toPersistedManagerSetupPositionKey({ topic, agentId, workspaceId }: ManagerSetupRequest) {
+  return `manager-setup:${workspaceId}:${agentId}:${topic.id}`;
 }
 
 export function toLegacyPersistedTaskPositionKey(taskId: string) {

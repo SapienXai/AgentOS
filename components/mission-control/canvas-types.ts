@@ -1,5 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
-import type { ManagerAction, ManagerActionDispatch } from "@/components/mission-control/workspace-manager-actions";
+import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 
 import type {
   MissionControlSurfaceProvider,
@@ -146,8 +146,7 @@ export type TaskNodeData = Record<string, unknown> & {
   relativeTimeReferenceMs: number;
   pendingCreation?: boolean;
   justCreated?: boolean;
-  managerSlot?: boolean;
-  workspaceManagedPosition?: boolean;
+  managerCanvas?: boolean;
   locked?: boolean;
   onInspect?: (task: WorkItemRecord, target: "overview" | "direction" | "output" | "result" | "files", activeCard?: TaskCardInspectorContext | null) => void;
   onActiveCardChange?: (task: WorkItemRecord, activeCard: TaskCardInspectorContext | null) => void;
@@ -157,7 +156,6 @@ export type TaskNodeData = Record<string, unknown> & {
   onHide?: (task: WorkItemRecord) => void;
   onToggleLock?: (task: WorkItemRecord) => void;
   onAbortTask?: (task: WorkItemRecord) => void;
-  onConnectAccounts?: () => void;
   onRefresh?: () => Promise<void> | void;
 };
 
@@ -192,10 +190,9 @@ type WorkspaceCanvasNode = Node<WorkspaceNodeData, "workspace">;
 type AgentCanvasNode = Node<AgentNodeData, "agent">;
 type SurfaceTetherCanvasNode = Node<SurfaceTetherNodeData, "surface-module">;
 type TaskCanvasNode = Node<TaskNodeData, "task">;
-export type ManagerActionNodeData = Record<string, unknown> & ManagerActionDispatch & {
-  action: ManagerAction;
+export type ManagerActionNodeData = Record<string, unknown> & ManagerSetupRequest & {
   disabled: boolean;
-  onRequest: (event: ManagerActionDispatch) => void;
+  onRequest: (event: ManagerSetupRequest) => void;
 };
 type ManagerActionCanvasNode = Node<ManagerActionNodeData, "manager-action">;
 

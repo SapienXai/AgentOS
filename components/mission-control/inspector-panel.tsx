@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
+import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 import { AgentChatDrawer } from "@/components/mission-control/agent-chat-drawer";
 import { resolveAgentStatusDotTone } from "@/components/mission-control/node-visual-tones";
 import {
@@ -99,6 +100,8 @@ type InspectorPanelProps = {
   surfaceTheme: "dark" | "light";
   selectedNodeId: string | null;
   activeTaskCard?: TaskCardInspectorContext | null;
+  managerSetup?: ManagerSetupRequest;
+  setupResource?: { label: string; open: () => void };
   agentDetailFocus?: AgentDetailFocus | null;
   lastMission: MissionResponse | null;
   onRefresh?: () => Promise<void>;
@@ -146,6 +149,8 @@ function InspectorPanelContent({
   surfaceTheme,
   selectedNodeId,
   activeTaskCard,
+  managerSetup,
+  setupResource,
   agentDetailFocus,
   lastMission,
   onRefresh,
@@ -608,6 +613,8 @@ function InspectorPanelContent({
                         agent={selectedAgent}
                         snapshot={snapshot}
                         isVisible={isChatView}
+                        managerSetup={managerSetup}
+                        setupResource={setupResource}
                         surface="transparent"
                         onRefresh={onRefresh}
                         onSnapshotChange={onSnapshotChange}

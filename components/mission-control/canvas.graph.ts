@@ -19,6 +19,7 @@ import {
   toLegacyPersistedAgentPositionKey,
   toLegacyPersistedTaskPositionKey,
   toPersistedAgentPositionKey,
+  toPersistedManagerSetupPositionKey,
   toPersistedTaskPositionKey
 } from "@/components/mission-control/canvas.persistence";
 import {
@@ -31,10 +32,8 @@ import { isSystemOwnedMonitorTask } from "@/lib/openclaw/domains/operation-task-
 import { resolveAgentModelLabel } from "@/lib/openclaw/presenters";
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import {
-  getManagerActionRequestId,
-  getManagerActions,
-  readManagerTaskRequestId,
-  type ManagerActionDispatch
+  managerSetupTopics,
+  type ManagerSetupRequest
 } from "@/components/mission-control/workspace-manager-actions";
 import type {
   MissionControlSnapshot,
@@ -120,7 +119,7 @@ export function buildCanvasGraph(
   onWorkspaceMenuChange?: (menu: WorkspaceMenuState | null) => void,
   backgroundActivityVisibility: Record<string, boolean> = {},
   onBackgroundActivityChange?: (workspaceId: string, show: boolean) => void,
-  onManagerAction?: (event: ManagerActionDispatch) => void,
+  onManagerSetup?: (event: ManagerSetupRequest) => void,
   compactManagerCanvas = false
 ) {
   const safeHiddenRuntimeIds = Array.isArray(hiddenRuntimeIds) ? hiddenRuntimeIds : [];
@@ -148,7 +147,6 @@ export function buildCanvasGraph(
   const surfaceModuleNodes: CanvasNode[] = [];
   const graphTasks: WorkItemRecord[] = [];
   const suggestionEdges: CanvasEdge[] = [];
-  const managerTaskSlots = new Map<string, { source: NonNullable<CanvasEdge["data"]>["managerAnchor"]; target: string }>();
   let rowTopY = 42;
   let rowMaxHeight = 0;
   const liveAgentIds = new Set(snapshot.agents.map((agent) => agent.id));
@@ -208,11 +206,10 @@ export function buildCanvasGraph(
         );
     const showBackgroundActivity = backgroundActivityVisibility[workspace.id] === true;
     const workspaceTasks = filterWorkspaceTasksForCanvas(visibleWorkspaceTasks, isFocusMode ? "all" : taskCardFilter, showBackgroundActivity);
-    const manager = !isFocusMode && onManagerAction ? liveWorkspaceAgents.find(isWorkspaceManager) : undefined;
+    const manager = !isFocusMode && onManagerSetup ? liveWorkspaceAgents.find(isWorkspaceManager) : undefined;
     const compact = Boolean(manager && compactManagerCanvas);
     const groupWidth = compact ? 340 : workspaceGroupWidth;
     const workLaneTop = manager ? (compact ? 1230 : 920) : workspaceHeaderOffsetY + 10;
-    const managerSlots = new Map<string, { x: number; y: number }>();
     const workspaceColumn = workspaceIndex % 2;
     const groupX = workspaceColumn * workspaceColumnGap + 44;
     const groupY = rowTopY;
@@ -240,12 +237,7 @@ export function buildCanvasGraph(
       const surfaceBadges = buildAgentSurfaceBadges(snapshot, workspace, agent);
       const accountBadges = buildAgentAccountBadges(accountTargets, accountAccessRules, workspace, agent);
       const connectedBadgeCount = surfaceBadges.length + accountBadges.length;
-      const suggestions = isManager ? getManagerActions(agent.id, workspaceTaskRecords, connectedBadgeCount > 0) : [];
-      const suggestionRequestIds = new Set(suggestions.map((action) => getManagerActionRequestId(agent.id, action)));
-      const agentTasks = scopedAgentTasks.filter((task) => {
-        const requestId = isManager ? readManagerTaskRequestId(task) : null;
-        return !requestId || task.status !== "completed" || task.id === selectedNodeId || suggestionRequestIds.has(requestId);
-      });
+      const agentTasks = scopedAgentTasks;
       const agentOperatorTasks = agentTasks.filter((task) => !isSystemOwnedMonitorTask(task));
       const hasJustCreatedTask = agentOperatorTasks.some((task) => justCreatedTaskIds.includes(task.id));
       const isTaskFocusedAgent = selectedTaskAgentId === agent.id || hasJustCreatedTask;
@@ -314,31 +306,24 @@ export function buildCanvasGraph(
         }
       });
 
-      if (isManager && onManagerAction) {
-        suggestions.forEach((action, index) => {
+      if (isManager && onManagerSetup) {
+        managerSetupTopics.forEach((topic, index) => {
           const slot = compact
             ? { x: 16, y: 550 + index * 128, source: "bottom" as const, target: "top" }
             : desktopManagerSlots[index];
-          const requestId = getManagerActionRequestId(agent.id, action);
-          const existing = agentTasks.find((task) => readManagerTaskRequestId(task) === requestId);
-          const submitted = workspaceTaskRecords.some((task) => readManagerTaskRequestId(task) === requestId);
-          if (existing) {
-            managerSlots.set(existing.id, slot);
-            managerTaskSlots.set(existing.id, slot);
-            return;
-          }
-          if (submitted) return;
-          const nodeId = `${requestId}:suggestion`;
+          const nodeId = toPersistedManagerSetupPositionKey({ topic, agentId: agent.id, workspaceId: workspace.id });
           contentNodes.push({
             id: nodeId,
             type: "manager-action",
-            draggable: false,
+            draggable: true,
+            dragHandle: ".canvas-node-grip",
             selectable: false,
             focusable: false,
-            position: { x: groupX + slot.x, y: groupY + slot.y },
+            position: resolvePersistedPosition(nodeId, { x: groupX + slot.x, y: groupY + slot.y }, persistedNodePositions),
             style: { width: compact ? 308 : 400 },
+            ariaLabel: topic.title,
             zIndex: 15,
-            data: { action, agentId: agent.id, workspaceId: workspace.id, disabled: snapshot.mode !== "live" || agent.status === "offline", onRequest: onManagerAction }
+            data: { topic, agentId: agent.id, workspaceId: workspace.id, disabled: snapshot.mode !== "live" || agent.status === "offline", onRequest: onManagerSetup }
           });
           suggestionEdges.push({
             id: `edge:${nodeId}`,
@@ -421,13 +406,11 @@ export function buildCanvasGraph(
       graphTasks.push(...agentTasks);
 
       agentTasks.forEach((task) => {
-        const slot = managerSlots.get(task.id);
-        const stackIndex = taskStackIndex;
-        if (!slot) taskStackIndex++;
+        const stackIndex = taskStackIndex++;
         const stackColumn = compact ? 0 : stackIndex % taskStackColumns;
         const stackRow = Math.floor(stackIndex / (compact ? 1 : taskStackColumns));
-        const taskX = groupX + (slot?.x ?? (compact ? 16 : taskLaneStartX + stackColumn * taskStackColumnGap));
-        const taskY = groupY + (slot?.y ?? workLaneTop + stackRow * taskStackOffsetY);
+        const taskX = groupX + (compact ? 16 : taskLaneStartX + stackColumn * taskStackColumnGap);
+        const taskY = groupY + workLaneTop + stackRow * taskStackOffsetY;
         const bootstrapStage = typeof task.metadata.bootstrapStage === "string" ? task.metadata.bootstrapStage : null;
         const isBootstrapTask =
           bootstrapStage === "submitting" ||
@@ -441,20 +424,20 @@ export function buildCanvasGraph(
         contentNodes.push({
           id: task.id,
           type: "task",
-          draggable: !manager,
+          draggable: true,
+          dragHandle: ".canvas-node-grip",
           selectable: true,
-          position: manager ? { x: taskX, y: taskY } : resolvePersistedPosition(
-            toPersistedTaskPositionKey(task),
+          position: resolvePersistedPosition(
+            toPersistedTaskPositionKey(task, Boolean(manager)),
             { x: taskX, y: taskY },
             persistedNodePositions,
-            toLegacyPersistedTaskPositionKey(task.id)
+            manager ? undefined : toLegacyPersistedTaskPositionKey(task.id)
           ),
           zIndex: isBootstrapTask ? 80 + stackIndex : isJustCreatedTask ? 60 + stackIndex : 30 + stackIndex,
           selected: false,
           data: {
             task,
-            managerSlot: Boolean(slot),
-            workspaceManagedPosition: Boolean(manager),
+            managerCanvas: Boolean(manager),
             employee: agent,
             surfaceTheme,
             agentThemeRgb,
@@ -472,10 +455,7 @@ export function buildCanvasGraph(
             onRefresh,
             onInspect: onInspectTask,
             onActiveCardChange: onActiveTaskCardChange,
-            onReviewTask,
-            onConnectAccounts: isManager && onOpenAccounts && readManagerTaskRequestId(task)?.endsWith(":connect")
-              ? () => onOpenAccounts(workspace.id, agent.id)
-              : undefined
+            onReviewTask
           }
         });
       });
@@ -545,8 +525,7 @@ export function buildCanvasGraph(
         selectedNodeId,
         justCreatedTaskIds,
         composerTargetAgentId,
-        isComposerActive,
-        managerTaskSlots
+        isComposerActive
       ),
       ...buildSurfaceTetherEdges(nodes, composerTargetAgentId, isComposerActive),
       ...suggestionEdges
@@ -647,8 +626,7 @@ export function buildEdgesForNodes(
   selectedNodeId: string | null,
   justCreatedTaskIds: string[],
   composerTargetAgentId: string | null,
-  isComposerActive: boolean,
-  managerTaskSlots: ReadonlyMap<string, { source: NonNullable<CanvasEdge["data"]>["managerAnchor"]; target: string }> = new Map()
+  isComposerActive: boolean
 ) {
   const edges: CanvasEdge[] = [];
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
@@ -667,21 +645,19 @@ export function buildEdgesForNodes(
       continue;
     }
 
-    const slot = managerTaskSlots.get(task.id);
     edges.push({
       id: `edge:${ownerAgentId}:${task.id}`,
       source: ownerAgentId,
       target: task.id,
       sourceHandle: "source-right",
-      targetHandle: `target-${slot?.target ?? "left"}`,
+      targetHandle: "target-left",
       type: "simplebezier",
       zIndex: 4,
       animated: task.status === "running" && task.liveRunCount > 0,
       data: {
         taskConnection: true,
-        managerAnchor: slot?.source,
-        composerFocused: !slot && isComposerActive && ownerAgentId === composerTargetAgentId,
-        taskFocused: !slot && (task.id === selectedNodeId || justCreatedTaskIds.includes(task.id)),
+        composerFocused: isComposerActive && ownerAgentId === composerTargetAgentId,
+        taskFocused: (task.id === selectedNodeId || justCreatedTaskIds.includes(task.id)),
         agentThemeRgb: resolveAgentThemeRgb(source.data.agent.id, source.data.agent.name, source.data.agent.identity.theme)
       },
       style: {

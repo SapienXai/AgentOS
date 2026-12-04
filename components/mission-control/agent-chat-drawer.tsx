@@ -40,6 +40,7 @@ import type { AddModelsProviderId } from "@/lib/openclaw/types";
 import type { MissionControlSnapshot, AgentRecord } from "@/lib/agentos/contracts";
 import { redactSecretText } from "@/lib/security/redaction";
 import { cn } from "@/lib/utils";
+import { managerSetupTopics, type ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 
 type ChatMessage = AgentChatMessage;
 
@@ -203,6 +204,8 @@ export function AgentChatDrawer({
   isVisible,
   surface = "default",
   draftWorkspaceId,
+  managerSetup,
+  setupResource,
   onRefresh,
   onSnapshotChange,
   onConnectModelProvider
@@ -212,6 +215,8 @@ export function AgentChatDrawer({
   isVisible: boolean;
   surface?: "default" | "transparent";
   draftWorkspaceId?: string;
+  managerSetup?: ManagerSetupRequest;
+  setupResource?: { label: string; open: () => void };
   onRefresh?: () => Promise<void>;
   onSnapshotChange?: (updater: (snapshot: MissionControlSnapshot) => MissionControlSnapshot) => void;
   onConnectModelProvider?: (provider: AddModelsProviderId) => void;
@@ -300,6 +305,23 @@ export function AgentChatDrawer({
   const listRef = useRef<HTMLDivElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const appliedManagerSetup = useRef<ManagerSetupRequest | undefined>(undefined);
+  const activeSetup = !conversationId && managerSetup?.agentId === agent.id ? managerSetup : undefined;
+  useEffect(() => {
+    if (!isVisible || !managerSetup || managerSetup.agentId !== agent.id || appliedManagerSetup.current === managerSetup) return;
+
+    appliedManagerSetup.current = managerSetup;
+    const defaultChatKey = agentChatConversationKey(agent.id);
+    setSelection({ agentId: agent.id });
+    setDrafts((current) => {
+      const previous = current[defaultChatKey];
+      if (previous?.trim() && !managerSetupTopics.some((topic) => topic.starter === previous)) return current;
+      return { ...current, [defaultChatKey]: managerSetup.topic.starter };
+    });
+    const focus = requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(focus);
+  }, [agent.id, isVisible, managerSetup]);
+
   const isVisibleRef = useRef(isVisible);
   const isNearBottomRef = useRef(true);
   const agentLabel = formatAgentDisplayName(agent);
@@ -1041,6 +1063,18 @@ export function AgentChatDrawer({
         )}
       >
         <div className="mx-auto w-full max-w-2xl">
+          {activeSetup && !chatAccessDenied ? (
+            <div className="mb-2 rounded-xl border border-violet-500/30 bg-violet-500/5 px-3 py-2.5">
+              <p className="text-sm font-semibold">{activeSetup.topic.title}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">{activeSetup.topic.description}. Send a message to get the next step.</p>
+              {setupResource || (draft && draft !== activeSetup.topic.starter) ? (
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  {setupResource ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={setupResource.open}>{setupResource.label}</Button> : null}
+                  {draft && draft !== activeSetup.topic.starter ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={() => { setDraft(activeSetup.topic.starter); textareaRef.current?.focus(); }}>Use suggested message</Button> : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {!chatAccessDenied && queue?.pendingInputs && queue.pendingInputs.total > 0 ? (
             <details className="mb-2 rounded-lg border border-border px-3 py-2 text-sm">
               <summary className="cursor-pointer font-medium">
