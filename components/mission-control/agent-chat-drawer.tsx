@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { ArrowDown, Bot, KeyRound, LoaderCircle, Paperclip, SendHorizontal, Square, X } from "lucide-react";
+import { ArrowDown, Bot, ChevronUp, KeyRound, LoaderCircle, Minus, Paperclip, SendHorizontal, Square, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -227,6 +227,7 @@ export function AgentChatDrawer({
   const endpoint = `/api/agents/${encodeURIComponent(agent.id)}/chat`;
   const conversationLabelId = useId();
   const composerId = useId();
+  const setupPanelId = useId();
   const [catalog, setCatalog] = useState<{
     agentId: string;
     conversations: Array<{ id: string; updatedAt: number | null; archived: boolean }>;
@@ -306,7 +307,9 @@ export function AgentChatDrawer({
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const appliedManagerSetup = useRef<ManagerSetupRequest | undefined>(undefined);
-  const activeSetup = !conversationId && managerSetup?.agentId === agent.id ? managerSetup : undefined;
+  const setup = !chatAccessDenied && !conversationId && managerSetup?.agentId === agent.id ? managerSetup : undefined;
+  const [minimizedSetup, setMinimizedSetup] = useState<ManagerSetupRequest>();
+  const setupMinimized = Boolean(setup && setup === minimizedSetup);
   useEffect(() => {
     if (!isVisible || !managerSetup || managerSetup.agentId !== agent.id || appliedManagerSetup.current === managerSetup) return;
 
@@ -1062,15 +1065,15 @@ export function AgentChatDrawer({
           surface === "transparent" ? "bg-transparent" : "bg-background/95 backdrop-blur-sm"
         )}
       >
-        <div className="mx-auto w-full max-w-2xl">
-          {activeSetup && !chatAccessDenied ? (
-            <div className="mb-2 rounded-xl border border-violet-500/30 bg-violet-500/5 px-3 py-2.5">
-              <p className="text-sm font-semibold">{activeSetup.topic.title}</p>
-              <p className="text-xs leading-relaxed text-muted-foreground">{activeSetup.topic.description}. Send a message to get the next step.</p>
-              {setupResource || (draft && draft !== activeSetup.topic.starter) ? (
+        <div className="relative mx-auto w-full max-w-2xl">
+          {setup ? (
+            <div id={setupPanelId} hidden={setupMinimized} className="mb-2 rounded-xl border border-violet-500/30 bg-violet-500/5 px-3 py-2.5 pr-14">
+              <p className="text-sm font-semibold">{setup.topic.title}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">{setup.topic.description}. Send a message to get the next step.</p>
+              {setupResource || (draft && draft !== setup.topic.starter) ? (
                 <div className="mt-1 flex flex-wrap items-center gap-1">
                   {setupResource ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={setupResource.open}>{setupResource.label}</Button> : null}
-                  {draft && draft !== activeSetup.topic.starter ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={() => { setDraft(activeSetup.topic.starter); textareaRef.current?.focus(); }}>Use suggested message</Button> : null}
+                  {draft && draft !== setup.topic.starter ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={() => { setDraft(setup.topic.starter); textareaRef.current?.focus(); }}>Use suggested message</Button> : null}
                 </div>
               ) : null}
             </div>
@@ -1160,6 +1163,15 @@ export function AgentChatDrawer({
             />
 
             <div className="mb-1 flex shrink-0 gap-1">
+              {setup ? (
+                <Button type="button" variant="ghost" size="icon"
+                  aria-label={`${setupMinimized ? "Expand" : "Minimize"} ${setup.topic.title} card`}
+                  aria-controls={setupPanelId} aria-expanded={!setupMinimized}
+                  className={cn("rounded-lg text-muted-foreground", setupMinimized ? "size-10 shrink-0" : "absolute right-0.5 top-0.5")}
+                  onClick={() => setMinimizedSetup(setupMinimized ? undefined : setup)}>
+                  {setupMinimized ? <ChevronUp aria-hidden="true" className="size-4" /> : <Minus aria-hidden="true" className="size-4" />}
+                </Button>
+              ) : null}
               {stopRunId ? (
                 <Button
                   type="button"
