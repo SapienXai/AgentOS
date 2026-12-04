@@ -197,6 +197,7 @@ export function MissionCanvas({
   const [workspaceTaskCardFiltersHydrated, setWorkspaceTaskCardFiltersHydrated] = useState(false);
   const [openWorkspaceMenu, setOpenWorkspaceMenu] = useState<WorkspaceMenuState | null>(null);
   const [compactManagerCanvas, setCompactManagerCanvas] = useState(false);
+  const [canvasInitialized, setCanvasInitialized] = useState(false);
   const canvasScope = focusedAgentId
     ? `focus:${focusedAgentId}`
     : activeWorkspaceId
@@ -618,6 +619,10 @@ export function MissionCanvas({
     }
   }, []);
 
+  const compactManagerWorkspaceId = compactManagerCanvas
+    ? nodes.find((node) => node.type === "workspace" && node.data.managerCanvas)?.id
+    : undefined;
+
   useEffect(() => {
     if (!reactFlowRef.current) {
       return;
@@ -656,7 +661,7 @@ export function MissionCanvas({
         }
       }
 
-      if (compactManagerCanvas && frameCompactWorkspace(reactFlow, containerRef.current)) return;
+      if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current)) return;
       reactFlow?.fitView({
         padding: focusedAgentId ? 0.2 : 0.14,
         duration: 500,
@@ -665,7 +670,7 @@ export function MissionCanvas({
     }, 0);
 
     return () => clearTimeout(timeoutId);
-  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, compactManagerCanvas]);
+  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerWorkspaceId]);
 
   useEffect(() => {
     if (!recentDispatchId || handledDispatchIdsRef.current.has(recentDispatchId)) {
@@ -770,7 +775,7 @@ export function MissionCanvas({
       }
 
       fitTimeoutId = setTimeout(() => {
-        if (compactManagerCanvas && frameCompactWorkspace(reactFlowRef.current, container)) return;
+        if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container)) return;
         reactFlowRef.current?.fitView({ padding: 0.14, duration: 260, maxZoom: 0.9 });
       }, 90);
     });
@@ -784,7 +789,7 @@ export function MissionCanvas({
         clearTimeout(fitTimeoutId);
       }
     };
-  }, [compactManagerCanvas]);
+  }, [compactManagerWorkspaceId]);
 
   useEffect(() => {
     if (!hasHydratedPersistedNodePositionsRef.current) {
@@ -845,6 +850,7 @@ export function MissionCanvas({
         onInit={(instance) => {
           reactFlowRef.current = instance;
           setCanvasZoom(instance.getZoom());
+          setCanvasInitialized(true);
         }}
         onMove={(_, viewport) => setCanvasZoom(viewport.zoom)}
         onPointerDownCapture={(event) => {
@@ -867,8 +873,6 @@ export function MissionCanvas({
 
           onSelectNode(node.id);
         }}
-        fitView
-        fitViewOptions={{ padding: 0.14, duration: 700, maxZoom: 0.9 }}
         minZoom={0.42}
         maxZoom={1.2}
         defaultEdgeOptions={{
