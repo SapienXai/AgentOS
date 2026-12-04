@@ -1476,8 +1476,7 @@ test("agent chat uses a focused responsive sheet, safe composer, and readable ma
   assert.match(shellSource, /window\.visualViewport/);
   assert.match(shellSource, /onPointerUp=\{finishDrag\}/);
   assert.match(shellSource, /Back to agent control center/);
-  assert.match(chatSource, /onConnectModelProvider=\{setProvider\}/);
-  assert.match(chatSource, /initialProvider=\{provider\}/);
+  assert.match(chatSource, /onConnectModelProvider=\{\(provider\) => router\.push\(modelsHref\(provider, employee\.id\)\)\}/);
   assert.match(drawerSource, /max-w-2xl/);
   assert.match(drawerSource, /env\(safe-area-inset-bottom\)/);
   assert.match(drawerSource, /event\.nativeEvent\.isComposing/);

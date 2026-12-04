@@ -83,7 +83,8 @@ const nativePlan = z.object({
     id: requiredText,
     proposed: z.object({
       enabled: z.boolean(),
-      schedule: z.union([z.object({ cron: text, timezone: text.optional() }), z.object({ everyMs: z.number() })])
+      schedule: z.union([z.object({ cron: text, timezone: text.optional() }), z.object({ everyMs: z.number() })]),
+      session: text.optional(), delivery: text.optional(), message: text.optional()
     }).optional()
   })) }).optional(),
   blockers: z.array(z.object({ message: requiredText })),
@@ -117,23 +118,36 @@ const nativeJob = z.object({
   schedule: z.object({ kind: requiredText, everyMs: z.number().optional(), expr: text.optional(), tz: text.optional() })
 });
 
-const growthSkills = ["product-intelligence", "growth-distribution", "growth-operations"] as const;
-const growthTools = ["read", "write", "edit", "web_search", "web_fetch"];
-const growthRoutine = z.object({
-  id: z.literal("distribution-cycle"), name: requiredText,
+const workspaceTool = z.enum(["read", "write", "edit", "web_search", "web_fetch"]);
+const nativeImpliedWorkspaceTools = new Set(["apply_patch", "skills_read"]);
+const declarationId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,69}$/);
+const workspaceRoutine = z.strictObject({
+  id: declarationId, name: requiredText,
   enabled: z.literal(false), session: z.literal("isolated"), message: requiredText,
-  schedule: z.object({ cron: requiredText, timezone: requiredText })
+  schedule: z.strictObject({ cron: requiredText, timezone: requiredText })
 });
-const growthManifest = z.object({
+const workspaceManifest = z.strictObject({
   schemaVersion: z.literal(1),
-  agent: z.object({ id: z.literal("growth-manager"), name: requiredText, description: requiredText }),
-  plugins: z.tuple([]), mcpServers: z.strictObject({}),
-  workspace: z.object({ bootstrapFiles: z.strictObject({}), files: z.tuple([]) }),
-  automations: z.tuple([growthRoutine])
+  agent: z.strictObject({
+    id: declarationId, name: requiredText, description: requiredText,
+    tools: z.strictObject({
+      allow: z.array(workspaceTool).min(1),
+      deny: z.array(text).default([]),
+      fs: z.strictObject({ workspaceOnly: z.literal(true) })
+    })
+  }),
+  metadata: z.strictObject({}).optional(),
+  plugins: z.tuple([]).optional(),
+  mcpServers: z.strictObject({}).optional(),
+  workspace: z.strictObject({
+    bootstrapFiles: z.strictObject({}).optional(), files: z.tuple([]).optional()
+  }).optional(),
+  skills: z.array(z.strictObject({ path: z.string().regex(/^skills\/[a-z0-9][a-z0-9-]{0,69}$/) })).max(12).default([]),
+  automations: z.array(workspaceRoutine).max(1).default([])
 });
 const workspaceRoleConfig = z.object({
   workspace: requiredText, agentDir: requiredText, skills: z.array(text),
-  tools: z.object({ allow: z.array(text), deny: z.array(text), fs: z.object({ workspaceOnly: z.literal(true) }) })
+  tools: z.object({ allow: z.array(text), deny: z.array(text).default([]), fs: z.object({ workspaceOnly: z.literal(true) }) })
 });
 type WorkspaceRole = {
   workspaceId: string;
@@ -142,12 +156,13 @@ type WorkspaceRole = {
   instructions: string;
   workspaceInstructions: string;
   skills: { id: string; content: string }[];
-  routine: z.infer<typeof growthRoutine>;
+  toolPolicy: z.infer<typeof workspaceManifest>["agent"]["tools"];
+  routine?: z.infer<typeof workspaceRoutine>;
 };
 type WorkspaceRoleAuthorization = {
   create: OpenClawCommandOptions;
   config: OpenClawCommandOptions;
-  schedule: OpenClawCommandOptions;
+  schedule?: OpenClawCommandOptions;
 };
 
 type ReviewInput = Extract<z.infer<typeof employeeTemplateRequest>, { intent: "review" }>;
@@ -216,12 +231,14 @@ export function createEmployeeTemplateService(
     const source = input.source;
     const bundled = source.kind === "bundled" ? EMPLOYEE_TEMPLATES.find(({ id }) => id === source.id) : undefined;
     if (source.kind === "bundled" && !bundled) throw new EmployeeTemplateError("Unknown employee template.");
-    if (input.workspaceId && (source.kind !== "bundled" || source.id !== "growth-manager" || input.fields)) {
-      throw new EmployeeTemplateError("Only the bundled Growth Manager can be hired in this workspace.");
+    if (input.workspaceId && !bundled?.workspaceFields) {
+      throw new EmployeeTemplateError("This template requires a dedicated workspace.");
     }
     if (!input.workspaceId && input.objective) throw new EmployeeTemplateError("Select a workspace for this objective.");
-    const { context, intervals } = input.workspaceId ? { intervals: new Map<string, number>(), context: undefined }
-      : buildEmployeeContext(bundled, input.fields);
+    const configuredTemplate = input.workspaceId && bundled
+      ? { ...bundled, fields: bundled.fields.filter(({ id }) => bundled.workspaceFields?.includes(id)) }
+      : bundled;
+    const { context, intervals } = buildEmployeeContext(configuredTemplate, input.fields);
     const archive = source.kind === "archive" ? Buffer.from(source.archiveBase64, "base64")
       : bundled ? await readFile(path.join(process.cwd(), "employee-templates", bundled.id + ".tgz")) : undefined;
     if (archive && (archive.length > MAX_EMPLOYEE_TEMPLATE_ARCHIVE_BYTES || archive[0] !== 0x1f || archive[1] !== 0x8b)) {
@@ -260,7 +277,8 @@ export function createEmployeeTemplateService(
       warnings.length || plan.riskAcknowledgementRequired);
     const blockers = plan.blockers.map(({ message }) => redactSecretText(message));
     const destination = input.workspaceId ? await resolveRoleWorkspace(input.workspaceId) : undefined;
-    const workspaceRole = destination ? readWorkspaceRole(plan, destination.id, input.objective) : undefined;
+    const workspaceRole = destination && bundled
+      ? readWorkspaceRole(plan, bundled, destination.id, context, input.objective) : undefined;
     const schedules = (plan.scheduledJobs?.jobs ?? []).flatMap(({ id, proposed }) => {
       if (!proposed) return [];
       const interval = intervals.get(id);
@@ -277,6 +295,9 @@ export function createEmployeeTemplateService(
     const routineTools = routine?.requiredTools.every((tool) => explicitTools.includes(tool)) ? routine.requiredTools : [];
     if ([...intervals.keys()].some((id) => !routineIds.includes(id))) {
       blockers.push("OpenClaw did not confirm the paused routine needed for the selected interval.");
+    }
+    if (workspaceRole?.routine && (!routineTools.length || !routine)) {
+      blockers.push("OpenClaw did not confirm the tools required by the paused routine.");
     }
     const reviewId = blockers.length === 0 ? randomUUID() : null;
     if (reviewId) {
@@ -341,6 +362,9 @@ export function createEmployeeTemplateService(
     if (Boolean(pending.workspaceRole) !== Boolean(workspaceAuthorization)) {
       throw new EmployeeTemplateError("The hire must use the reviewed workspace placement.", 409);
     }
+    if (pending.workspaceRole?.routine && !workspaceAuthorization?.schedule) {
+      throw new EmployeeTemplateError("OpenClaw scheduler authorization is required for the reviewed routine.", 403);
+    }
     if (pending.result) return status(id, scope);
     if (pending.needsConsent && !consent) {
       throw new EmployeeTemplateError("Review and acknowledge the exact template and dependency warnings before hiring.");
@@ -366,11 +390,13 @@ export function createEmployeeTemplateService(
         if ((await resolveRoleWorkspace(role.workspaceId)).path !== workspace) {
           throw new Error("The reviewed workspace changed.");
         }
-        for (const skill of role.skills) await stageReviewedSkill(workspace, skill);
+        const workspaceRoot = await realpath(workspace);
+        for (const skill of role.skills) await checkReviewedSkill(workspaceRoot, skill);
+        for (const skill of role.skills) await stageReviewedSkill(workspaceRoot, skill);
         const created = await createAgent({
           id: agentId, workspaceId: role.workspaceId, name: role.name,
-          skills: role.skills.map(({ id }) => id), tools: growthTools,
-          toolPolicy: { allow: growthTools, deny: ["exec", "process"], fs: { workspaceOnly: true } },
+          skills: role.skills.map(({ id }) => id), tools: role.toolPolicy.allow,
+          toolPolicy: role.toolPolicy,
           heartbeat: { enabled: false },
           workerProfile: {
             schemaVersion: AGENTOS_WORKER_PROFILE_SCHEMA_VERSION,
@@ -380,29 +406,37 @@ export function createEmployeeTemplateService(
         const { visible } = await inventory(agentId, workspace);
         if (!visible || !created.nativeConfirmed) throw new Error("OpenClaw did not confirm the employee in this workspace.");
         const messages = [...created.warnings];
-        const configured = await confirmWorkspaceRoleConfig(agentId, workspace, workspaceAuthorization.config).catch(() => false);
+        const configured = await confirmWorkspaceRoleConfig(agentId, workspace, role, workspaceAuthorization.config).catch(() => false);
         if (!configured) messages.push("OpenClaw has not confirmed the reviewed role permissions and private state directory.");
-        if (created.outcome === "ready" && configured) {
+        if (created.outcome === "ready" && configured && role.routine && pending.routine) {
           try {
-            const { schedule, name, message } = role.routine;
+            const { id, schedule, name, message } = role.routine;
+            const interval = pending.intervals.get(id);
+            const jobSchedule = interval
+              ? { kind: "every", everyMs: interval }
+              : { kind: "cron", expr: schedule.cron, tz: schedule.timezone };
+            const timeoutSeconds = pending.routine.timeoutSeconds;
+            const jobMessage = `${message}\n\n${role.workspaceInstructions}`;
             const receipt = z.object({ job: nativeJob }).parse(await callNative("cron.add", {
-              name, agentId, declarationKey: `agentos:employee:${agentId}:distribution-cycle`,
-              enabled: false, schedule: { kind: "cron", expr: schedule.cron, tz: schedule.timezone },
+              name, agentId, declarationKey: `agentos:employee:${agentId}:${id}`,
+              enabled: false, schedule: jobSchedule,
               sessionTarget: "isolated", wakeMode: "now", delivery: { mode: "none" },
-              payload: { kind: "agentTurn", message: `${message}\n${role.workspaceInstructions}`, toolsAllow: pending.routineTools, timeoutSeconds: 240 }
+              payload: { kind: "agentTurn", message: jobMessage, toolsAllow: pending.routineTools, timeoutSeconds }
             }, "mutation", workspaceAuthorization.schedule, scope));
             const { job } = receipt;
-            if (job.agentId !== agentId || job.enabled || job.schedule.expr !== schedule.cron || job.schedule.tz !== schedule.timezone ||
-              job.sessionTarget !== "isolated" || job.delivery?.mode !== "none" || job.payload.timeoutSeconds !== 240 ||
-              job.payload.toolsAllow?.length !== pending.routineTools.length || pending.routineTools.some(tool => !job.payload.toolsAllow?.includes(tool))) {
+            const matchesSchedule = job.schedule.kind === jobSchedule.kind &&
+              (interval ? job.schedule.everyMs === interval : job.schedule.expr === schedule.cron && job.schedule.tz === schedule.timezone);
+            if (job.agentId !== agentId || job.enabled || !matchesSchedule ||
+              job.sessionTarget !== "isolated" || job.delivery?.mode !== "none" || job.payload.timeoutSeconds !== timeoutSeconds ||
+              job.payload.message !== jobMessage || !sameEntries(job.payload.toolsAllow ?? [], pending.routineTools)) {
               throw new Error("Routine confirmation did not match the review.");
             }
           } catch {
-            messages.push("OpenClaw could not confirm the paused research routine. Review Automations.");
+            messages.push("OpenClaw could not confirm the paused routine. Review Automations.");
           }
         }
         return pending.result = {
-          agentId, visible, state: created.outcome === "ready" && !messages.length ? "complete" : "partial", messages,
+          agentId, visible, state: created.outcome === "ready" && configured && !messages.length ? "complete" : "partial", messages,
           readiness: pending.work?.map(({ label, authorization }) => ({ label, authorization, tools: "unverified" }))
         };
       }
@@ -506,7 +540,13 @@ export function createEmployeeTemplateService(
     }
   }
 
-  return { review, apply, status };
+  function workspaceNeedsSchedule(id: string, scope: ReviewScope) {
+    const role = getReview(id, scope).workspaceRole;
+    if (!role) throw new EmployeeTemplateError("The hire must use the reviewed workspace placement.", 409);
+    return Boolean(role.routine);
+  }
+
+  return { review, apply, status, workspaceNeedsSchedule };
 }
 
 async function resolveRoleWorkspace(workspaceId: string) {
@@ -533,7 +573,7 @@ async function resolveRoleWorkspace(workspaceId: string) {
   return { id: workspace.id, path: workspace.path, name: workspace.name };
 }
 
-async function confirmWorkspaceRoleConfig(agentId: string, workspace: string, options: OpenClawCommandOptions) {
+async function confirmWorkspaceRoleConfig(agentId: string, workspace: string, role: WorkspaceRole, options: OpenClawCommandOptions) {
   const snapshot = await getOpenClawAdapter().getConfigSnapshot?.({ ...options, allowCliFallback: false });
   const entries = z.object({ agents: z.object({ entries: z.record(z.string(), z.unknown()) }) }).parse(snapshot?.config).agents.entries;
   const entry = workspaceRoleConfig.parse(entries[agentId]);
@@ -541,50 +581,93 @@ async function confirmWorkspaceRoleConfig(agentId: string, workspace: string, op
   const agentDirectory = await realpath(entry.agentDir);
   return snapshot?.valid !== false && entry.workspace === workspace &&
     agentDirectory === path.join(state, "agents", agentId, "agent") &&
-    entry.tools.allow.length === growthTools.length && growthTools.every(tool => entry.tools.allow.includes(tool)) &&
-    ["exec", "process"].every(tool => entry.tools.deny.includes(tool)) &&
-    growthSkills.every(skill => entry.skills.includes(skill));
+    sameEntries(entry.tools.allow, role.toolPolicy.allow) &&
+    sameEntries(entry.tools.deny, role.toolPolicy.deny) &&
+    role.skills.every(({ id }) => entry.skills.includes(id));
 }
 
-function readWorkspaceRole(plan: z.infer<typeof nativePlan>, workspaceId: string, objective?: string): WorkspaceRole {
-  const manifest = growthManifest.safeParse(JSON.parse(plan.manifestDisclosure?.manifestJson ?? "null"));
+function sameEntries(actual: readonly string[], expected: readonly string[]) {
+  return actual.length === expected.length && new Set(actual).size === actual.length &&
+    expected.every((item) => actual.includes(item)) && new Set(expected).size === expected.length;
+}
+
+function readWorkspaceRole(
+  plan: z.infer<typeof nativePlan>, template: EmployeeTemplate, workspaceId: string, context?: string, objective?: string
+): WorkspaceRole {
+  const incompatible = () => new EmployeeTemplateError(
+    "This release cannot safely join an existing workspace. Choose a dedicated workspace.", 409
+  );
+  const manifest = workspaceManifest.safeParse(parseManifest(plan.manifestDisclosure?.manifestJson));
+  if (!manifest.success || manifest.data.agent.id !== template.id || plan.pluginReviews.length ||
+    plan.skillReviews.length || plan.riskAcknowledgementRequired) throw incompatible();
+
+  const { agent, skills, automations: [routine] } = manifest.data;
   const grants = plan.configuredAccess?.desired;
-  const expectedPaths = ["CLAW.md#body", ...growthSkills.map(id => `skills/${id}/SKILL.md`)];
+  if (grants?.filesystem?.workspaceOnly !== true ||
+    !sameEntries(grants.tools.explicitAllow ?? [], agent.tools.allow) ||
+    !sameEntries(grants.tools.explicitDeny ?? [], agent.tools.deny) ||
+    grants.tools.allowed.some(tool => !agent.tools.allow.some(allowed => allowed === tool) && !nativeImpliedWorkspaceTools.has(tool)) ||
+    grants.tools.allowed.some(tool => agent.tools.deny.includes(tool)) ||
+    agent.tools.allow.some(tool => !grants.tools.allowed.includes(tool))) throw incompatible();
+
+  const expectedPaths = ["CLAW.md#body", ...skills.map(({ path }) => `${path}/SKILL.md`)];
   const files = new Map((plan.reviewFiles ?? []).map(file => [file.path, file.content ?? file.text ?? ""]));
-  if (!manifest.success || plan.target.name !== "agentos-growth-manager" ||
-    grants?.filesystem?.workspaceOnly !== true || grants.tools.explicitAllow?.length !== growthTools.length ||
-    growthTools.some(tool => !grants.tools.explicitAllow?.includes(tool)) ||
-    grants.tools.explicitDeny?.length !== 2 || !grants.tools.explicitDeny.includes("exec") || !grants.tools.explicitDeny.includes("process") ||
-    files.size !== expectedPaths.length || expectedPaths.some(file => !files.get(file) || files.get(file)!.length > 12_000) ||
-    plan.actions.some(({ kind }) => !["agent", "workspace", "workspaceFile", "package", "cronJob"].includes(kind)) ||
-    plan.pluginReviews.length || plan.skillReviews.length || plan.riskAcknowledgementRequired) {
-    throw new EmployeeTemplateError("This release does not match the reviewed Growth Manager workspace role. Use dedicated workspace installation.", 409);
-  }
-  const workspaceInstructions = `Use the shared workplace sources in read-only fashion. Keep your own ledger, notes and drafts under deliverables/${plan.target.agentId}/. Use file names from the Growth Manager skills within that folder. Never change another employee’s records or the shared operating instructions.`;
+  const expectedActions = [`agent:create:${plan.target.agentId}`, `workspace:create:${plan.target.agentId}`,
+    "workspaceFile:write:SOUL.md", ...skills.map(({ path }) => `package:install:skill:bundled:${path}`),
+    ...(routine ? [`cronJob:schedule:${routine.id}`] : [])];
+  const scheduledJobs = plan.scheduledJobs?.jobs ?? [];
+  const proposed = scheduledJobs[0]?.proposed;
+  if (!sameEntries((plan.reviewFiles ?? []).map(file => file.path), expectedPaths) ||
+    expectedPaths.some(file => !files.get(file)?.trim() || files.get(file)!.length > 12_000) ||
+    !sameEntries(plan.actions.map(({ kind, action, id }) => `${kind}:${action}:${id}`), expectedActions) ||
+    scheduledJobs.length !== Number(Boolean(routine)) ||
+    (routine && (scheduledJobs[0]?.id !== routine.id || !proposed || proposed.enabled || !("cron" in proposed.schedule) ||
+      proposed.schedule.cron !== routine.schedule.cron || proposed.schedule.timezone !== routine.schedule.timezone ||
+      proposed.session !== routine.session || proposed.delivery !== "none" || proposed.message !== routine.message))) throw incompatible();
+
+  const workspaceInstructions = [
+    `Use the shared workplace sources in read-only fashion. Keep your role’s notes, reports, and work records under deliverables/${plan.target.agentId}/. Use that directory for any role-specific file names. Never change another employee’s records or the shared operating instructions.`,
+    context ? `When the role refers to its setup or to business details in USER.md, use these approved role inputs:\n\n${context}` : null
+  ].filter(Boolean).join("\n\n");
   return {
-    workspaceId, name: manifest.data.agent.name, description: manifest.data.agent.description,
+    workspaceId, name: agent.name, description: agent.description, toolPolicy: agent.tools,
     workspaceInstructions,
     instructions: [
       files.get("CLAW.md#body"),
       workspaceInstructions,
       objective ? `Operator objective: ${redactSecretText(objective)}` : null
     ].filter(Boolean).join("\n\n"),
-    skills: growthSkills.map(id => ({ id, content: files.get(`skills/${id}/SKILL.md`)! })),
-    routine: manifest.data.automations[0]
+    skills: skills.map(({ path }) => ({ id: path.slice("skills/".length), content: files.get(`${path}/SKILL.md`)! })),
+    routine
   };
 }
 
-async function stageReviewedSkill(workspace: string, skill: WorkspaceRole["skills"][number]) {
-  const root = await realpath(workspace);
+async function checkReviewedSkill(root: string, skill: WorkspaceRole["skills"][number], create = false) {
   const skills = path.join(root, "skills");
   const directory = path.join(skills, skill.id);
   for (const target of [skills, directory]) {
-    await mkdir(target).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
-    if (!(await lstat(target)).isDirectory() || await realpath(target) !== target) {
+    if (create) await mkdir(target).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
+    const info = await lstat(target).catch(missingFile);
+    if (!info) return;
+    if (!info.isDirectory() || await realpath(target) !== target) {
       throw new EmployeeTemplateError("The workspace skill location is unsafe.", 409);
     }
   }
   const destination = path.join(directory, "SKILL.md");
+  const existing = await lstat(destination).catch(missingFile);
+  if (existing && (!existing.isFile() || (await readFile(destination, "utf8")) !== skill.content)) {
+    throw new EmployeeTemplateError("This workspace already has a different version of a reviewed skill.", 409);
+  }
+  return existing ? undefined : destination;
+}
+
+function missingFile(error: NodeJS.ErrnoException) {
+  if (error.code !== "ENOENT") throw error;
+}
+
+async function stageReviewedSkill(root: string, skill: WorkspaceRole["skills"][number]) {
+  const destination = await checkReviewedSkill(root, skill, true);
+  if (!destination) return;
   await writeFile(destination, skill.content, { flag: "wx" }).catch(async (error: NodeJS.ErrnoException) => {
     if (error.code !== "EEXIST") throw error;
     if (!(await lstat(destination)).isFile() || (await readFile(destination, "utf8")) !== skill.content) {
@@ -593,12 +676,17 @@ async function stageReviewedSkill(workspace: string, skill: WorkspaceRole["skill
   });
 }
 
-function redactManifest(manifest: string) {
+function parseManifest(manifest?: string): unknown {
   try {
-    return JSON.stringify(redactSecrets(JSON.parse(manifest)), null, 2).slice(0, 60_000);
+    return JSON.parse(manifest ?? "null");
   } catch {
     return undefined;
   }
+}
+
+function redactManifest(manifest: string) {
+  const parsed = parseManifest(manifest);
+  return parsed === undefined ? undefined : JSON.stringify(redactSecrets(parsed), null, 2).slice(0, 60_000);
 }
 
 function buildEmployeeContext(
@@ -640,7 +728,7 @@ function buildEmployeeContext(
     }
     return [`### ${field.label}\n${value}`];
   });
-  return { context: ["## Employee business context", ...context].join("\n\n"), intervals };
+  return { context: context.length ? ["## Employee business context", ...context].join("\n\n") : undefined, intervals };
 }
 
 export const employeeTemplateService = createEmployeeTemplateService();

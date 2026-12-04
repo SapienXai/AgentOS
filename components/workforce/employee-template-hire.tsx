@@ -110,7 +110,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
       setVerifyRoutines(false);
       setAttempted(false);
       setReview(await requestTemplate<EmployeeTemplateReview>(existing && workspace
-        ? { intent: "review", source, workspaceId: workspace.id, objective }
+        ? { intent: "review", source, fields, workspaceId: workspace.id, objective }
         : { intent: "review", source, fields }));
     });
   }
@@ -166,6 +166,9 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
     });
   }
 
+  const joining = placement === "existing" && Boolean(workspace && template?.workspaceFields);
+  const setupFields = template?.fields.filter(({ id }) => !joining || template.workspaceFields?.includes(id)) ?? [];
+
   return (
     <section className="mx-auto w-full max-w-2xl space-y-5">
       {stage === "catalog" ? (
@@ -177,7 +180,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
                 className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card p-4 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 onClick={() => {
                   setError("");
-                  setPlacement(workspace && entry.id === "growth-manager" ? "existing" : "dedicated");
+                  setPlacement(workspace && entry.workspaceFields ? "existing" : "dedicated");
                   setObjective("");
                   setFields(Object.fromEntries(entry.fields.map((field) => [field.id, field.initial ?? ""])));
                   setTemplate(entry);
@@ -192,6 +195,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
           </div>
           <fieldset disabled={busy}>
             <legend className="sr-only">Find or import a template</legend>
+            <p className="mb-2 text-sm text-muted-foreground">ClawHub and imported templates create a dedicated workspace.</p>
             <ClawHubTemplateCatalog onSelect={(entry) => void preview({ kind: "clawhub", ...entry })} />
             <details className="mt-3 rounded-xl border border-border px-3 py-2 text-sm">
               <summary className="cursor-pointer font-medium">Import an OpenClaw template</summary>
@@ -206,18 +210,14 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
       ) : null}
 
       {stage === "configure" && template ? (
-        <form className="space-y-4" onSubmit={(event) => {
+        <form aria-labelledby={`${idPrefix}-configure`} className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
-          if (placement === "existing" && workspace) {
-            void preview({ kind: "bundled", id: template.id }, undefined, true);
-            return;
-          }
           const form = new FormData(event.currentTarget);
-          const fields = Object.fromEntries(template.fields.map(({ id }) => [id, String(form.get(id) ?? "")]));
-          void preview({ kind: "bundled", id: template.id }, fields);
+          const fields = Object.fromEntries(setupFields.map(({ id }) => [id, String(form.get(id) ?? "")]));
+          void preview({ kind: "bundled", id: template.id }, fields, joining);
         }}>
-          <h2 ref={stageHeading} tabIndex={-1} className="text-lg font-semibold">Configure {template.name}</h2>
-          {workspace && template.id === "growth-manager" ? (
+          <h2 id={`${idPrefix}-configure`} ref={stageHeading} tabIndex={-1} className="text-lg font-semibold">Configure {template.name}</h2>
+          {workspace && template.workspaceFields ? (
             <fieldset disabled={busy} className="space-y-2 text-sm">
               <legend className="mb-1 font-medium">Workspace</legend>
               <label className="flex min-h-11 items-center gap-2">
@@ -230,27 +230,28 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
               </label>
             </fieldset>
           ) : null}
-          {placement === "existing" && workspace ? (
+          {joining ? (
             <div className="space-y-1">
               <label className="text-sm font-medium" htmlFor={`${idPrefix}-objective`}>First objective (optional)</label>
               <Textarea id={`${idPrefix}-objective`} value={objective} onChange={event => setObjective(event.target.value)} maxLength={1200} rows={3} disabled={busy} />
             </div>
-          ) : <>
-          <p className="text-sm text-muted-foreground">These business details go in the employee’s new workspace. Enter public URLs and business context only.</p>
+          ) : null}
+          {setupFields.length ? <>
+          <p className="text-sm text-muted-foreground">Enter approved public URLs and business details for this role.</p>
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
             <legend className="sr-only">Business details</legend>
-            {template.fields.filter((field) => field.required).map(renderField)}
-            {template.fields.some((field) => !field.required) ? (
+            {setupFields.filter((field) => field.required).map(renderField)}
+            {setupFields.some((field) => !field.required) ? (
               <details className="rounded-lg border border-border px-3 sm:col-span-2"
                 onInvalidCapture={(event) => { event.currentTarget.open = true; }}>
                 <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium">Optional details</summary>
                 <div className="grid gap-4 pb-3 sm:grid-cols-2">
-                  {template.fields.filter((field) => !field.required).map(renderField)}
+                  {setupFields.filter((field) => !field.required).map(renderField)}
                 </div>
               </details>
             ) : null}
           </fieldset>
-          </>}
+          </> : null}
           {template.work?.some(({ authorization }) => authorization) ? (
             <p className="text-sm text-muted-foreground">Research can start independently. Review account access before submissions or follow-up.</p>
           ) : null}
@@ -273,7 +274,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
             ? <>OpenClaw will add this employee to <strong>{review.workspaceName}</strong>. The shared library is connected when available.</>
             : "OpenClaw will create a new employee and a dedicated workspace."}</p>
           {review.workspaceName
-            ? <p className="text-sm">Includes Growth Manager skills and a paused research routine.</p>
+            ? review.schedules.length > 0 && <p className="text-sm">The reviewed routine starts paused.</p>
             : installationDetails}
           {review.work?.some(({ authorization }) => authorization) ? (
             <p className="text-sm text-muted-foreground">Hiring does not grant access to browser accounts or inboxes.</p>

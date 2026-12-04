@@ -113,12 +113,15 @@ export async function POST(request: Request) {
         executionPath: "gateway-native", productPermission: "workspace.manage"
       });
       if ("response" in config) return config.response;
-      const schedule = await requireAgentOsOpenClawPreflight(request, {
-        operation, method: "cron.add", targetKind: "employee-template", securityClass: "privileged-mutation",
-        executionPath: "gateway-native", productPermission: "automations.manage"
-      });
-      if ("response" in schedule) return schedule.response;
-      workspaceAuthorization = { create: access.commandOptions, config: config.commandOptions, schedule: schedule.commandOptions };
+      workspaceAuthorization = { create: access.commandOptions, config: config.commandOptions };
+      if (employeeTemplateService.workspaceNeedsSchedule(data.reviewId, scope)) {
+        const schedule = await requireAgentOsOpenClawPreflight(request, {
+          operation, method: "cron.add", targetKind: "employee-template", securityClass: "privileged-mutation",
+          executionPath: "gateway-native", productPermission: "automations.manage"
+        });
+        if ("response" in schedule) return schedule.response;
+        workspaceAuthorization = { ...workspaceAuthorization, schedule: schedule.commandOptions };
+      }
     }
     const result = await employeeTemplateService.apply(
       data.reviewId, scope, data.dependencyConsent, access.commandOptions,

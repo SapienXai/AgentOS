@@ -127,6 +127,8 @@ try {
   )).toBe(2);
   await capture(desktop, "desktop-catalog.png");
   await desktop.getByRole("button", { name: /System Monitor Check public/ }).click();
+  const monitorPlacement = desktop.getByRole("radio", { name: "Create a dedicated workspace" });
+  if (await monitorPlacement.isVisible()) await monitorPlacement.check();
   await desktop.getByLabel("Service URLs").fill("https://example.com/");
   await desktop.getByLabel("Expected behavior").fill("HTTP 200 with the Example Domain title.");
   await desktop.getByLabel("Monitoring interval in minutes").fill("17");
@@ -237,6 +239,15 @@ try {
   assert.equal(custom.workspaceId, projected.workspaceId);
   const customAgent = (await rpc("agents.list")).agents.find(({ id }) => id === custom.agentId);
   assert.equal(customAgent?.workspace, monitorAgent.workspace);
+  const upload = await readFile(path.resolve("employee-templates", "system-monitor.tgz"));
+  const unsupportedJoin = await desktop.request.post(`${webUrl}/api/workspaces/templates`, {
+    data: {
+      intent: "review", workspaceId: projected.workspaceId,
+      source: { kind: "archive", archiveBase64: upload.toString("base64") }
+    }
+  });
+  assert.equal(unsupportedJoin.status(), 400);
+  assert.match((await unsupportedJoin.json()).error, /requires a dedicated workspace/);
   const team = await openTeam({ viewport: { width: 390, height: 844 }, colorScheme: "dark", isMobile: true, hasTouch: true }, projected.workspaceId);
   await team.getByRole("button", { name: "Ready-made employee", exact: true }).click();
   await team.getByRole("button", { name: /Growth Manager Research distribution/ }).click();
@@ -278,6 +289,41 @@ try {
   }
   assert.doesNotMatch(await contextFor(monitor.agentId), /Assess the shared certification brief/);
   await expect.poll(() => canFindSharedFact(sharedRole.agentId), { timeout: 20_000 }).toBe(true);
+
+  const sharedMonitorPage = await openTeam({ viewport: { width: 768, height: 1024 } }, projected.workspaceId);
+  await sharedMonitorPage.getByRole("button", { name: "Ready-made employee", exact: true }).click();
+  await sharedMonitorPage.getByRole("button", { name: /System Monitor Check public/ }).click();
+  await expect(sharedMonitorPage.getByRole("radio", { name: /^Join / })).toBeChecked();
+  await sharedMonitorPage.getByLabel("Service URLs").fill("https://example.org/");
+  await sharedMonitorPage.getByLabel("Expected behavior").fill("HTTP 200 from the approved service.");
+  await sharedMonitorPage.getByLabel("Monitoring interval in minutes").fill("23");
+  const sharedMonitorReview = await review(sharedMonitorPage);
+  assert.equal(sharedMonitorReview.workspaceName, sharedReview.workspaceName);
+  assert.deepEqual(sharedMonitorReview.schedules, [{ id: "check-availability", enabled: false, schedule: "Every 23 minutes" }]);
+  await capture(sharedMonitorPage, "tablet-monitor-existing-workspace.png");
+  const sharedMonitor = await hire(sharedMonitorPage);
+  assert.equal(sharedMonitor.state, "complete", JSON.stringify(sharedMonitor));
+  const replaySharedMonitor = await sharedMonitorPage.request.post(`${webUrl}/api/workspaces/templates`, {
+    data: { intent: "apply-workspace", reviewId: sharedMonitorReview.reviewId, confirm: true, dependencyConsent: true }
+  });
+  assert.deepEqual(await replaySharedMonitor.json(), sharedMonitor);
+  const [monitorInSharedWorkspace] = (await rpc("agents.list")).agents.filter(({ id }) => id === sharedMonitor.agentId);
+  assert.equal(monitorInSharedWorkspace?.workspace, monitorAgent.workspace);
+  const sharedMonitorJobs = await jobsFor(sharedMonitor.agentId);
+  assert.equal(sharedMonitorJobs.length, 1);
+  const [sharedMonitorJob] = sharedMonitorJobs;
+  assert.equal(sharedMonitorJob.enabled, false);
+  assert.equal(sharedMonitorJob.delivery.mode, "none");
+  assert.equal(sharedMonitorJob.payload.timeoutSeconds, 120);
+  assert.equal(sharedMonitorJob.schedule.everyMs, 23 * 60_000);
+  assert.match(sharedMonitorJob.payload.message, /https:\/\/example.org\//);
+  assert.doesNotMatch(await contextFor(monitor.agentId), /example.org/);
+  const sharedMonitorConfig = (await rpc("config.get")).config.agents.entries[sharedMonitor.agentId];
+  assert.equal(sharedMonitorConfig.agentDir, path.join(env.OPENCLAW_STATE_DIR, "agents", sharedMonitor.agentId, "agent"));
+  assert.equal(sharedMonitorConfig.tools.fs.workspaceOnly, true);
+  assert.deepEqual([...sharedMonitorConfig.tools.allow].sort(), ["edit", "read", "web_fetch", "write"]);
+  assert.deepEqual(sharedMonitorConfig.memory.search.extraPaths, sharedPaths);
+  await expect.poll(() => canFindSharedFact(sharedMonitor.agentId), { timeout: 20_000 }).toBe(true);
   assert.deepEqual(nativeConfig.agents.entries[custom.agentId].memory.search.extraPaths, sharedPaths, JSON.stringify(custom.warnings));
   assert.ok(!nativeConfig.agents.entries[growth.agentId].memory?.search?.extraPaths?.some(entry => entry.path === "knowledge/sources"));
   const assignmentEndpoint = `${webUrl}/api/workspaces/${encodeURIComponent(projected.workspaceId)}/knowledge/assignments`;
@@ -308,13 +354,16 @@ try {
   await waitForHttp(`http://127.0.0.1:${gatewayPort}/healthz`, gateway);
   client = createClient();
   const ids = (await rpc("agents.list")).agents.map(({ id }) => id);
-  assert.ok([...originalAgents, monitor.agentId, growth.agentId, other.agentId, custom.agentId, sharedRole.agentId].every(id => ids.includes(id)));
+  assert.ok([...originalAgents, monitor.agentId, growth.agentId, other.agentId, custom.agentId, sharedRole.agentId, sharedMonitor.agentId].every(id => ids.includes(id)));
+  assert.equal(ids.filter(id => id === sharedMonitor.agentId).length, 1);
+  assert.equal((await rpc("cron.get", { id: sharedMonitorJob.id })).enabled, false);
   assert.equal((await rpc("cron.get", { id: nativeJob.id })).enabled, true);
   assert.match(await contextFor(monitor.agentId), /example.com/);
   const confirmedConfig = await rpc("config.get");
   assert.deepEqual(confirmedConfig.config.agents.entries[custom.agentId].memory.search.extraPaths, sharedPaths);
   assert.equal(await canFindSharedFact(custom.agentId), true);
   assert.equal(await canFindSharedFact(sharedRole.agentId), true);
+  assert.equal(await canFindSharedFact(sharedMonitor.agentId), true);
   await client.setConfig(`agents.entries[${JSON.stringify(custom.agentId)}].memory.search.extraPaths`, [], {
     allowCliFallback: false,
     baseHash: confirmedConfig.hash,

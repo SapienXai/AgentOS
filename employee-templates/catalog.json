@@ -1,6 +1,7 @@
 [
   {
     "id": "growth-manager",
+    "workspaceFields": [],
     "name": "Growth Manager",
     "summary": "Research distribution opportunities, prepare listings, and track results.",
     "portrait": "/assets/workforce/agent4.webp",
@@ -25,6 +26,7 @@
   },
   {
     "id": "system-monitor",
+    "workspaceFields": ["services", "expected", "interval", "thresholds", "reporting"],
     "name": "System Monitor",
     "summary": "Check public service availability and document incidents and recoveries.",
     "portrait": "/assets/workforce/agent6.webp",

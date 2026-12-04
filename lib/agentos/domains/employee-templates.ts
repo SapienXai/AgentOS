@@ -19,6 +19,7 @@ export type EmployeeTemplate = {
   work?: EmployeeTemplateWork[];
   routine?: { requiredTools: string[]; timeoutSeconds: number };
   fields: EmployeeTemplateField[];
+  workspaceFields?: string[];
 };
 
 export type EmployeeTemplateWork = {
