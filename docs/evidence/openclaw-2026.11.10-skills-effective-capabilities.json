@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-capability-truthfulness-skills-runtime-certification",
-  "generatedAt": "2026-12-04T21:30:43.740Z",
+  "generatedAt": "2026-12-04T21:47:15.662Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "main",
-    "certifiedCodeHead": "26c79e13a2d05b34f2fafafbce107741eb890a77",
+    "certifiedCodeHead": "4734e6f58809f8575401c86de7859e98e6941d1d",
     "openClaw": {
       "release": "2026.11.10",
       "source": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -76,7 +76,7 @@
       "enabled": true,
       "seedMethod": "skills.library.save",
       "seed": "PASS",
-      "skillId": "139229bb-05ae-4b5a-8c06-0b3e7c335012",
+      "skillId": "943ba11c-3cef-41c2-8fed-c57cd765fed8",
       "revision": "caa23bc1754c04f9298bf007b9d92eba5344f0f2688c08c1f6541de54817d257",
       "read": "PASS",
       "revisionIdentity": "PASS",
@@ -189,7 +189,7 @@
     },
     "oneRpcPerTool": false,
     "rootDashboardFullResolution": false,
-    "observedTimingMs": 29
+    "observedTimingMs": 234
   },
   "security": {
     "credentialsExposed": false,

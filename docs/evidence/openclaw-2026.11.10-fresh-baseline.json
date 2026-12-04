@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T21:32:05.622Z",
+  "generatedAt": "2026-12-04T21:51:48.943Z",
   "provenance": {
-    "agentosCommit": "26c79e13a2d05b34f2fafafbce107741eb890a77",
+    "agentosCommit": "f36794f784f5b86a08f57ee15dc264e15a792dea",
     "targetVersion": "2026.11.10",
     "targetCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
     "targetBuildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
@@ -38,7 +38,7 @@
     "agentToAgentAllow": []
   },
   "gateway": {
-    "url": "ws://127.0.0.1:51643/",
+    "url": "ws://127.0.0.1:55373/",
     "protocol": 4,
     "installedVersion": "2026.11.10",
     "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z"
@@ -46,9 +46,9 @@
   "runtimeCertification": {
     "runtime": {
       "schemaVersion": 2,
-      "generatedAt": "2026-12-04T21:31:58.869Z",
+      "generatedAt": "2026-12-04T21:51:41.749Z",
       "targetVersion": "2026.11.10",
-      "gatewayUrl": "ws://127.0.0.1:51643/",
+      "gatewayUrl": "ws://127.0.0.1:55373/",
       "installedVersion": "2026.11.10",
       "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
       "protocolVersion": 4,
