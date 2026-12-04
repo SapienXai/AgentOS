@@ -1,10 +1,10 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-04T22:11:45.148Z",
+  "generatedAt": "2026-12-04T22:44:27.191Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "main",
-    "codeCommitUnderTest": "cb72bf14da7bd3f281afb3a77370bc4a48cd122d",
+    "codeCommitUnderTest": "060fb5a083815123ea7133aa3d476e0137e5d034",
     "evidenceCommit": null,
     "openClawPackageVersion": "2026.11.10",
     "openClawSourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -350,7 +350,7 @@
       ],
       "grantedScopesKnown": true,
       "deviceId": null,
-      "connectionId": "4a3023b7-2344-45e1-9976-c0dd3f493720",
+      "connectionId": "e8c4d914-23b8-459b-881f-49cec59a9074",
       "authenticated": true,
       "source": "native-handshake"
     },
@@ -366,7 +366,7 @@
       ],
       "grantedScopesKnown": true,
       "deviceId": null,
-      "connectionId": "0419dd1a-7ad5-4a44-94e7-3e844e2473a1",
+      "connectionId": "aa60cec0-088b-4c30-8bc4-658421576d11",
       "authenticated": true,
       "source": "native-handshake"
     },
@@ -382,7 +382,7 @@
       ],
       "grantedScopesKnown": true,
       "deviceId": null,
-      "connectionId": "54cbcfc5-2304-467b-9293-c7c974e3ec2b",
+      "connectionId": "444dc945-195d-46cd-aae6-dd85883b1eab",
       "authenticated": true,
       "source": "native-handshake"
     },
@@ -398,7 +398,7 @@
       ],
       "grantedScopesKnown": true,
       "deviceId": null,
-      "connectionId": "d1459e9f-9c08-422c-abbd-f258e7c6c2c4",
+      "connectionId": "f1988ee3-ab79-4513-b721-d3a02eba2c64",
       "authenticated": true,
       "source": "native-handshake"
     },
@@ -414,7 +414,7 @@
       ],
       "grantedScopesKnown": true,
       "deviceId": null,
-      "connectionId": "a76480dc-b3c4-4cef-aa0d-5cfe17f833f5",
+      "connectionId": "70eddbea-c05a-4b2a-929a-1504115bd2c0",
       "authenticated": true,
       "source": "native-handshake"
     },
@@ -432,7 +432,7 @@
       ],
       "grantedScopesKnown": true,
       "deviceId": null,
-      "connectionId": "2c21a451-30b5-4da5-89f6-6c7cb54182be",
+      "connectionId": "61a2153e-c4d5-4072-ae30-b1d89b35234e",
       "authenticated": true,
       "source": "native-handshake"
     },
@@ -448,7 +448,7 @@
       ],
       "grantedScopesKnown": true,
       "deviceId": null,
-      "connectionId": "7c2c4287-3c07-415b-8659-dd4eaf575291",
+      "connectionId": "bf2dc5af-e010-4f7e-b919-04ed22378f57",
       "authenticated": true,
       "source": "native-handshake"
     }
@@ -795,7 +795,7 @@
         ],
         "grantedScopesKnown": true,
         "deviceId": null,
-        "connectionId": "83cb0aaf-b773-4329-bb7a-f7a4e62af67c",
+        "connectionId": "0c3bddc5-c92d-4f98-810a-28140eb3a661",
         "authenticated": true,
         "source": "native-handshake"
       },

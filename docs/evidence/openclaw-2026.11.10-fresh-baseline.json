@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T22:12:34.992Z",
+  "generatedAt": "2026-12-04T22:45:19.078Z",
   "provenance": {
-    "agentosCommit": "cb72bf14da7bd3f281afb3a77370bc4a48cd122d",
+    "agentosCommit": "060fb5a083815123ea7133aa3d476e0137e5d034",
     "targetVersion": "2026.11.10",
     "targetCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
     "targetBuildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
@@ -38,7 +38,7 @@
     "agentToAgentAllow": []
   },
   "gateway": {
-    "url": "ws://127.0.0.1:58182/",
+    "url": "ws://127.0.0.1:49416/",
     "protocol": 4,
     "installedVersion": "2026.11.10",
     "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z"
@@ -46,9 +46,9 @@
   "runtimeCertification": {
     "runtime": {
       "schemaVersion": 2,
-      "generatedAt": "2026-12-04T22:12:26.512Z",
+      "generatedAt": "2026-12-04T22:45:05.576Z",
       "targetVersion": "2026.11.10",
-      "gatewayUrl": "ws://127.0.0.1:58182/",
+      "gatewayUrl": "ws://127.0.0.1:49416/",
       "installedVersion": "2026.11.10",
       "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
       "protocolVersion": 4,
@@ -9815,7 +9815,7 @@
       "blockerCount": 0,
       "warningCount": 33,
       "unknownCount": 17,
-      "error": "OpenClaw contract source returned HTTP 403."
+      "error": "OpenClaw compatibility evidence exceeded the safe response size limit."
     },
     "evidenceBridge": {
       "schemaVersion": 2,
