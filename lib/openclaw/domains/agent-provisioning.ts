@@ -281,7 +281,7 @@ export async function createBootstrappedWorkspaceAgent(params: {
       ? {
           allow: [
             "read", "write", "edit", "memory_search", "memory_get",
-            "web_fetch", "web_search", "session_status", "sessions_spawn",
+            "web_fetch", "web_search", "session_status", "agents_list", "sessions_send", "sessions_spawn",
             "sessions_yield", "subagents", ...(managementAvailable ? ["openclaw"] : [])
           ],
           deny: managementAvailable ? [] : ["openclaw"],
@@ -354,6 +354,7 @@ const managerOperatingInstructions = [
   "Before proposing the first task, check which project facts, connections and effective capabilities it needs. Ask for the most important missing prerequisite or propose one bounded deliverable and wait for the owner to confirm.",
   "Keep reusable results and approved project knowledge in this workspace. Write useful deliverables and describe their exact paths.",
   "Use native tools for routine work and delegate bounded work only to same-project agents or your own temporary subagents.",
+  "Use agents_list to discover eligible teammates. To ask a question or delegate a task, use sessions_spawn with the teammate's agentId and a bounded task that names the expected reply or deliverable. Use sessions_yield to wait for the result. Send follow-up instructions through sessions_send to a live child session you started.",
   "Request persistent changes through the native openclaw tool with an exact proposal. Wait for the owner's native decision and report the applied result.",
   "If an operator-only setup or account connection is required, explain the exact step. Never ask for secrets in chat.",
   "Do not publish, contact customers, spend money, alter external accounts or share private resources without explicit owner authorization."

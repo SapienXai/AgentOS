@@ -7,6 +7,7 @@ import {
   renderAgentIdentityMarkdown as renderAgentIdentityMarkdownTemplate
 } from "@/lib/openclaw/agent-bootstrap-files";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { measureTiming, type TimingCollector } from "@/lib/openclaw/timing";
 import { normalizeClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import type { OpenClawCommandOptions } from "@/lib/openclaw/client/types";
@@ -44,6 +45,7 @@ export type MutableAgentConfigEntry = {
   };
   skills?: string[];
   tools?: MutableAgentToolsConfig;
+  subagents?: { allowAgents?: string[] } & Record<string, unknown>;
   sandbox?: MutableAgentSandboxConfig;
   memorySearch?: AgentMemorySearchConfig;
   identity?: {
@@ -180,8 +182,9 @@ export async function writeAgentConfigList(
   configList: MutableAgentConfigEntry[],
   options: OpenClawCommandOptions = {}
 ) {
+  const projected = configList.map((entry) => projectWorkspaceManagerDelegation(entry, configList));
   const entries = Object.fromEntries(
-    configList
+    projected
       .filter((entry) => entry.id.trim().length > 0)
       .map((entry) => [entry.id, serializeAgentConfigEntry(entry)])
   );
@@ -193,11 +196,41 @@ export async function writeAgentConfigList(
       throw error;
     }
 
-    await getOpenClawAdapter().setConfig(LEGACY_OPENCLAW_AGENT_CONFIG_PATH, configList, {
+    await getOpenClawAdapter().setConfig(LEGACY_OPENCLAW_AGENT_CONFIG_PATH, projected, {
       ...options,
       strictJson: true
     });
   }
+}
+
+const managedCoordinationTools = ["agents_list", "sessions_send"] as const;
+
+export function projectWorkspaceManagerDelegation(
+  manager: MutableAgentConfigEntry,
+  roster: readonly MutableAgentConfigEntry[]
+): MutableAgentConfigEntry {
+  if (!isWorkspaceManager({ id: manager.id, kind: undefined }) || manager.kind === "system" || !path.isAbsolute(manager.workspace ?? "") ||
+      !manager.skills?.includes(buildAgentPolicySkillId(manager.id))) return manager;
+
+  const workspace = path.resolve(manager.workspace);
+  const allowAgents = uniqueStrings(roster.flatMap((entry) => (
+    entry.id !== manager.id && /^[a-z0-9_-]+$/.test(entry.id) && entry.kind !== "system" &&
+    path.isAbsolute(entry.workspace ?? "") && path.resolve(entry.workspace) === workspace ? [entry.id] : []
+  ))).sort();
+
+  const tools = manager.tools;
+  const allowedTools = tools?.allow ?? [];
+  // Upgrade managers provisioned with the original empty roster. Later roster
+  // changes only sync destinations; the operator still owns the tool policy.
+  const legacyManager = manager.subagents?.allowAgents?.length === 0 &&
+    allowedTools.includes("sessions_spawn") && allowedTools.includes("subagents") &&
+    managedCoordinationTools.every((tool) => !allowedTools.includes(tool));
+
+  return {
+    ...manager,
+    subagents: { ...manager.subagents, allowAgents },
+    ...(legacyManager ? { tools: { ...tools, allow: uniqueStrings([...allowedTools, ...managedCoordinationTools]) } } : {})
+  };
 }
 
 export async function updateAgentToolAssignments(
@@ -371,7 +404,7 @@ export async function upsertAgentConfigEntry(
   const configList = await measureTiming(timings, "agent-config.read", () => readAgentConfigList(snapshot, options));
   const existingIndex = configList.findIndex((entry) => entry.id === agentId);
   const existingEntry = existingIndex >= 0 ? configList[existingIndex] : null;
-  const nextEntry: MutableAgentConfigEntry =
+  let nextEntry: MutableAgentConfigEntry =
     existingEntry
       ? { ...existingEntry }
       : {
@@ -444,7 +477,7 @@ export async function upsertAgentConfigEntry(
   }
 
   if (updates.subagents) {
-    nextEntry.subagents = { allowAgents: updates.subagents.allowAgents };
+    nextEntry.subagents = { ...nextEntry.subagents, allowAgents: updates.subagents.allowAgents };
   }
 
   if (updates.sandbox === null) {
@@ -485,6 +518,7 @@ export async function upsertAgentConfigEntry(
     }
   }
 
+  nextEntry = projectWorkspaceManagerDelegation(nextEntry, configList);
   if (existingIndex >= 0) {
     configList[existingIndex] = nextEntry;
   } else {

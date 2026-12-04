@@ -8,9 +8,11 @@ import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/opencl
 import {
   buildWorkspaceAgentStatePath,
   preserveLegacyAgentContextFiles,
+  projectWorkspaceManagerDelegation,
   updateAgentSkillAssignments,
   updateAgentToolAssignments,
   upsertAgentConfigEntry,
+  writeAgentConfigList,
   type MutableAgentConfigEntry
 } from "@/lib/openclaw/domains/agent-config";
 
@@ -19,6 +21,54 @@ const tempRoots: string[] = [];
 afterEach(async () => {
   setOpenClawAdapterForTesting(null);
   await Promise.all(tempRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+test("workspace manager delegation tracks exact teammates and preserves unrelated permissions", () => {
+  const manager: MutableAgentConfigEntry = {
+    id: "project-workspace-manager",
+    workspace: "/projects/one",
+    skills: ["agent-policy-project-workspace-manager"],
+    tools: { allow: ["sessions_spawn", "subagents", "browser"], deny: ["exec"], fs: { workspaceOnly: true } },
+    subagents: { allowAgents: [], maxConcurrent: 2 }
+  };
+  const builder = { id: "builder", workspace: "/projects/one" };
+  const otherProject = { id: "other", workspace: "/projects/two" };
+  const system = { id: "system-agent", kind: "system", workspace: "/projects/one" };
+  const migrated = projectWorkspaceManagerDelegation(manager, [manager, builder, otherProject, system]);
+  assert.deepEqual(migrated.subagents, { allowAgents: ["builder"], maxConcurrent: 2 });
+  assert.deepEqual(migrated.tools, {
+    allow: ["sessions_spawn", "subagents", "browser", "agents_list", "sessions_send"], deny: ["exec"], fs: { workspaceOnly: true }
+  });
+  const moved = projectWorkspaceManagerDelegation(migrated, [migrated, { ...builder, workspace: "/projects/two" }]);
+  assert.deepEqual(moved.subagents?.allowAgents, []);
+  assert.deepEqual(moved.tools, migrated.tools);
+  assert.equal(projectWorkspaceManagerDelegation(builder, [manager, builder]), builder);
+  const unmanaged = { ...manager, skills: [] };
+  assert.equal(projectWorkspaceManagerDelegation(unmanaged, [unmanaged, builder]), unmanaged);
+});
+
+test("writing the native roster enrolls a new teammate and removes a deleted teammate", async () => {
+  let entries: Record<string, Omit<MutableAgentConfigEntry, "id">> = {
+    "one-workspace-manager": {
+      workspace: "/projects/one", skills: ["agent-policy-one-workspace-manager"],
+      tools: { allow: ["agents_list", "sessions_send", "sessions_spawn"] }, subagents: { allowAgents: [] }
+    },
+    "other-worker": { workspace: "/projects/other" }
+  };
+  setOpenClawAdapterForTesting({
+    async getConfig() { return entries; },
+    async setConfig(pathName: string, value: typeof entries) {
+      assert.equal(pathName, "agents.entries");
+      entries = value;
+      return { stdout: "", stderr: "" };
+    }
+  } as unknown as OpenClawAdapter);
+
+  await upsertAgentConfigEntry("one-builder", "/projects/one", { name: "Builder" });
+  assert.deepEqual(entries["one-workspace-manager"]?.subagents, { allowAgents: ["one-builder"] });
+  await writeAgentConfigList(Object.entries(entries).flatMap(([id, entry]) => id === "one-builder"
+    ? [] : [{ ...entry, id } as MutableAgentConfigEntry]));
+  assert.deepEqual(entries["one-workspace-manager"]?.subagents, { allowAgents: [] });
 });
 
 test("tool editor updates the native grant without replacing unrelated restrictions", async () => {
