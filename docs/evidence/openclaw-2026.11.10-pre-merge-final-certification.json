@@ -2,16 +2,16 @@
   "schemaVersion": 2,
   "artifactType": "openclaw-2026.11.10-pre-merge-final-certification",
   "phase": "pre-merge-final-certification",
-  "generatedAt": "2026-12-04T22:45:38.944Z",
-  "certifiedAt": "2026-12-04T22:45:38.944Z",
-  "agentosHead": "060fb5a083815123ea7133aa3d476e0137e5d034",
+  "generatedAt": "2026-12-04T23:46:34.614Z",
+  "certifiedAt": "2026-12-04T23:46:34.614Z",
+  "agentosHead": "bc75bb8b9937c320347f61ebe08a5cdb1b7980a9",
   "openclawVersion": "2026.11.10",
   "openclawSourceSha": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
   "upstreamEvidenceHashes": {},
   "contractAudit": null,
   "compatibility": {
     "report": {
-      "generatedAt": "2026-12-04T22:36:39.304Z",
+      "generatedAt": "2026-12-04T23:40:50.044Z",
       "target": {
         "name": "simulated-stable",
         "kind": "simulated",
@@ -3801,8 +3801,8 @@
   ],
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "certifiedCodeHead": "060fb5a083815123ea7133aa3d476e0137e5d034",
-    "evidenceCommit": "ed48081b304a12ce93ab13a259b5f7097d7f2894",
+    "certifiedCodeHead": "bc75bb8b9937c320347f61ebe08a5cdb1b7980a9",
+    "evidenceCommit": "789a6f9e9646b48ab71be3e79625795fd4096ad6",
     "branch": "main",
     "node": "v24.22.1",
     "openClaw": {
@@ -4023,14 +4023,14 @@
       "doctor": {
         "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery.json",
         "status": "PASS",
-        "skips": 4,
+        "skips": 2,
         "environmentLimited": 0,
         "expectedDenials": 0
       },
       "doctor-hardening": {
         "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery-hardening.json",
         "status": "PASS",
-        "skips": 4,
+        "skips": 2,
         "environmentLimited": 0,
         "expectedDenials": 0
       },
@@ -4043,7 +4043,7 @@
       }
     }
   },
-  "skips": 88,
+  "skips": 84,
   "expectedAuthorizationDenials": 69,
   "production": {
     "status": "not-tested",
@@ -4165,14 +4165,14 @@
     "doctor": {
       "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery.json",
       "status": "PASS",
-      "skips": 4,
+      "skips": 2,
       "environmentLimited": 0,
       "expectedDenials": 0
     },
     "doctor-hardening": {
       "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery-hardening.json",
       "status": "PASS",
-      "skips": 4,
+      "skips": 2,
       "environmentLimited": 0,
       "expectedDenials": 0
     },
@@ -4187,7 +4187,7 @@
   "classification": {
     "pass": 18,
     "fail": 0,
-    "skipped": 88,
+    "skipped": 84,
     "environmentLimited": 0,
     "expectedAuthorizationDenials": 69,
     "productionGatewayTouched": false,
