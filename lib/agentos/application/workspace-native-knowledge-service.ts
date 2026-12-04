@@ -1,5 +1,6 @@
 import "server-only";
 
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { isAssignableDocument, MAX_KNOWLEDGE_ASSIGNMENT_CHANGES, type KnowledgeAssignmentChange } from "@/lib/agentos/domains/knowledge-import-formats";
 import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
@@ -271,12 +272,50 @@ export async function bindNewEmployeeToWorkspaceKnowledge(input: {
   adapter?: OpenClawAdapter;
 }) {
   if (!isLoopbackHost(new URL(resolveGatewayUrl()).host)) return;
+  if (await connectWorkspaceKnowledge(input) === "pending") {
+    throw new WorkspaceNativeKnowledgeBindingError("OpenClaw has not confirmed the shared knowledge configuration.");
+  }
+}
+
+export async function connectExistingEmployeeToWorkspaceKnowledge(input: {
+  workspaceId: string;
+  agentId: string;
+  commandOptions: OpenClawCommandOptions;
+}) {
+  if (!isLoopbackHost(new URL(resolveGatewayUrl()).host)) {
+    throw new WorkspaceNativeKnowledgeBindingError("Connecting shared knowledge requires a local OpenClaw workspace.");
+  }
+  const snapshot = await getMissionControlSnapshot({ force: true });
+  const workspace = snapshot.workspaces.find(item => item.id === input.workspaceId);
+  if (!workspace?.path || !snapshot.agents.some(agent => agent.id === input.agentId && agent.workspaceId === workspace.id)) {
+    throw new WorkspaceNativeKnowledgeBindingError("Choose an employee in this workspace.");
+  }
+  const status = await connectWorkspaceKnowledge({
+    workspacePath: workspace.path,
+    agentId: input.agentId,
+    authorize: async () => input.commandOptions
+  });
+  return { status };
+}
+
+async function connectWorkspaceKnowledge(input: {
+  workspacePath: string;
+  agentId: string;
+  authorize: () => Promise<OpenClawCommandOptions>;
+  adapter?: OpenClawAdapter;
+}): Promise<"configured" | "pending" | "no-corpus"> {
   const workspacePath = path.resolve(input.workspacePath);
   const corpus = await readKnowledgeSnapshot(
     path.join(workspacePath, "knowledge"),
     path.join(workspacePath, ".openclaw", "knowledge")
   );
-  if (!corpus?.documents.length) return;
+  if (!corpus?.documents.length) return "no-corpus";
+
+  const workspaceRoot = await realpath(workspacePath);
+  const relativeCorpusPath = AGENTOS_NATIVE_KNOWLEDGE_RELATIVE_PATH;
+  if (await realpath(path.join(workspacePath, relativeCorpusPath)) !== path.join(workspaceRoot, relativeCorpusPath)) {
+    throw new WorkspaceNativeKnowledgeBindingError("The shared knowledge folder is outside its expected workspace location.");
+  }
 
   const options = { ...await input.authorize(), allowCliFallback: false };
   const adapter = input.adapter ?? getOpenClawAdapter();
@@ -286,9 +325,12 @@ export async function bindNewEmployeeToWorkspaceKnowledge(input: {
   if (!isRecord(entry) || typeof entry.workspace !== "string" || path.resolve(entry.workspace) !== workspacePath) {
     throw new WorkspaceNativeKnowledgeBindingError("OpenClaw did not confirm this employee’s workspace.");
   }
+  if (isRecord(entry.memory) && isRecord(entry.memory.search) && entry.memory.search.enabled === false) {
+    throw new WorkspaceNativeKnowledgeBindingError("Memory search is disabled for this employee.");
+  }
 
   const extraPaths = readNativeExtraPaths(entry, agentId);
-  if (extraPaths.some(isAgentOsNativeKnowledgePath)) return;
+  if (extraPaths.some(isAgentOsNativeKnowledgePath)) return "configured";
 
   const baseHash = snapshot.hash ?? snapshot.configRevisionHash ?? snapshot.appliedConfigHash;
   if (!baseHash) throw new WorkspaceNativeKnowledgeBindingError("OpenClaw did not provide a config revision.");
@@ -297,17 +339,13 @@ export async function bindNewEmployeeToWorkspaceKnowledge(input: {
     [...extraPaths, { ...AGENTOS_NATIVE_KNOWLEDGE_EXTRA_PATH }],
     { ...options, baseHash, strictJson: true }
   ));
-  if (mutation.pending || mutation.restartRequired !== false) {
-    throw new WorkspaceNativeKnowledgeBindingError("OpenClaw is still applying the shared knowledge configuration.");
-  }
+  if (mutation.pending || mutation.restartRequired !== false) return "pending";
 
   const confirmed = await readNativeConfigSnapshot(adapter, options);
   const currentEntry = readNativeAgentEntries(confirmed.config ?? {})[agentId];
-  if (!isRecord(currentEntry) || typeof currentEntry.workspace !== "string" ||
-      path.resolve(currentEntry.workspace) !== workspacePath ||
-      !readNativeExtraPaths(currentEntry, agentId).some(isAgentOsNativeKnowledgePath)) {
-    throw new WorkspaceNativeKnowledgeBindingError("OpenClaw has not confirmed the shared knowledge configuration.");
-  }
+  return isRecord(currentEntry) && typeof currentEntry.workspace === "string" &&
+    path.resolve(currentEntry.workspace) === workspacePath &&
+    readNativeExtraPaths(currentEntry, agentId).some(isAgentOsNativeKnowledgePath) ? "configured" : "pending";
 }
 
 /** Read and plan the AgentOS-owned native binding without mutating OpenClaw config. */

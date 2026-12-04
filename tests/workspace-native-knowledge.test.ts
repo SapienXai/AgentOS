@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -95,7 +95,7 @@ test("new hire binds the approved corpus only to a verified workspace and config
   const personalPath = { path: "knowledge/employee-brief.md" };
   const config = {
     agents: { entries: {
-      "agent-a": { workspace: workspacePath, memory: { search: { extraPaths: [personalPath] } } },
+      "agent-a": { workspace: workspacePath, memory: { search: { enabled: true, extraPaths: [personalPath] } } },
       "agent-b": { workspace: otherWorkspace }
     } }
   };
@@ -132,6 +132,9 @@ test("new hire binds the approved corpus only to a verified workspace and config
   await assert.rejects(() => bindNewEmployeeToWorkspaceKnowledge({
     ...input, authorize: async () => { throw new Error("denied"); }
   }), /denied/);
+  config.agents.entries["agent-a"].memory.search.enabled = false;
+  await assert.rejects(() => bindNewEmployeeToWorkspaceKnowledge(input), /Memory search is disabled/);
+  config.agents.entries["agent-a"].memory.search.enabled = true;
   assert.equal(writeCount, 0);
 
   await bindNewEmployeeToWorkspaceKnowledge(input);
@@ -139,6 +142,13 @@ test("new hire binds the approved corpus only to a verified workspace and config
   assert.equal(writeCount, 1);
   assert.deepEqual(config.agents.entries["agent-a"].memory.search.extraPaths, [personalPath, { path: "knowledge/sources" }]);
   assert.deepEqual(config.agents.entries["agent-b"], { workspace: otherWorkspace });
+
+  const originalCorpus = path.join(workspacePath, "knowledge", "sources");
+  const outsideCorpus = path.join(otherWorkspace, "sources");
+  await rename(originalCorpus, outsideCorpus);
+  await symlink(outsideCorpus, originalCorpus, "junction");
+  await assert.rejects(() => bindNewEmployeeToWorkspaceKnowledge(input), /shared knowledge folder is outside/);
+  assert.equal(writeCount, 1);
 });
 
 test("native binding preserves per-agent and global memory settings, is idempotent, and removes only its canonical entry", async (t) => {

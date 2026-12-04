@@ -239,7 +239,24 @@ try {
   const sharedPaths = [{ path: "knowledge/sources" }];
   assert.deepEqual(nativeConfig.agents.entries[custom.agentId].memory.search.extraPaths, sharedPaths, JSON.stringify(custom.warnings));
   assert.ok(!nativeConfig.agents.entries[growth.agentId].memory?.search?.extraPaths?.some(entry => entry.path === "knowledge/sources"));
-  await client.setConfig(`agents.entries[${JSON.stringify(monitor.agentId)}].memory.search.extraPaths`, sharedPaths, { allowCliFallback: false });
+  const assignmentEndpoint = `${webUrl}/api/workspaces/${encodeURIComponent(projected.workspaceId)}/knowledge/assignments`;
+  const anonymousConnection = await fetch(assignmentEndpoint, {
+    method: "POST", headers: { "Content-Type": "application/json", Origin: webUrl },
+    body: JSON.stringify({ agentId: monitor.agentId })
+  });
+  assert.equal(anonymousConnection.status, 401);
+  const wrongWorkspace = await desktop.request.post(assignmentEndpoint, {
+    headers: { Origin: webUrl }, data: { agentId: growth.agentId }
+  });
+  assert.equal(wrongWorkspace.status(), 400);
+  await desktop.goto(`${webUrl}/knowledge?workspaceId=${encodeURIComponent(projected.workspaceId)}`, { waitUntil: "domcontentloaded" });
+  await desktop.getByRole("button", { name: "Employees", exact: true }).click();
+  await desktop.getByRole("button", { name: "Connect shared knowledge", exact: true }).click();
+  const connectionDialog = desktop.getByRole("dialog", { name: "Connect shared knowledge" });
+  await connectionDialog.getByLabel("Employee", { exact: true }).selectOption(monitor.agentId);
+  await capture(desktop, "connect-shared-knowledge.png");
+  await connectionDialog.getByRole("button", { name: "Connect library" }).click();
+  await expect(desktop.getByText("Shared knowledge configured in OpenClaw.")).toBeVisible();
   await expect.poll(() => canFindSharedFact(monitor.agentId), { timeout: 20_000 }).toBe(true);
   await expect.poll(() => canFindSharedFact(custom.agentId), { timeout: 20_000 }).toBe(true);
   assert.equal(await canFindSharedFact(growth.agentId), false);

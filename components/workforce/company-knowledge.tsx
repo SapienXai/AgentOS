@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, Brain, FileText, Globe2, Link2, Plus, ScrollText, Search, Table2, UsersRound } from "lucide-react";
 
@@ -80,9 +80,10 @@ export function CompanyKnowledge({ files, employees, workspaceId, loading, surfa
   const [assignment, setAssignment] = useState<FileView | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchMode, setBatchMode] = useState<"selected" | "shared" | null>(null);
   const assignmentTrigger = useRef<HTMLButtonElement>(null);
   const selectionButton = useRef<HTMLButtonElement>(null);
+  const sharedKnowledgeButton = useRef<HTMLButtonElement>(null);
   const selected = groups.find(item => item.id === group)!;
   const query = search.trim().toLowerCase();
   const visible = files.filter(file => groupFor(file) === group && (
@@ -126,6 +127,10 @@ export function CompanyKnowledge({ files, employees, workspaceId, loading, surfa
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input value={search} onChange={event => setSearch(event.target.value)} aria-label={"Search " + selected.label.toLowerCase()} placeholder={"Search " + selected.label.toLowerCase()} className="pl-9" />
             </label>}
+            {group === "employees" && workspaceId && assignableEmployees.length > 0 && (
+              <Button ref={sharedKnowledgeButton} type="button" size="sm" variant="secondary" className="min-h-11"
+                onClick={() => setBatchMode("shared")}>Connect shared knowledge</Button>
+            )}
           </header>
           {(canBatch || selecting) && <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/75 px-4 py-1 sm:px-5">
             <Button ref={selectionButton} size="sm" variant="ghost" className="min-h-11" onClick={() => {
@@ -133,7 +138,7 @@ export function CompanyKnowledge({ files, employees, workspaceId, loading, surfa
               setSelectedIds([]);
             }}>{selecting ? "Clear selection" : "Select sources"}</Button>
             {selecting && <Button size="sm" variant="secondary" disabled={!selectedSources.length} className="min-h-11"
-              onClick={() => setBatchOpen(true)}>Assign {selectedSources.length || ""} {selectedSources.length === 1 ? "source" : "sources"}</Button>}
+              onClick={() => setBatchMode("selected")}>Assign {selectedSources.length || ""} {selectedSources.length === 1 ? "source" : "sources"}</Button>}
           </div>}
           {group === "employees" ? (
             <ul className="divide-y divide-border px-3 py-1">
@@ -219,15 +224,17 @@ export function CompanyKnowledge({ files, employees, workspaceId, loading, surfa
           assignmentTrigger.current.focus();
         }}
         onClose={() => setAssignment(null)} /> : null}
-      {batchOpen && workspaceId && selectedSources.length ? <BatchAssignment key={workspaceId} workspaceId={workspaceId}
-        surfaceTheme={surfaceTheme} sources={selectedSources} employees={assignableEmployees} onClose={() => setBatchOpen(false)}
+      {batchMode && workspaceId && (batchMode === "shared" || selectedSources.length > 0) ? <BatchAssignment key={`${workspaceId}:${batchMode}`} workspaceId={workspaceId}
+        surfaceTheme={surfaceTheme} sources={batchMode === "selected" ? selectedSources : undefined}
+        employees={assignableEmployees} onClose={() => setBatchMode(null)}
         onCloseAutoFocus={event => {
-          if (!selectionButton.current?.isConnected) return;
+          const trigger = batchMode === "shared" ? sharedKnowledgeButton.current : selectionButton.current;
+          if (!trigger?.isConnected) return;
           event.preventDefault();
-          selectionButton.current.focus();
+          trigger.focus();
         }}
         onAssigned={message => {
-          setBatchOpen(false);
+          setBatchMode(null);
           setSelecting(false);
           setSelectedIds([]);
           setMessage(message);
@@ -240,12 +247,13 @@ export function CompanyKnowledge({ files, employees, workspaceId, loading, surfa
 function BatchAssignment({ workspaceId, surfaceTheme, sources, employees, onClose, onAssigned, onCloseAutoFocus }: {
   workspaceId: string;
   surfaceTheme: "light" | "dark";
-  sources: FileView[];
+  sources?: FileView[];
   employees: MissionControlSnapshot["agents"];
   onClose: () => void;
   onAssigned: (message: string) => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
+  const employeeSelectId = useId();
   const [employeeId, setEmployeeId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -254,40 +262,53 @@ function BatchAssignment({ workspaceId, surfaceTheme, sources, employees, onClos
     setError("");
     try {
       const result = await fetch("/api/workspaces/" + encodeURIComponent(workspaceId) + "/knowledge/assignments", {
-        method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId: employeeId, changes: sources.map(file => ({ path: file.relativePath, selected: true })) })
+        method: sources ? "PATCH" : "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sources
+          ? { agentId: employeeId, changes: sources.map(file => ({ path: file.relativePath, selected: true })) }
+          : { agentId: employeeId })
       });
       const data = await result.json();
       if (!result.ok) throw new Error(data.error || "The sources could not be assigned.");
-      onAssigned(data.status === "configured" ? "Sources added to employee memory search." : "Assignments saved. Check the employee profile for OpenClaw confirmation.");
+      if (!sources && data.status === "no-corpus") {
+        setError("This workspace has no indexed shared knowledge to connect. You can assign individual documents in Knowledge.");
+        return;
+      }
+      if (data.status === "pending") {
+        onAssigned("Awaiting OpenClaw confirmation. Check the employee profile or try again.");
+        return;
+      }
+      onAssigned(sources ? "Sources added to employee memory search." : "Shared knowledge configured in OpenClaw.");
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The sources could not be assigned.");
     } finally {
       setSaving(false);
     }
   }
-  return <MissionControlDialogShell open variant="quiet" surfaceTheme={surfaceTheme} title="Assign selected sources"
-    description="Add these sources to one employee’s memory search." onOpenChange={open => { if (!open && !saving) onClose(); }}
+  return <MissionControlDialogShell open variant="quiet" surfaceTheme={surfaceTheme} title={sources ? "Assign selected sources" : "Connect shared knowledge"}
+    description={sources ? "Add these sources to one employee’s memory search." : "Include this workspace’s indexed library in one employee’s memory search."}
+    onOpenChange={open => { if (!open && !saving) onClose(); }} disableOutsideDismiss={saving}
     onCloseAutoFocus={onCloseAutoFocus}
     contentClassName="workforce-setup-card sm:h-auto sm:min-h-80 sm:w-[min(92vw,580px)]"
     footer={<><Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-      <Button type="button" disabled={!employeeId || saving} onClick={() => void save()}>{saving ? "Saving assignments…" : "Assign sources"}</Button></>}>
+      <Button type="button" disabled={!employeeId || saving} onClick={() => void save()}>
+        {saving ? "Saving…" : sources ? "Assign sources" : "Connect library"}
+      </Button></>}>
     <div className="space-y-4" aria-busy={saving}>
-      <label className="block space-y-1 text-sm font-medium">
-        <span>Employee</span>
-        <select value={employeeId} onChange={event => setEmployeeId(event.target.value)} disabled={saving}
+      <div className="space-y-1 text-sm font-medium">
+        <label htmlFor={employeeSelectId} className="block">Employee</label>
+        <select id={employeeSelectId} value={employeeId} onChange={event => setEmployeeId(event.target.value)} disabled={saving}
           className="block min-h-11 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm">
           <option value="">Choose an employee</option>
           {employees.map(employee => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
         </select>
-      </label>
-      <ul aria-label="Selected sources" className="max-h-[min(36dvh,16rem)] divide-y divide-border overflow-y-auto rounded-xl border border-border px-3">
+      </div>
+      {sources && <ul aria-label="Selected sources" className="max-h-[min(36dvh,16rem)] divide-y divide-border overflow-y-auto rounded-xl border border-border px-3">
         {sources.map(source => <li className="flex items-baseline justify-between gap-3 py-2.5 text-sm" key={source.id}>
           <span className="min-w-0 break-words font-medium capitalize">{knowledgeTitle(source)}</span>
           <span className="shrink-0 text-xs text-muted-foreground">{knowledgeFormatFromPath(source.relativePath)?.toUpperCase() || "Document"}</span>
         </li>)}
-      </ul>
-      <p className="text-sm text-muted-foreground">Shared file access follows your workspace policy. Existing assignments stay in place.</p>
+      </ul>}
+      <p className="text-sm text-muted-foreground">File access follows the workspace policy.</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     </div>
   </MissionControlDialogShell>;
