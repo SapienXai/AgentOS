@@ -19,9 +19,10 @@ import {
 
 const archiveLimit = 1024 * 1024;
 
-export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
+export function EmployeeTemplateHire({ onBusyChange, onRefresh, workspace }: {
   onBusyChange: (busy: boolean) => void;
   onRefresh: () => Promise<void>;
+  workspace?: { id: string; name: string };
 }) {
   const [template, setTemplate] = useState<EmployeeTemplate>();
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -33,10 +34,31 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
   const [verifyRoutines, setVerifyRoutines] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
+  const [placement, setPlacement] = useState<"existing" | "dedicated">("existing");
+  const [objective, setObjective] = useState("");
   const submitLock = useRef(false);
   const stageHeading = useRef<HTMLHeadingElement>(null);
   const idPrefix = useId();
   const stage = result ? "result" : review ? "review" : template ? "configure" : "catalog";
+  const installationDetails = review ? (
+    <div className="space-y-2">
+      <ul className="grid gap-1 text-sm sm:grid-cols-2" aria-label="Installation actions">
+        {review.actions.map(({ kind, id, action }, index) => (
+          <li key={`${kind}:${id}:${index}`} className="break-words rounded-md border border-border px-2.5 py-1.5">
+            <span className="capitalize">{action}</span> {id} <span className="text-xs text-muted-foreground">({kind})</span>
+          </li>
+        ))}
+      </ul>
+      {review.tools.length ? <p className="break-words text-sm"><strong>Configured tools</strong> {review.tools.join(", ")}</p> : null}
+      {review.schedules.length ? (
+        <ul className="space-y-1 text-sm" aria-label="Native schedules">
+          {review.schedules.map(({ id, schedule, enabled }) => (
+            <li key={id} className="break-words">{id} · {schedule} · {enabled ? "Starts enabled" : "Paused"}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  ) : null;
 
   useEffect(() => { stageHeading.current?.focus(); }, [stage]);
 
@@ -82,12 +104,14 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
     }
   }
 
-  function preview(source: EmployeeTemplateSource, fields?: Record<string, string>) {
+  function preview(source: EmployeeTemplateSource, fields?: Record<string, string>, existing = false) {
     return execute("Reading the native installation plan…", async () => {
       setApproved(false);
       setVerifyRoutines(false);
       setAttempted(false);
-      setReview(await requestTemplate<EmployeeTemplateReview>({ intent: "review", source, fields }));
+      setReview(await requestTemplate<EmployeeTemplateReview>(existing && workspace
+        ? { intent: "review", source, workspaceId: workspace.id, objective }
+        : { intent: "review", source, fields }));
     });
   }
 
@@ -117,7 +141,8 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
       let outcome: EmployeeHireResult;
       try {
         outcome = await requestTemplate<EmployeeHireResult>({
-          intent: "apply", reviewId, confirm: true, dependencyConsent: approved, verifyRoutines
+          intent: review.workspaceName ? "apply-workspace" : "apply", reviewId, confirm: true, dependencyConsent: approved,
+          ...(review.workspaceName ? {} : { verifyRoutines })
         });
       } catch (error) {
         setResult({
@@ -152,6 +177,8 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
                 className="flex min-w-0 items-start gap-3 rounded-xl border border-border bg-card p-4 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
                 onClick={() => {
                   setError("");
+                  setPlacement(workspace && entry.id === "growth-manager" ? "existing" : "dedicated");
+                  setObjective("");
                   setFields(Object.fromEntries(entry.fields.map((field) => [field.id, field.initial ?? ""])));
                   setTemplate(entry);
                 }}>
@@ -181,10 +208,34 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
       {stage === "configure" && template ? (
         <form className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
-          const fields = Object.fromEntries(Array.from(new FormData(event.currentTarget), ([key, value]) => [key, String(value)]));
+          if (placement === "existing" && workspace) {
+            void preview({ kind: "bundled", id: template.id }, undefined, true);
+            return;
+          }
+          const form = new FormData(event.currentTarget);
+          const fields = Object.fromEntries(template.fields.map(({ id }) => [id, String(form.get(id) ?? "")]));
           void preview({ kind: "bundled", id: template.id }, fields);
         }}>
           <h2 ref={stageHeading} tabIndex={-1} className="text-lg font-semibold">Configure {template.name}</h2>
+          {workspace && template.id === "growth-manager" ? (
+            <fieldset disabled={busy} className="space-y-2 text-sm">
+              <legend className="mb-1 font-medium">Workspace</legend>
+              <label className="flex min-h-11 items-center gap-2">
+                <input type="radio" name={`${idPrefix}-placement`} checked={placement === "existing"} onChange={() => setPlacement("existing")} />
+                Join {workspace.name}
+              </label>
+              <label className="flex min-h-11 items-center gap-2">
+                <input type="radio" name={`${idPrefix}-placement`} checked={placement === "dedicated"} onChange={() => setPlacement("dedicated")} />
+                Create a dedicated workspace
+              </label>
+            </fieldset>
+          ) : null}
+          {placement === "existing" && workspace ? (
+            <div className="space-y-1">
+              <label className="text-sm font-medium" htmlFor={`${idPrefix}-objective`}>First objective (optional)</label>
+              <Textarea id={`${idPrefix}-objective`} value={objective} onChange={event => setObjective(event.target.value)} maxLength={1200} rows={3} disabled={busy} />
+            </div>
+          ) : <>
           <p className="text-sm text-muted-foreground">These business details go in the employee’s new workspace. Enter public URLs and business context only.</p>
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
             <legend className="sr-only">Business details</legend>
@@ -199,6 +250,7 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
               </details>
             ) : null}
           </fieldset>
+          </>}
           {template.work?.some(({ authorization }) => authorization) ? (
             <p className="text-sm text-muted-foreground">Research can start independently. Review account access before submissions or follow-up.</p>
           ) : null}
@@ -215,33 +267,27 @@ export function EmployeeTemplateHire({ onBusyChange, onRefresh }: {
           <div>
             <p className="break-words font-medium">{template?.name ?? review.packageName}</p>
             <p className="break-all text-xs text-muted-foreground">{review.packageName} · {review.version}</p>
-            {review.integrity ? <p className="break-all text-xs text-muted-foreground">{review.integrity}</p> : null}
+            {review.integrity && !review.workspaceName ? <p className="break-all text-xs text-muted-foreground">{review.integrity}</p> : null}
           </div>
-          <p className="text-sm">OpenClaw will create a new employee and a dedicated workspace.</p>
-          <ul className="grid gap-1 text-sm sm:grid-cols-2" aria-label="Installation actions">
-            {review.actions.map(({ kind, id, action }, index) => (
-              <li key={`${kind}:${id}:${index}`} className="break-words rounded-md border border-border px-2.5 py-1.5">
-                <span className="capitalize">{action}</span> {id} <span className="text-xs text-muted-foreground">({kind})</span>
-              </li>
-            ))}
-          </ul>
-          {review.tools.length ? <p className="break-words text-sm"><strong>Configured tools</strong> {review.tools.join(", ")}</p> : null}
+          <p className="text-sm">{review.workspaceName
+            ? <>OpenClaw will add this employee to <strong>{review.workspaceName}</strong>. The shared library is connected when available.</>
+            : "OpenClaw will create a new employee and a dedicated workspace."}</p>
+          {review.workspaceName
+            ? <p className="text-sm">Includes Growth Manager skills and a paused research routine.</p>
+            : installationDetails}
           {review.work?.some(({ authorization }) => authorization) ? (
             <p className="text-sm text-muted-foreground">Hiring does not grant access to browser accounts or inboxes.</p>
           ) : null}
           {review.canVerifyRoutines ? <p className="break-words text-sm">
             <strong>Routine tools</strong> {review.routineTools.join(", ")}
           </p> : null}
-          {review.schedules.length ? (
-            <ul className="space-y-1 text-sm" aria-label="Native schedules">
-              {review.schedules.map(({ id, schedule, enabled }) => (
-                <li key={id} className="break-words">{id} · {schedule} · {enabled ? "Starts enabled" : "Paused"}</li>
-              ))}
-            </ul>
-          ) : null}
           {review.manifest || review.files.length ? (
             <details className="rounded-lg border border-border px-3 py-2 text-sm">
               <summary className="cursor-pointer font-medium">Review instructions and package contents</summary>
+              {review.workspaceName && <div className="mt-2 space-y-2">
+                {review.integrity ? <p className="break-all text-xs text-muted-foreground">{review.integrity}</p> : null}
+                {installationDetails}
+              </div>}
               {review.files.map((file, index) => (
                 <details key={`${file.path}:${index}`} className="mt-2">
                   <summary className="cursor-pointer break-all">{file.path}</summary>

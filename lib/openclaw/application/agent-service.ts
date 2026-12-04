@@ -442,7 +442,8 @@ async function createAgentInternal(
         agentId,
         resolvedWorkspacePath,
         {
-          agentDir,
+          // Keep the directory assigned by the runtime during creation. A
+          // shared workspace must not become the agent's private state root.
           name: displayName,
           description: workerProfile.employment.mission,
           model: agentModelId,

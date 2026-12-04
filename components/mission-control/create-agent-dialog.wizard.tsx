@@ -611,7 +611,7 @@ export function CreateAgentDialog({
         trigger={trigger}
         title={workforce || showNativeHire ? "Hire employee" : "Create agent"}
         description={showHireChoices ? "Choose how to bring a new employee onto your team."
-          : showNativeHire ? "OpenClaw creates a workspace for this employee."
+          : showNativeHire ? "Choose a role and review where the employee will work."
           : workforce ? "Give your employee a name, a role, and a clear responsibility." : headerDescription}
         contentClassName={cn("sm:h-[min(calc(100dvh-48px),760px)] sm:max-h-[calc(100dvh-48px)] sm:w-[min(92vw,720px)] sm:rounded-xl",
           workforce && "workforce-setup-card sm:w-[min(94vw,920px)]",
@@ -706,7 +706,7 @@ export function CreateAgentDialog({
             onClick={() => setHireMode("template")}>
             <span>
               <span id={`${hireChoiceId}-template-title`}>Ready-made employee</span>
-              <span id={`${hireChoiceId}-template-workspace`} className="block text-xs text-muted-foreground">Create a separate workspace</span>
+              <span id={`${hireChoiceId}-template-workspace`} className="block text-xs text-muted-foreground">Start with a reviewed role</span>
             </span>
           </Button>
           <Button asChild variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4">
@@ -724,7 +724,8 @@ export function CreateAgentDialog({
           </Button>
         </div>
       ) : showNativeHire ? (
-        <EmployeeTemplateHire onBusyChange={setTemplateBusy} onRefresh={onRefresh} />
+        <EmployeeTemplateHire onBusyChange={setTemplateBusy} onRefresh={onRefresh}
+          workspace={selectedWorkspace ? { id: selectedWorkspace.id, name: selectedWorkspace.name } : undefined} />
       ) : createProgress !== "idle" ? (
         <AgentCreationProgress
           state={createProgress}

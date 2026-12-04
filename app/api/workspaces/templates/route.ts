@@ -83,12 +83,13 @@ export async function POST(request: Request) {
     const input = employeeTemplateRequest.safeParse(await readTemplateRequest(request));
     if (!input.success) throw new EmployeeTemplateError("Invalid employee template request.");
     const data = input.data;
+    const workspaceApply = data.intent === "apply-workspace";
     const method = data.intent === "review" ? "templates.add.plan"
-      : data.intent === "apply" ? "templates.add.apply" : "agents.list";
+      : workspaceApply ? "agents.create" : data.intent === "apply" ? "templates.add.apply" : "agents.list";
     const operation = `workspace.templates.${data.intent}`;
     const access = await requireAgentOsOpenClawPreflight(request, {
       operation, method, targetKind: "employee-template",
-      securityClass: data.intent === "apply" ? "privileged-mutation" : "read",
+      securityClass: data.intent === "apply" || workspaceApply ? "privileged-mutation" : "read",
       requireNativeIdentity: true,
       productPermission: "workspace.manage"
     });
@@ -105,8 +106,23 @@ export async function POST(request: Request) {
       return NextResponse.json(await employeeTemplateService.status(data.reviewId, scope), { headers });
     }
 
+    let workspaceAuthorization;
+    if (workspaceApply) {
+      const config = await requireAgentOsOpenClawPreflight(request, {
+        operation, method: "config.patch", targetKind: "employee-template", securityClass: "privileged-mutation",
+        executionPath: "gateway-native", productPermission: "workspace.manage"
+      });
+      if ("response" in config) return config.response;
+      const schedule = await requireAgentOsOpenClawPreflight(request, {
+        operation, method: "cron.add", targetKind: "employee-template", securityClass: "privileged-mutation",
+        executionPath: "gateway-native", productPermission: "automations.manage"
+      });
+      if ("response" in schedule) return schedule.response;
+      workspaceAuthorization = { create: access.commandOptions, config: config.commandOptions, schedule: schedule.commandOptions };
+    }
     const result = await employeeTemplateService.apply(
-      data.reviewId, scope, data.dependencyConsent, access.commandOptions, data.verifyRoutines ?? data.activateRoutines
+      data.reviewId, scope, data.dependencyConsent, access.commandOptions,
+      data.intent === "apply" ? data.verifyRoutines ?? data.activateRoutines : false, workspaceAuthorization
     );
     await recordAgentOsAuditEvent({
       actor: access.actor, operation, targetKind: "agent", targetId: result.agentId,

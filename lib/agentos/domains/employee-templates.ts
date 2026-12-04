@@ -43,6 +43,7 @@ export type EmployeeTemplateSource =
 export type EmployeeTemplateReview = {
   reviewId: string | null;
   agentId: string;
+  workspaceName?: string;
   packageName: string;
   version: string;
   integrity?: string;

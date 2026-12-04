@@ -118,7 +118,7 @@ try {
   assert.equal(unauthorized.status, 401);
 
   const desktop = await openTeam({ viewport: { width: 1440, height: 960 }, colorScheme: "light" });
-  await expect(desktop.getByRole("button", { name: "Ready-made employee", exact: true })).toHaveAccessibleDescription("Create a separate workspace");
+  await expect(desktop.getByRole("button", { name: "Ready-made employee", exact: true })).toHaveAccessibleDescription("Start with a reviewed role");
   await capture(desktop, "desktop-hiring-options.png");
   await desktop.getByRole("button", { name: "Ready-made employee", exact: true }).click();
   await expect(desktop.getByRole("heading", { name: "Ready-made employees" })).toBeVisible();
@@ -172,6 +172,8 @@ try {
   await capture(phone, "mobile-hiring-options.png");
   await phone.getByRole("button", { name: "Ready-made employee", exact: true }).click();
   await phone.getByRole("button", { name: /Growth Manager Research distribution/ }).click();
+  const dedicatedPlacement = phone.getByRole("radio", { name: "Create a dedicated workspace" });
+  if (await dedicatedPlacement.isVisible()) await dedicatedPlacement.check();
   await expect(phone.getByText(/Research can start independently/)).toBeVisible();
   await expect(phone.getByLabel("Product documentation or repository")).toBeHidden();
   await phone.getByText("Optional details", { exact: true }).press("Enter");
@@ -235,8 +237,47 @@ try {
   assert.equal(custom.workspaceId, projected.workspaceId);
   const customAgent = (await rpc("agents.list")).agents.find(({ id }) => id === custom.agentId);
   assert.equal(customAgent?.workspace, monitorAgent.workspace);
+  const team = await openTeam({ viewport: { width: 390, height: 844 }, colorScheme: "dark", isMobile: true, hasTouch: true }, projected.workspaceId);
+  await team.getByRole("button", { name: "Ready-made employee", exact: true }).click();
+  await team.getByRole("button", { name: /Growth Manager Research distribution/ }).click();
+  await expect(team.getByRole("radio", { name: /^Join / })).toBeChecked();
+  await expect(team.getByLabel("Product name", { exact: true })).toBeHidden();
+  await team.getByLabel("First objective (optional)").fill("Assess the shared certification brief.");
+  const sharedReview = await review(team);
+  assert.ok(sharedReview.workspaceName);
+  await capture(team, "mobile-growth-existing-workspace.png");
+  const changedPlacement = await team.request.post(`${webUrl}/api/workspaces/templates`, {
+    data: { intent: "apply", reviewId: sharedReview.reviewId, confirm: true, dependencyConsent: true }
+  });
+  assert.equal(changedPlacement.status(), 409);
+  const sharedRole = await hire(team);
+  assert.equal(sharedRole.state, "complete", JSON.stringify(sharedRole));
+  const replayShared = await team.request.post(`${webUrl}/api/workspaces/templates`, {
+    data: { intent: "apply-workspace", reviewId: sharedReview.reviewId, confirm: true, dependencyConsent: true }
+  });
+  assert.deepEqual(await replayShared.json(), sharedRole);
+  const sharedInventory = (await rpc("agents.list")).agents.filter(({ id }) => id === sharedRole.agentId);
+  assert.equal(sharedInventory.length, 1);
+  assert.equal(sharedInventory[0].workspace, monitorAgent.workspace);
+  const sharedRoleJobs = await jobsFor(sharedRole.agentId);
+  assert.equal(sharedRoleJobs.length, 1);
+  const [sharedJob] = sharedRoleJobs;
+  assert.equal(sharedJob.enabled, false);
+  assert.equal(sharedJob.sessionTarget, "isolated");
   const nativeConfig = (await rpc("config.get")).config;
   const sharedPaths = [{ path: "knowledge/sources" }];
+  const roleConfig = nativeConfig.agents.entries[sharedRole.agentId];
+  assert.ok(roleConfig.agentDir.startsWith(path.join(env.OPENCLAW_STATE_DIR, "agents") + path.sep));
+  assert.deepEqual(roleConfig.memory.search.extraPaths, sharedPaths);
+  assert.equal(roleConfig.tools.fs.workspaceOnly, true);
+  assert.ok(roleConfig.tools.deny.includes("exec"));
+  for (const skillId of ["product-intelligence", "growth-distribution", "growth-operations"]) {
+    assert.ok(roleConfig.skills.includes(skillId));
+    assert.equal(await readFile(path.join(monitorAgent.workspace, "skills", skillId, "SKILL.md"), "utf8"),
+      await readFile(path.join(growthAgent.workspace, "skills", skillId, "SKILL.md"), "utf8"));
+  }
+  assert.doesNotMatch(await contextFor(monitor.agentId), /Assess the shared certification brief/);
+  await expect.poll(() => canFindSharedFact(sharedRole.agentId), { timeout: 20_000 }).toBe(true);
   assert.deepEqual(nativeConfig.agents.entries[custom.agentId].memory.search.extraPaths, sharedPaths, JSON.stringify(custom.warnings));
   assert.ok(!nativeConfig.agents.entries[growth.agentId].memory?.search?.extraPaths?.some(entry => entry.path === "knowledge/sources"));
   const assignmentEndpoint = `${webUrl}/api/workspaces/${encodeURIComponent(projected.workspaceId)}/knowledge/assignments`;
@@ -267,12 +308,13 @@ try {
   await waitForHttp(`http://127.0.0.1:${gatewayPort}/healthz`, gateway);
   client = createClient();
   const ids = (await rpc("agents.list")).agents.map(({ id }) => id);
-  assert.ok([...originalAgents, monitor.agentId, growth.agentId, other.agentId, custom.agentId].every(id => ids.includes(id)));
+  assert.ok([...originalAgents, monitor.agentId, growth.agentId, other.agentId, custom.agentId, sharedRole.agentId].every(id => ids.includes(id)));
   assert.equal((await rpc("cron.get", { id: nativeJob.id })).enabled, true);
   assert.match(await contextFor(monitor.agentId), /example.com/);
   const confirmedConfig = await rpc("config.get");
   assert.deepEqual(confirmedConfig.config.agents.entries[custom.agentId].memory.search.extraPaths, sharedPaths);
   assert.equal(await canFindSharedFact(custom.agentId), true);
+  assert.equal(await canFindSharedFact(sharedRole.agentId), true);
   await client.setConfig(`agents.entries[${JSON.stringify(custom.agentId)}].memory.search.extraPaths`, [], {
     allowCliFallback: false,
     baseHash: confirmedConfig.hash,
@@ -321,14 +363,14 @@ async function canFindSharedFact(agentId) {
   return result.results.some(({ snippet }) => snippet?.includes("The shared test fact is cerulean"));
 }
 
-async function openTeam(options) {
+async function openTeam(options, workspaceId) {
   const context = await browser.newContext(options);
   await context.addCookies([{
     name: INSTANCE_PROTECTION_COOKIE, value: encodeURIComponent(session), url: webUrl,
     httpOnly: true, sameSite: "Strict"
   }]);
   const page = await context.newPage();
-  await page.goto(`${webUrl}/agents`, { waitUntil: "domcontentloaded", timeout: 120_000 });
+  await page.goto(`${webUrl}/agents${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ""}`, { waitUntil: "domcontentloaded", timeout: 120_000 });
   await page.getByRole("button", { name: "Add employee", exact: true }).last().click({ timeout: 40_000 });
   return page;
 }
@@ -341,10 +383,11 @@ async function review(page) {
   const response = templateResponse(page);
   await page.getByRole("button", { name: "Review permissions" }).click();
   const result = await response;
-  assert.equal(result.status(), 200);
+  const data = await result.json();
+  assert.equal(result.status(), 200, data.error);
   await expect(page.getByRole("button", { name: "Hire employee", exact: true })).toBeDisabled();
   await page.getByRole("checkbox", { name: /reviewed the source/ }).check();
-  return result.json();
+  return data;
 }
 
 async function hire(page) {

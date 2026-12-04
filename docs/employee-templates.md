@@ -1,6 +1,10 @@
 # Native employee templates
 
-Open **Team → Add employee → Ready-made employee**. Choose a bundled role, search ClawHub for an exact release, or upload an archive made by OpenClaw. AgentOS requests the native plan and shows the agent, dedicated workspace, files, configured tools, dependencies, routines, and any trust warnings. The operator reviews and confirms that plan. AgentOS verifies the returned agent and workspace against the native inventory and opens the ordinary employee profile.
+Open **Team → Add employee → Ready-made employee**. In an existing workspace, the bundled Growth Manager offers **Join** and an optional first objective. The hire reuses the workspace's shared knowledge configuration, installs the three skills disclosed by OpenClaw's exact archive review, and creates a paused, isolated public-research routine. Account access and effective session tools are verified separately.
+
+Growth Manager also offers **Create a dedicated workspace**. System Monitor, ClawHub releases, and uploaded archives use dedicated-workspace installation. In both paths the operator reviews the exact plan before confirmation and opens the ordinary employee profile after native inventory verification.
+
+OpenClaw 2026.12.1 Template Add rejects an existing workspace override. The **Join** path uses the existing native agent lifecycle after OpenClaw reviews the bundled archive. It configures the reviewed role instructions and tools without replacing the workplace's existing instructions. Native agent state stays in the directory assigned by OpenClaw. Join is available with a local Gateway and requires the shared workspace to be separate from native agent state. A conflicting skill version blocks the hire before agent creation. [Native Template Add contract](https://docs.openclaw.ai/cli/templates)
 
 The existing manual form is available under **Custom employee**. **Create with AI** opens the existing workspace and team planner. A native hire creates a separate OpenClaw workspace. Choose the manual flow when the employee must join an existing workspace.
 
@@ -46,5 +50,7 @@ OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE=/absolute/path/to/openclaw \
 ```
 
 The script launches disposable loopback services, creates an authenticated fixture owner, and exercises Chrome using AgentOS and the real Gateway. A deterministic model fixture drives the monitor through the real native web fetch and workspace tools. The script verifies exact catalog discovery, archive hiring, replay protection, native cron completion, employee isolation, and restart persistence. Set `AGENTOS_EMPLOYEE_TEMPLATE_CHROME` to use an installed Chrome executable or use the Playwright Chromium installation. Screenshots and logs are written to the printed evidence directory.
+
+The shared-role check replays the confirmed hire, rejects a change to the reviewed placement, compares all three installed skills against a dedicated native installation, and verifies shared memory retrieval after restarting the Gateway. During development, the browser test caught a placement field leaking into dedicated-workspace form data and a mismatch with the wrapped `cron.add` receipt. The final run passed both paths. The model fixture does not establish live account, media, delegation, or submission acceptance.
 
 Primary contracts. [OpenClaw Agents and Templates](https://docs.openclaw.ai/concepts/agents-and-templates), [OpenClaw template CLI](https://docs.openclaw.ai/cli/templates), [OpenClaw 2026.12.1](https://docs.openclaw.ai/releases/2026.12.1).
