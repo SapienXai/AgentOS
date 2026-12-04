@@ -163,7 +163,7 @@ export function toPersistedTaskPositionKey(task: WorkItemRecord, managerCanvas =
 }
 
 export function toPersistedManagerSetupPositionKey({ topic, agentId, workspaceId }: ManagerSetupRequest) {
-  return `manager-setup:${workspaceId}:${agentId}:${topic.id}`;
+  return `manager-setup:v2:${workspaceId}:${agentId}:${topic.id}`;
 }
 
 export function toLegacyPersistedTaskPositionKey(taskId: string) {

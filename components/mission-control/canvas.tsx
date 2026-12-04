@@ -62,11 +62,41 @@ function frameCompactWorkspace(
 ) {
   const workspace = flow?.getNodes().find((node) => node.type === "workspace" && node.data.managerCanvas);
   if (!flow || !container || !workspace) return false;
-  const width = workspace.width ?? 340;
+  const width = workspace.measured?.width ?? workspace.width ?? Number(workspace.style?.width ?? 560);
   const zoom = Math.min(0.96, (container.clientWidth - 24) / width);
   void flow.setViewport({
     x: (container.clientWidth - width * zoom) / 2 - workspace.position.x * zoom,
     y: 56 - workspace.position.y * zoom,
+    zoom
+  });
+  return true;
+}
+
+function frameDesktopManagerWorkspace(
+  flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
+  container: HTMLDivElement | null,
+  workspaceId: string
+) {
+  const nodes = flow?.getNodes();
+  const workspace = nodes?.find((node) => node.id === workspaceId && node.type === "workspace");
+  const topics = nodes?.filter((node) => node.type === "manager-action")
+    .filter(({ data }) => data.workspaceId === workspaceId);
+  if (!flow || !container || !workspace || !topics?.length || topics.some((node) => node.dragging)) return false;
+  const manager = flow.getNode(topics[0].data.agentId);
+  if (!manager || manager.dragging) return false;
+
+  const left = Math.min(manager.position.x, ...topics.map(({ position }) => position.x));
+  const right = Math.max(manager.position.x + (manager.measured?.width ?? 272),
+    ...topics.map((node) => node.position.x + (node.measured?.width ?? 244)));
+  const top = Math.min(workspace.position.y, manager.position.y, ...topics.map(({ position }) => position.y));
+  const bottom = Math.max(manager.position.y + (manager.measured?.height ?? 450),
+    ...topics.map((node) => node.position.y + (node.measured?.height ?? 66)));
+  const zoom = Math.max(0.42, Math.min(0.9, (container.clientWidth - 180) / (right - left),
+    (container.clientHeight - 144) / (bottom - top)));
+
+  void flow.setViewport({
+    x: (container.clientWidth - (left + right) * zoom) / 2,
+    y: 80 - top * zoom,
     zoom
   });
   return true;
@@ -574,9 +604,10 @@ export function MissionCanvas({
     }
   }, []);
 
-  const compactManagerWorkspaceId = compactManagerCanvas
-    ? nodes.find((node) => node.type === "workspace" && node.data.managerCanvas)?.id
-    : undefined;
+  const managerWorkspaceId = nodes.find((node) =>
+    node.type === "workspace" && node.id === activeWorkspaceId && node.data.managerCanvas
+  )?.id;
+  const compactManagerWorkspaceId = compactManagerCanvas ? managerWorkspaceId : undefined;
 
   useEffect(() => {
     if (!reactFlowRef.current) {
@@ -617,6 +648,7 @@ export function MissionCanvas({
       }
 
       if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current)) return;
+      if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlow, containerRef.current, managerWorkspaceId)) return;
       reactFlow?.fitView({
         padding: focusedAgentId ? 0.2 : 0.14,
         duration: 500,
@@ -625,7 +657,7 @@ export function MissionCanvas({
     }, 0);
 
     return () => clearTimeout(timeoutId);
-  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerWorkspaceId]);
+  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerWorkspaceId, managerWorkspaceId]);
 
   useEffect(() => {
     if (!recentDispatchId || handledDispatchIdsRef.current.has(recentDispatchId)) {
@@ -731,6 +763,7 @@ export function MissionCanvas({
 
       fitTimeoutId = setTimeout(() => {
         if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container)) return;
+        if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlowRef.current, container, managerWorkspaceId)) return;
         reactFlowRef.current?.fitView({ padding: 0.14, duration: 260, maxZoom: 0.9 });
       }, 90);
     });
@@ -744,7 +777,7 @@ export function MissionCanvas({
         clearTimeout(fitTimeoutId);
       }
     };
-  }, [compactManagerWorkspaceId]);
+  }, [compactManagerWorkspaceId, managerWorkspaceId]);
 
   useEffect(() => {
     if (!hasHydratedPersistedNodePositionsRef.current) {

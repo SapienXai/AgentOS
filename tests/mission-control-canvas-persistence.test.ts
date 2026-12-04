@@ -53,7 +53,7 @@ test("background visibility defaults off and accepts only boolean workspace pref
 test("moved onboarding starters and manager tasks keep their positions through a snapshot and reload", () => {
   const topic = managerSetupTopics[0];
   const suggestion: Extract<CanvasNode, { type: "manager-action" }> = {
-    id: "manager-setup:project:project-workspace-manager:brief",
+    id: "manager-setup:v2:project:project-workspace-manager:brief",
     type: "manager-action",
     position: { x: 200, y: 80 },
     data: { topic, workspaceId: "project", agentId: "project-workspace-manager", disabled: false, onRequest() {} }
@@ -70,7 +70,7 @@ test("moved onboarding starters and manager tasks keep their positions through a
   ]);
 
   assert.deepEqual(parsePersistedNodePositions(JSON.stringify(extractPersistedNodePositions(graph))), {
-    "manager-setup:project:project-workspace-manager:brief": suggestion.position,
+    "manager-setup:v2:project:project-workspace-manager:brief": suggestion.position,
     "manager-task:project:session:task-a": task.position
   });
 });

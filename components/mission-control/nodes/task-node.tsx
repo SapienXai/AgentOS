@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { TaskNodeData } from "@/components/mission-control/canvas-types";
 import { InteractiveContent } from "@/components/mission-control/interactive-content";
 import { resolveTaskNodeVisualTone } from "@/components/mission-control/node-visual-tones";
-import { CanvasMoveHandle } from "./canvas-move-handle";
+import { useCanvasCardDrag } from "./use-canvas-card-drag";
 import { TaskMessageComposer } from "./task-message-composer";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { EmployeeAvatar } from "@/components/workforce/employee-avatar";
@@ -37,7 +37,7 @@ const controlClass = "nodrag nopan inline-grid size-9 shrink-0 place-items-cente
 const recoveryClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-violet-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500";
 const dateFormat: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
-export function TaskNode({ id, data, selected }: NodeProps<TaskFlowNode>) {
+export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNode>) {
   const flow = useReactFlow();
   const reduceMotion = useReducedMotion();
   const root = useRef<HTMLDivElement>(null);
@@ -96,6 +96,7 @@ export function TaskNode({ id, data, selected }: NodeProps<TaskFlowNode>) {
   const finishedAt = typeof task.metadata.dispatchRunnerFinishedAt === "string" ? Date.parse(task.metadata.dispatchRunnerFinishedAt) : NaN;
   const timingEnd = ["Completed", "Cancelled", "Failed", "Needs review"].includes(state) && Number.isFinite(finishedAt)
     ? finishedAt : task.updatedAt;
+  const { bindings, instructionsId, announcement } = useCanvasCardDrag(id, title, root);
   const panelId = `task-live-${id}`;
   const headingId = `${panelId}-heading`;
   const tone = resolveTaskNodeVisualTone({
@@ -236,11 +237,16 @@ export function TaskNode({ id, data, selected }: NodeProps<TaskFlowNode>) {
   ) : null;
 
   return (
-    <div ref={root} className={cn(styles.task, "relative max-w-[calc(100vw-40px)]", monitor ? "w-[206px]" : "w-[400px]",
+    <div ref={root} {...bindings} role={expanded ? "group" : undefined} tabIndex={expanded ? 0 : undefined}
+      aria-label={expanded ? title : undefined} aria-describedby={expanded ? instructionsId : undefined}
+      data-canvas-dragging={dragging}
+      className={cn(styles.task, "nopan relative max-w-[calc(100vw-40px)] data-[canvas-dragging=true]:select-none data-[canvas-dragging=true]:[&_*]:cursor-grabbing", monitor ? "w-[206px]" : "w-[400px]",
       data.justCreated && "motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-[.97] motion-safe:duration-200")}
       data-task-theme={surfaceTheme} data-task-expanded={expanded} data-testid="live-task-node">
-      <Handle type="target" id="target-left" position={Position.Left} className={cn("!size-2.5 !border-0", tone.handle)} />
-      <div className={cn(styles.card, "relative grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] gap-2.5 rounded-[18px] px-3.5 pb-3 pt-3", expanded && "invisible", !data.emphasis && !selected && "opacity-90")}
+      <span className="sr-only" id={instructionsId}>Hold and drag, or use the arrow keys to move this card.</span>
+      <span className="sr-only" role="status">{announcement}</span>
+      <Handle type="target" id={data.connectionOnRight ? "target-right" : "target-left"} position={data.connectionOnRight ? Position.Right : Position.Left} className={cn("!size-2.5 !border-0", tone.handle)} />
+      <div className={cn(styles.card, "relative grid cursor-pointer touch-none select-none grid-cols-[auto_minmax(0,1fr)] gap-2.5 rounded-[18px] px-3.5 pb-3 pt-3", expanded && "invisible", !data.emphasis && !selected && "opacity-90")}
         data-selected={selected} inert={expanded}
         onPointerDown={(event) => { pressOrigin.current = { x: event.clientX, y: event.clientY }; }}
         onClick={(event) => {
@@ -253,10 +259,9 @@ export function TaskNode({ id, data, selected }: NodeProps<TaskFlowNode>) {
           <div className="flex min-w-0 items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-sm font-semibold">{agentName}</span>
             <TaskStatus status={state} />
-            {!expanded ? <CanvasMoveHandle nodeId={id} label={title} /> : null}
             <TaskActions>{renderActions}</TaskActions>
           </div>
-          <button ref={expandButton} type="button" aria-expanded={expanded} aria-controls={opened ? panelId : undefined} aria-label={monitor ? "Expand monitor details" : `Open task conversation: ${title}`}
+          <button ref={expandButton} type="button" data-canvas-card-action aria-describedby={instructionsId} aria-expanded={expanded} aria-controls={opened ? panelId : undefined} aria-label={monitor ? "Expand monitor details" : `Open task conversation: ${title}`}
             className="nodrag nopan mt-0.5 block w-full rounded-md text-left outline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-500"
             onClick={(event) => { event.stopPropagation(); openConversation(); }}>
             <h3 className="line-clamp-2 break-words text-[15px] font-semibold leading-snug tracking-[-.015em]">{title}</h3>
@@ -273,12 +278,11 @@ export function TaskNode({ id, data, selected }: NodeProps<TaskFlowNode>) {
         className={cn(styles.panel, "nopan nowheel absolute left-0 top-0 z-30 flex h-[min(590px,calc(100dvh-146px))] min-h-[240px] w-[min(620px,calc(100vw-40px))] flex-col overflow-hidden rounded-[22px]")}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.stopPropagation(); closeConversation(); } }}>
-        <header className="shrink-0 border-b border-[var(--task-line)] px-3 pb-3 pt-3 sm:px-5 sm:pt-4">
+        <header className="shrink-0 touch-none select-none border-b border-[var(--task-line)] px-3 pb-3 pt-3 sm:px-5 sm:pt-4">
           <div className="flex items-center gap-2.5">
             <EmployeeAvatar agent={data.employee} name={agentName} className="size-10 rounded-[12px] text-sm" />
             <span className="min-w-0 flex-1 truncate text-sm font-semibold sm:text-base">{agentName}</span>
             {canStop ? <button type="button" aria-label="Stop task" title="Stop task" className={cn(controlClass, "text-[var(--task-danger)]")} onClick={() => data.onAbortTask?.(data.task)}><Square className="size-3.5" fill="currentColor" /></button> : null}
-            <CanvasMoveHandle nodeId={id} label={title} />
             <TaskActions>{renderActions}</TaskActions>
             <button ref={collapseButton} type="button" aria-label="Collapse task conversation" title="Collapse task conversation" className={controlClass} onClick={closeConversation}><X className="size-4" /></button>
           </div>

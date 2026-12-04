@@ -147,6 +147,7 @@ export type TaskNodeData = Record<string, unknown> & {
   pendingCreation?: boolean;
   justCreated?: boolean;
   managerCanvas?: boolean;
+  connectionOnRight?: boolean;
   locked?: boolean;
   onInspect?: (task: WorkItemRecord, target: "overview" | "direction" | "output" | "result" | "files", activeCard?: TaskCardInspectorContext | null) => void;
   onActiveCardChange?: (task: WorkItemRecord, activeCard: TaskCardInspectorContext | null) => void;
