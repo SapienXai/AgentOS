@@ -187,7 +187,7 @@ test("Agent card route badges come only from native provider bindings, never def
     adapter
   });
 
-  assert.deepEqual(badges["agent-explicit"], { providers: [{ provider: "telegram", routeCount: 1 }] });
+  assert.deepEqual(badges["agent-explicit"], { providers: [{ provider: "telegram", routeCount: 1, accountIds: ["main"] }] });
   assert.equal(badges["agent-default"], undefined);
 });
 
@@ -211,7 +211,7 @@ test("Telegram topic native overrides add their provider to Agent card badges", 
   } as unknown as OpenClawAdapter;
 
   const badges = await getAgentChannelRouteBadgeSummaries({ agentIds: ["agent-topic"], adapter });
-  assert.deepEqual(badges["agent-topic"], { providers: [{ provider: "telegram", routeCount: 1 }] });
+  assert.deepEqual(badges["agent-topic"], { providers: [{ provider: "telegram", routeCount: 1, accountIds: ["main"] }] });
 });
 
 test("Agent card badge counts stay specific to each native provider", async () => {
@@ -229,8 +229,8 @@ test("Agent card badge counts stay specific to each native provider", async () =
 
   assert.deepEqual(badges["agent-a"], {
     providers: [
-      { provider: "discord", routeCount: 1 },
-      { provider: "telegram", routeCount: 2 }
+      { provider: "discord", routeCount: 1, accountIds: ["discord-main"] },
+      { provider: "telegram", routeCount: 2, accountIds: ["telegram-main"] }
     ]
   });
 });

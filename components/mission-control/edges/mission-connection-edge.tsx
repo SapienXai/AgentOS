@@ -45,7 +45,8 @@ export function MissionConnectionEdge({
   const taskFocused = Boolean(data?.taskFocused);
   const surfaceTether = Boolean(data?.surfaceTether);
   const observedActivity = Boolean(animated);
-  const edgeActive = observedActivity || composerFocused || taskFocused || surfaceTether;
+  const edgeActive = observedActivity || composerFocused || taskFocused;
+  const pendingSurface = surfaceTether && data?.pendingSurfaceTether;
   const strokeWidth = resolveStrokeWidth(style?.strokeWidth, edgeActive);
   const glowStrokeWidth = strokeWidth + (composerFocused ? 5 : taskFocused ? 4.6 : surfaceTether ? 4.8 : 4);
   const motionPathId = `mission-edge-motion-${sanitizeDomId(id)}`;
@@ -56,7 +57,7 @@ export function MissionConnectionEdge({
         { size: 2.8, halo: 5.8, duration: 2.05, delay: 1.12, alpha: 0.88 },
         { size: 2.1, halo: 4.8, duration: 2.7, delay: 1.82, alpha: 0.82 }
       ]
-    : surfaceTether
+    : surfaceTether && observedActivity
       ? [
           { size: 4.8, halo: 8.8, duration: 2.15, delay: 0, alpha: 0.98 },
           { size: 3.5, halo: 7.1, duration: 2.45, delay: 0.55, alpha: 0.9 },
@@ -78,7 +79,8 @@ export function MissionConnectionEdge({
     ...style,
     animation: "none",
     pointerEvents: "none",
-    strokeDasharray: "none",
+    strokeDasharray: pendingSurface ? "4 6" : "none",
+    ...(pendingSurface ? { opacity: 0.18 } : {}),
     strokeWidth: glowStrokeWidth,
     ...(edgePalette ?? {})
   };
@@ -87,7 +89,8 @@ export function MissionConnectionEdge({
     ...style,
     animation: "none",
     pointerEvents: "none",
-    strokeDasharray: "none",
+    strokeDasharray: pendingSurface ? "4 6" : "none",
+    ...(pendingSurface ? { opacity: 0.52 } : {}),
     strokeWidth,
     ...(edgePalette ?? {})
   };
@@ -119,7 +122,7 @@ export function MissionConnectionEdge({
         markerEnd={surfaceTether || anchor || data?.taskConnection ? undefined : markerEnd}
         style={coreStyle}
       />
-      {observedActivity ? (
+      {packetSpecs.length > 0 ? (
         <path
           id={motionPathId}
           d={edgePath}

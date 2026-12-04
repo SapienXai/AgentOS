@@ -1655,6 +1655,7 @@ export interface MissionControlSnapshot {
     providers: Array<{
       provider: MissionControlSurfaceProvider;
       routeCount: number;
+      accountIds?: string[];
     }>;
   }>;
   surfaceRuntime: SurfaceRuntimeSnapshot;

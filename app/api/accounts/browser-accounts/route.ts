@@ -17,6 +17,7 @@ import {
   updateBrowserAccountAccess
 } from "@/lib/agentos/application/browser-account-service";
 import { recoverExpiredBrowserTaskBindings } from "@/lib/agentos/application/browser-task-binding-service";
+import { getMissionControlSnapshot } from "@/lib/openclaw/application/mission-control-service";
 import {
   browserAccountResponseHeaders,
   requireBrowserAccountActor
@@ -103,6 +104,14 @@ const updateAccessSchema = z.object({
   allowedDomains: z.array(z.string().min(1)).min(1).max(100)
 });
 
+const setEmployeeAccessSchema = z.object({
+  action: z.literal("set-employee-access"),
+  accountId: z.string().min(1),
+  workspaceId: z.string().min(1),
+  agentId: z.string().min(1),
+  granted: z.boolean()
+}).strict();
+
 const recoverSchema = z.object({
   action: z.literal("recover"),
   workspaceId: z.string().min(1)
@@ -118,6 +127,7 @@ const mutationSchema = z.discriminatedUnion("action", [
   renewLeaseSchema,
   releaseLeaseSchema,
   updateAccessSchema,
+  setEmployeeAccessSchema,
   recoverSchema
 ]);
 
@@ -171,6 +181,12 @@ export async function POST(request: Request) {
   try {
     const input = mutationSchema.parse(await request.json());
     const actor = authorization.actor;
+    if (input.action === "set-employee-access" && input.granted) {
+      const snapshot = await getMissionControlSnapshot();
+      if (snapshot.mode !== "live" || !snapshot.agents.some((agent) => agent.id === input.agentId && agent.workspaceId === input.workspaceId)) {
+        throw new BrowserAccountError("Select an employee from this workspace.", 409, "browser-account-employee-not-in-workspace");
+      }
+    }
     const result = input.action === "create"
       ? await createBrowserAccount({ actor, ...input })
       : input.action === "confirm-login"
@@ -187,7 +203,7 @@ export async function POST(request: Request) {
               ? await renewBrowserAccountLease({ actor, ...input })
               : input.action === "release-lease"
                 ? await releaseBrowserAccountLease({ actor, ...input })
-                : input.action === "update-access"
+                : input.action === "update-access" || input.action === "set-employee-access"
                   ? await updateBrowserAccountAccess({ actor, ...input })
                   : await recoverExpiredBrowserTaskBindings({
                       ownerUserId: actor.userId,

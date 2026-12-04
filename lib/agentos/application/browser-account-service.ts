@@ -256,13 +256,9 @@ export async function updateBrowserAccountAccess(input: {
   actor: BrowserAccountActor;
   accountId: string;
   workspaceId: string;
-  allowedAgentIds: string[];
-  allowedDomains: string[];
   now?: Date;
-}) {
+} & ({ allowedAgentIds: string[]; allowedDomains: string[] } | { agentId: string; granted: boolean })) {
   const actor = normalizeActor(input.actor);
-  const allowedAgentIds = normalizeIds(input.allowedAgentIds);
-  const requestedDomains = normalizeDomains(input.allowedDomains);
   const now = input.now ?? new Date();
   let result: BrowserAccountRecord | null = null;
 
@@ -280,14 +276,20 @@ export async function updateBrowserAccountAccess(input: {
       );
     }
 
-    account.allowedAgentIds = allowedAgentIds;
-    account.allowedDomains = normalizeDomains([
-      account.primaryDomain,
-      ...requestedDomains
-    ]);
+    if ("agentId" in input) {
+      const agentId = requireId(input.agentId, "Agent id");
+      const allowed = new Set(account.allowedAgentIds);
+      if (input.granted) allowed.add(agentId);
+      else allowed.delete(agentId);
+      if (allowed.size > 100) throw new BrowserAccountError("A browser account supports up to 100 employees.", 400, "too-many-browser-employees");
+      account.allowedAgentIds = [...allowed].sort();
+    } else {
+      account.allowedAgentIds = normalizeIds(input.allowedAgentIds);
+      account.allowedDomains = normalizeDomains([account.primaryDomain, ...input.allowedDomains]);
+    }
     account.updatedAt = now.toISOString();
     appendAudit(registry, account, actor.userId, "access_policy_updated", {
-      detail: `Browser access policy updated for ${allowedAgentIds.length} agent(s) and ${account.allowedDomains.length} domain(s).`
+      detail: `Browser access policy updated for ${account.allowedAgentIds.length} agent(s) and ${account.allowedDomains.length} domain(s).`
     });
     result = account;
   });

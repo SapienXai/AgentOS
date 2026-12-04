@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ConnectBrowserProfileInput } from "@/components/operations/accounts/accounts-page-content";
 import {
   prepareSecureBrowserPopup,
+  secureBrowserAccountUpdatesChannel,
   startSecureLiveView,
   type SecureBrowserAccountView,
   type SecureBrowserCapabilityView,
@@ -44,6 +45,7 @@ export function useMissionControlWorkspaceActions({
   const [agentConnectionsInitialAgentId, setAgentConnectionsInitialAgentId] = useState<string | null>(null);
   const [agentConnectionsInitialProviderId, setAgentConnectionsInitialProviderId] = useState<string | null>(null);
   const [isConnectAccountDialogOpen, setIsConnectAccountDialogOpen] = useState(false);
+  const [connectAccountContext, setConnectAccountContext] = useState<{ agentId?: string; website?: string }>({});
   const [accountBrowserProfiles, setAccountBrowserProfiles] = useState<OpenClawBrowserProfileView[]>([]);
   const [accountBrowserProfilesError, setAccountBrowserProfilesError] = useState<string | null>(null);
   const [accountBrowserProfileRecoveryBusy, setAccountBrowserProfileRecoveryBusy] = useState<"restart" | null>(null);
@@ -54,6 +56,8 @@ export function useMissionControlWorkspaceActions({
   const [secureBrowserAccountsWorkspaceId, setSecureBrowserAccountsWorkspaceId] = useState<string | null>(null);
   const [accountTargets, setAccountTargets] = useState<AccountLoginTargetView[]>([]);
   const [accountAccessRules, setAccountAccessRules] = useState<AccountAccessRuleView[]>([]);
+  const secureBrowserRequest = useRef<AbortController | null>(null);
+  const activeWorkspaceId = activeWorkspace?.id ?? null;
 
   const openWorkspaceWizard = useCallback((mode: "basic" | "advanced" = "basic") => {
     setWorkspaceWizardEditId(null);
@@ -116,55 +120,76 @@ export function useMissionControlWorkspaceActions({
   }, []);
 
   const loadAccountSecureBrowserCapabilities = useCallback(async () => {
-    if (!activeWorkspace) {
+    secureBrowserRequest.current?.abort();
+    if (!activeWorkspaceId) {
       setAccountSecureBrowserCapabilities(null);
       setSecureBrowserAccounts([]);
       setSecureBrowserAccountsError(null);
       setSecureBrowserAccountsWorkspaceId(null);
       return;
     }
+    const controller = new AbortController();
+    secureBrowserRequest.current = controller;
     try {
       const response = await fetch(
-        `/api/accounts/browser-accounts?workspaceId=${encodeURIComponent(activeWorkspace.id)}`,
-        { cache: "no-store" }
+        `/api/accounts/browser-accounts?workspaceId=${encodeURIComponent(activeWorkspaceId)}`,
+        { cache: "no-store", signal: controller.signal }
       );
       const payload = await response.json().catch(() => null) as {
         capabilities?: SecureBrowserCapabilityView;
         accounts?: SecureBrowserAccountView[];
         error?: string;
       } | null;
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         throw new Error(payload?.error ?? "Unable to read Secure Browser capabilities.");
       }
       setAccountSecureBrowserCapabilities(payload?.capabilities ?? null);
       setSecureBrowserAccounts(Array.isArray(payload?.accounts) ? payload.accounts : []);
       setSecureBrowserAccountsError(null);
-      setSecureBrowserAccountsWorkspaceId(activeWorkspace.id);
+      setSecureBrowserAccountsWorkspaceId(activeWorkspaceId);
     } catch (error) {
+      if (controller.signal.aborted) return;
       setAccountSecureBrowserCapabilities(null);
       setSecureBrowserAccounts([]);
       setSecureBrowserAccountsError(readBrowserProfileError(error, "Unable to read Secure Browser accounts."));
-      setSecureBrowserAccountsWorkspaceId(activeWorkspace.id);
+      setSecureBrowserAccountsWorkspaceId(activeWorkspaceId);
     }
-  }, [activeWorkspace]);
+  }, [activeWorkspaceId]);
 
   useEffect(() => {
     void loadAccountSecureBrowserCapabilities();
-  }, [loadAccountSecureBrowserCapabilities]);
+    if (!activeWorkspaceId) return;
+    const updates = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(secureBrowserAccountUpdatesChannel);
+    if (updates) {
+      updates.onmessage = ({ data }) => {
+        if (data === activeWorkspaceId) void loadAccountSecureBrowserCapabilities();
+      };
+    }
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "visible") void loadAccountSecureBrowserCapabilities();
+    };
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    return () => {
+      updates?.close();
+      document.removeEventListener("visibilitychange", refreshOnReturn);
+      secureBrowserRequest.current?.abort();
+    };
+  }, [activeWorkspaceId, loadAccountSecureBrowserCapabilities]);
 
   useEffect(() => {
     void loadAccountBindings();
   }, [loadAccountBindings]);
 
   const openAgentConnections = useCallback((workspaceId?: string, agentId?: string, provider?: string) => {
-    if (workspaceId) {
+    if (workspaceId && workspaceId !== activeWorkspaceId) {
       openWorkspaceOnCanvas(workspaceId);
     }
 
     setAgentConnectionsInitialAgentId(agentId ?? null);
     setAgentConnectionsInitialProviderId(provider ?? null);
     setIsAgentConnectionsOpen(true);
-  }, [openWorkspaceOnCanvas]);
+  }, [activeWorkspaceId, openWorkspaceOnCanvas]);
 
   const openAccountsConnect = useCallback((workspaceId?: string, agentId?: string) => {
     if (workspaceId) {
@@ -176,7 +201,8 @@ export function useMissionControlWorkspaceActions({
     void loadAccountBindings();
   }, [loadAccountBindings, openWorkspaceOnCanvas]);
 
-  const openConnectAccountDialog = useCallback(() => {
+  const openConnectAccountDialog = useCallback((context: { agentId?: string; website?: string } = {}) => {
+    setConnectAccountContext(context);
     setIsConnectAccountDialogOpen(true);
     setAccountBrowserProfilesError(null);
     void loadAccountBrowserProfiles();
@@ -308,7 +334,7 @@ export function useMissionControlWorkspaceActions({
       toast.success("Secure Browser opened.", {
         description: "Your password and verification codes stay inside the isolated browser session."
       });
-      await loadAccountBindings();
+      await Promise.all([loadAccountBindings(), loadAccountSecureBrowserCapabilities()]);
     } catch (error) {
       popup.close();
       toast.error("Connect Browser Account did not complete.", {
@@ -318,7 +344,7 @@ export function useMissionControlWorkspaceActions({
         )
       });
     }
-  }, [activeWorkspace, loadAccountBindings]);
+  }, [activeWorkspace, loadAccountBindings, loadAccountSecureBrowserCapabilities]);
 
   return {
     isWorkspaceWizardOpen,
@@ -341,6 +367,7 @@ export function useMissionControlWorkspaceActions({
     openAccountsConnect,
     isConnectAccountDialogOpen,
     setIsConnectAccountDialogOpen,
+    connectAccountContext,
     accountBrowserProfiles,
     accountBrowserProfilesError,
     accountBrowserProfileRecoveryBusy,
@@ -353,6 +380,7 @@ export function useMissionControlWorkspaceActions({
     accountAccessRules,
     setAccountAccessRules,
     loadAccountBrowserProfiles,
+    loadAccountSecureBrowserCapabilities,
     openConnectAccountDialog,
     restartGatewayForAccountProfiles,
     connectAccount,

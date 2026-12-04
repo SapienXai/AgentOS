@@ -12,6 +12,7 @@ import type {
 import {
   resolveSurfaceModuleAnchorPosition,
   toAccountTetherNodeId,
+  toSurfaceActionNodeId,
   toSurfaceTetherNodeId
 } from "@/components/mission-control/canvas.motion";
 import {
@@ -45,6 +46,7 @@ import type {
 export { isSystemOwnedMonitorTask };
 import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-types";
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
+import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
 
 const workspaceGroupWidth = 1200;
 const workspaceColumnGap = 1300;
@@ -117,7 +119,8 @@ export function buildCanvasGraph(
   backgroundActivityVisibility: Record<string, boolean> = {},
   onBackgroundActivityChange?: (workspaceId: string, show: boolean) => void,
   onManagerSetup?: (event: ManagerSetupRequest) => void,
-  compactManagerCanvas = false
+  compactManagerCanvas = false,
+  secureBrowserAccounts: readonly SecureBrowserAccountView[] = []
 ) {
   const safeHiddenRuntimeIds = Array.isArray(hiddenRuntimeIds) ? hiddenRuntimeIds : [];
   const safeHiddenTaskKeys = Array.isArray(hiddenTaskKeys) ? hiddenTaskKeys : [];
@@ -234,7 +237,13 @@ export function buildCanvasGraph(
       const creationWarning = agentCreationWarnings[agent.id] ?? pendingWorkspaceAgentWarnings.get(agent.id) ?? null;
       const surfaceBadges = buildAgentSurfaceBadges(snapshot, workspace, agent);
       const accountBadges = buildAgentAccountBadges(accountTargets, accountAccessRules, workspace, agent);
-      const connectedBadgeCount = surfaceBadges.length + accountBadges.length;
+      const browserAccountsByDomain = new Map<string, SecureBrowserAccountView[]>();
+      for (const account of secureBrowserAccounts) {
+        if (account.workspaceId !== workspace.id || account.connectionStatus === "revoked" || !account.allowedAgentIds.includes(agent.id)) continue;
+        const group = browserAccountsByDomain.get(account.primaryDomain) ?? [];
+        group.push(account);
+        browserAccountsByDomain.set(account.primaryDomain, group);
+      }
       const agentTasks = scopedAgentTasks;
       const agentOperatorTasks = agentTasks.filter((task) => !isSystemOwnedMonitorTask(task));
       const hasJustCreatedTask = agentOperatorTasks.some((task) => justCreatedTaskIds.includes(task.id));
@@ -343,65 +352,111 @@ export function buildCanvasGraph(
         });
       }
 
+      const showConnectAction = isWorkspaceManager(agent) && snapshot.mode === "live" && !isPendingCreation && Boolean(onOpenWorkspaceChannels);
+      const compactApps = compact && isManager;
+      const surfaceOffset = showConnectAction ? 1 : 0;
+      if (showConnectAction) {
+        surfaceModuleNodes.push({
+          id: toSurfaceActionNodeId(agent),
+          type: "surface-module",
+          draggable: false,
+          selectable: false,
+          focusable: false,
+          position: resolveSurfaceModuleAnchorPosition(agentPosition, 0, undefined, compactApps),
+          zIndex: 18,
+          data: {
+            agent,
+            surfaceTheme,
+            emphasis: true,
+            variant: "add",
+            label: "Connect apps",
+            anchorIndex: 0,
+            compact: compactApps,
+            surfaceCount: 0,
+            surfaceNames: [],
+            roleLabel: "Connect apps",
+            roleTone: "primary",
+            onClick: () => onOpenWorkspaceChannels?.(workspace.id, agent.id)
+          }
+        });
+      }
+
       surfaceBadges.forEach((surfaceBadge, surfaceIndex) => {
+        const anchorIndex = surfaceIndex + surfaceOffset;
         surfaceModuleNodes.push({
           id: toSurfaceTetherNodeId(agent, surfaceBadge.provider),
           type: "surface-module",
           draggable: false,
           selectable: false,
-          width: 64,
-          height: 64,
-          position: resolveSurfaceModuleAnchorPosition(agentPosition, surfaceIndex, connectedBadgeCount),
+          focusable: false,
+          position: resolveSurfaceModuleAnchorPosition(agentPosition, anchorIndex, undefined, compactApps),
           zIndex: isComposerHighlightedAgent ? 55 : isTaskFocusedAgent ? 48 : 18,
           selected: false,
           data: {
             agent,
+            surfaceTheme,
             emphasis: isFocusMode ? true : !activeWorkspaceId || activeWorkspaceId === workspace.id,
             provider: surfaceBadge.provider,
             variant: "surface",
             label: surfaceBadge.label,
-            anchorIndex: surfaceIndex + 1,
-            anchorCount: connectedBadgeCount + 1,
+            anchorIndex,
+            compact: compactApps,
             surfaceCount: surfaceBadge.count,
             surfaceNames: surfaceBadge.surfaceNames ?? [],
             roleLabel: surfaceBadge.roleLabel,
             roleTone: surfaceBadge.roleTone ?? "primary",
             accentColor: surfaceBadge.accentColor ?? null,
+            connectionState: surfaceBadge.connectionState,
+            active: surfaceBadge.active,
             onClick: () => onOpenWorkspaceChannels?.(workspace.id, agent.id, surfaceBadge.provider)
           }
         });
       });
 
-      accountBadges.forEach((accountBadge, accountIndex) => {
-        const anchorIndex = surfaceBadges.length + accountIndex;
+      Array.from(browserAccountsByDomain.entries()).sort(([left], [right]) => left.localeCompare(right))
+        .forEach(([domain, accounts], accountIndex) => {
+        const anchorIndex = surfaceOffset + surfaceBadges.length + accountIndex;
+        const account = accounts[0]!;
+        const gmail = domain === "mail.google.com";
+        const serviceId = gmail ? "gmail" : account.serviceName === "Chrome" ? "chrome" : account.provider;
+        const verifiedAccounts = accounts.filter((item) =>
+          item.connectionStatus === "connected" && item.verificationSource === "provider_verified");
+        const active = verifiedAccounts.some(({ concurrencyLease }) => concurrencyLease?.holderAgentId === agent.id &&
+          Date.parse(concurrencyLease.expiresAt) > relativeTimeReferenceMs &&
+          snapshot.runtimes.some((runtime) => runtime.agentId === agent.id && runtime.status === "running" &&
+            runtime.metadata.dispatchId === concurrencyLease.holderTaskId && runtime.toolNames?.includes("browser")));
+        const connectionState = verifiedAccounts.length > 0 ? "ready" :
+          accounts.some(({ connectionStatus, sessionState }) => connectionStatus === "needs_verification" && sessionState === "starting")
+            ? "checking" : "attention";
 
         surfaceModuleNodes.push({
-          id: toAccountTetherNodeId(agent, accountBadge.id),
+          id: toAccountTetherNodeId(agent, domain),
           type: "surface-module",
           draggable: false,
           selectable: false,
-          width: 64,
-          height: 64,
-          position: resolveSurfaceModuleAnchorPosition(agentPosition, anchorIndex, connectedBadgeCount),
+          focusable: false,
+          position: resolveSurfaceModuleAnchorPosition(agentPosition, anchorIndex, undefined, compactApps),
           zIndex: isComposerHighlightedAgent ? 55 : isTaskFocusedAgent ? 48 : 18,
           selected: false,
           data: {
             agent,
+            surfaceTheme,
             emphasis: isFocusMode ? true : !activeWorkspaceId || activeWorkspaceId === workspace.id,
             variant: "account",
-            label: accountBadge.serviceName,
-            anchorIndex: anchorIndex + 1,
-            anchorCount: connectedBadgeCount + 1,
-            surfaceCount: accountBadge.count,
-            surfaceNames: accountBadge.accountNames ?? [],
-            roleLabel: accountBadge.roleLabel,
+            label: gmail ? "Gmail via browser" : account.serviceName,
+            anchorIndex,
+            compact: compactApps,
+            surfaceCount: accounts.length,
+            surfaceNames: accounts.map(({ serviceName }) => serviceName),
+            roleLabel: gmail ? "Manage Gmail browser access" : `Manage ${account.serviceName} browser access`,
             roleTone: "delegate",
-            accentColor: accountBadge.accentColor ?? null,
-            accountId: accountBadge.id,
-            accountServiceId: accountBadge.serviceId,
-            accountServiceName: accountBadge.serviceName,
-            accountPrimaryDomain: accountBadge.primaryDomain,
-            accountBrowserProfileName: accountBadge.browserProfileName
+            accentColor: resolveAccountBadgeAccentColor(serviceId, domain),
+            accountServiceId: serviceId,
+            accountServiceName: account.serviceName,
+            accountPrimaryDomain: domain,
+            connectionState,
+            active,
+            onClick: () => onOpenWorkspaceChannels?.(workspace.id, agent.id, gmail ? "gmail" : `account:${domain}`)
           }
         });
       });
@@ -532,7 +587,7 @@ export function buildCanvasGraph(
         composerTargetAgentId,
         isComposerActive
       ),
-      ...buildSurfaceTetherEdges(nodes, composerTargetAgentId, isComposerActive),
+      ...buildSurfaceTetherEdges(nodes),
       ...suggestionEdges
     ]
   };
@@ -684,11 +739,7 @@ export function buildEdgesForNodes(
   return edges;
 }
 
-export function buildSurfaceTetherEdges(
-  nodes: CanvasNode[],
-  composerTargetAgentId: string | null,
-  isComposerActive: boolean
-) {
+export function buildSurfaceTetherEdges(nodes: CanvasNode[]) {
   const edges: CanvasEdge[] = [];
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
 
@@ -709,18 +760,19 @@ export function buildSurfaceTetherEdges(
       id: `edge:${sourceAgentId}:${node.id}`,
       source: sourceAgentId,
       target: node.id,
-      sourceHandle: "source-surface",
+      sourceHandle: "source-right",
       targetHandle: node.data.variant === "add" ? "target-surface-action" : "target-surface",
       type: "simplebezier",
       zIndex: 8,
-      animated: false,
+      animated: node.data.active === true,
       data: {
         surfaceTether: true,
-        surfaceAccentColor: node.data.accentColor ?? null,
-        composerFocused: isComposerActive && composerTargetAgentId === sourceAgentId
+        managerAnchor: node.data.compact ? "bottom" : undefined,
+        pendingSurfaceTether: node.data.connectionState !== "ready",
+        surfaceAccentColor: node.data.connectionState === "attention" ? null : node.data.accentColor ?? null
       },
       style: {
-        strokeWidth: isComposerActive && composerTargetAgentId === sourceAgentId ? 2.2 : 1.95
+        strokeWidth: node.data.connectionState === "ready" ? 2.2 : 1.5
       }
     });
   }
@@ -815,9 +867,22 @@ export function buildAgentSurfaceBadges(
   if (!summary) return [];
 
   return summary.providers
-    .map(({ provider, routeCount }) => {
+    .map(({ provider, routeCount, accountIds }) => {
       const catalogEntry = getSurfaceCatalogEntry(provider);
       const roleLabel = `${catalogEntry.label} · ${routeCount} ${routeCount === 1 ? "route" : "routes"}`;
+      const accounts = (accountIds ?? []).flatMap((id) => {
+        const account = snapshot.surfaceRuntime?.accountsByProvider[provider]?.[id];
+        return account && account.source !== "config-only" && account.source !== "unavailable" ? [account] : [];
+      });
+      const connectionState = accounts.some((account) => account.connected && !account.disabled && !account.failed)
+        ? "ready" : accounts.some((account) => account.failed || account.disabled || account.authenticationRequired)
+          ? "attention" : "checking";
+      const active = connectionState === "ready" && snapshot.runtimes.some((runtime) =>
+        runtime.agentId === agent.id && runtime.metadata.nativeSessionActive === true &&
+        runtime.metadata.nativeActiveChannel === provider &&
+        accounts.some((account) => account.connected && !account.disabled && !account.failed &&
+          account.accountId === runtime.metadata.nativeActiveChannelAccountId)
+      );
 
       return {
         provider,
@@ -825,6 +890,8 @@ export function buildAgentSurfaceBadges(
         count: routeCount,
         roleLabel,
         roleTone: "owner" as const,
+        connectionState,
+        active,
         accentColor: catalogEntry.accentColor ?? null,
         surfaceNames: []
       } satisfies AgentSurfaceBadge;
@@ -893,7 +960,7 @@ export function buildAgentAccountBadges(
       primaryDomain: summary.primaryDomain,
       browserProfileName: summary.browserProfileName,
       count: summary.targetIds.size,
-      roleLabel: `Can use ${summary.serviceName} via ${summary.browserProfileName}`,
+      roleLabel: `Login target for ${summary.serviceName} via ${summary.browserProfileName}`,
       accentColor: resolveAccountBadgeAccentColor(summary.serviceId, summary.primaryDomain),
       accountNames: Array.from(summary.accountNames).sort((left, right) => left.localeCompare(right))
     }) satisfies AgentAccountBadge)

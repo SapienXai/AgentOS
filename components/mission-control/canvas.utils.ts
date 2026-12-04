@@ -21,7 +21,6 @@ import {
 } from "@/components/mission-control/canvas.persistence";
 import {
   mergeSurfaceModulePositions,
-  resolveSurfaceActionAnchorPosition,
   resolveSurfaceModuleAnchorPosition,
   stepSurfaceModuleSpring,
   toAccountTetherNodeId,
@@ -70,7 +69,6 @@ export {
   resolveNodePersistedPositionKey,
   resolvePersistedPosition,
   resolveNodeZIndex,
-  resolveSurfaceActionAnchorPosition,
   resolveSurfaceModuleAnchorPosition,
   stepSurfaceModuleSpring,
   toAccountTetherNodeId,

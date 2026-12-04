@@ -54,6 +54,7 @@ import type { MissionControlSnapshot, WorkItemRecord } from "@/lib/agentos/contr
 import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-types";
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
 import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
+import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
 import { cn } from "@/lib/utils";
 
 function frameCompactWorkspace(
@@ -109,6 +110,7 @@ export function MissionCanvas({
   agentCreationWarnings,
   accountTargets,
   accountAccessRules,
+  secureBrowserAccounts,
   sidebarOpen,
   activeWorkspaceId,
   selectedNodeId,
@@ -156,6 +158,7 @@ export function MissionCanvas({
   pendingCreatedAgents?: PendingAgentProjection[];
   agentCreationWarnings?: Record<string, string>;
   accountTargets: AccountLoginTargetView[];
+  secureBrowserAccounts?: readonly SecureBrowserAccountView[];
   accountAccessRules: AccountAccessRuleView[];
   sidebarOpen: boolean;
   activeWorkspaceId: string | null;
@@ -342,7 +345,8 @@ export function MissionCanvas({
     backgroundActivityVisibility,
     handleBackgroundActivityChange,
     onManagerSetup,
-    compactManagerCanvas
+    compactManagerCanvas,
+    secureBrowserAccounts
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
@@ -407,7 +411,8 @@ export function MissionCanvas({
       backgroundActivityVisibility,
       handleBackgroundActivityChange,
       onManagerSetup,
-      compactManagerCanvas
+      compactManagerCanvas,
+      secureBrowserAccounts
     );
     const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
     lastCanvasScopeKeyRef.current = canvasScopeKey;
@@ -425,6 +430,7 @@ export function MissionCanvas({
     snapshot,
     accountTargets,
     accountAccessRules,
+    secureBrowserAccounts,
     activeWorkspaceId,
     focusedAgentId,
     recentCreatedAgentId,
@@ -516,6 +522,7 @@ export function MissionCanvas({
     const dtSeconds = Math.min(0.032, Math.max(0.008, (time - previousTime) / 1000));
     surfaceAnimationPreviousTimeRef.current = time;
     let shouldContinue = false;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const surfacePositionUpdates = new Map<string, { x: number; y: number }>();
     const nodesById = new Map(currentNodes.map((node) => [node.id, node]));
     currentNodes.forEach((node) => {
@@ -532,10 +539,15 @@ export function MissionCanvas({
       const targetPosition = resolveSurfaceModuleAnchorPosition(
         agentNode.position,
         node.data.anchorIndex,
-        node.data.anchorCount,
         agentNode.width ?? agentNode.measured?.width,
-        agentNode.height ?? agentNode.measured?.height
+        node.data.compact
       );
+      if (reduceMotion) {
+        if (node.position.x !== targetPosition.x || node.position.y !== targetPosition.y) {
+          surfacePositionUpdates.set(node.id, targetPosition);
+        }
+        return;
+      }
       const springVelocity = surfaceSpringVelocitiesRef.current.get(node.id) ?? { x: 0, y: 0 };
       const nextPosition = stepSurfaceModuleSpring(
         node.position,

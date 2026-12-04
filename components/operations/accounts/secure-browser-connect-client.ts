@@ -1,5 +1,7 @@
 "use client";
 
+export const secureBrowserAccountUpdatesChannel = "agentos:secure-browser-account-updates";
+
 export type SecureBrowserAccountView = {
   id: string;
   provider: string;

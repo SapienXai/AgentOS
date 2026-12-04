@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { useRouter } from "next/navigation";
+import { buildConnectAppsHref } from "@/components/mission-control/connect-app-link";
 import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import { AgentCapabilityEditorDialog } from "@/components/mission-control/agent-capability-editor-dialog";
 import { AgentModelPickerDialog } from "@/components/mission-control/agent-model-picker-dialog";
@@ -136,10 +137,8 @@ export function AgentDetailPageContent({
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
-  const agentView = useMemo<AgentView | null>(
-    () => (agent ? buildAgentViews(snapshot).find((entry) => entry.id === agent.id) ?? null : null),
-    [agent, snapshot]
-  );
+  const agentViews = useMemo(() => buildAgentViews(snapshot), [snapshot]);
+  const agentView: AgentView | null = agentViews.find((entry) => entry.id === agent?.id) ?? null;
   const currentWork = agent ? resolveAgentCurrentWork(agent, snapshot) : null;
   const sessions = agent ? buildAgentDetailSessions(snapshot, agent.id) : [];
   const activity = agent ? buildAgentDetailActivity(snapshot, agent.id) : [];
@@ -277,7 +276,9 @@ export function AgentDetailPageContent({
                   <details className="workforce-panel p-5">
                     <summary className="cursor-pointer font-semibold">Connections and native settings</summary>
                     <p className="mt-2 text-sm text-muted-foreground">Review how this employee is reached outside AgentOS.</p>
-                    <Button className="mt-3" variant="secondary" onClick={() => updateTab("channels")}>Manage connections</Button>
+                    <Button className="mt-3" asChild variant="secondary">
+                      <Link href={buildConnectAppsHref(workspace.id, agent.id)}>Manage connections</Link>
+                    </Button>
                   </details>
                 </div>
               ) : null}
@@ -292,7 +293,13 @@ export function AgentDetailPageContent({
                   focusId={capabilityFocusId}
                 />
               ) : null}
-              {tab === "channels" ? <><Button variant="ghost" onClick={() => updateTab("settings")}>Back to employee settings</Button><ChannelsTab agent={agent} workspace={workspace} surfaceTheme={surfaceTheme} onRouteChanged={refresh} /></> : null}
+              {tab === "channels" ? <>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="ghost" onClick={() => updateTab("settings")}>Back to employee settings</Button>
+                  <Button asChild variant="secondary"><Link href={buildConnectAppsHref(workspace.id, agent.id)}>Connect apps</Link></Button>
+                </div>
+                <ChannelsTab agent={agent} workspace={workspace} surfaceTheme={surfaceTheme} onRouteChanged={refresh} />
+              </> : null}
               {tab === "sessions" ? <SessionsTab sessions={sessions} activity={activity} onRefresh={refresh} focusKey={sessionFocusKey} /> : null}
             </div>
           </div>

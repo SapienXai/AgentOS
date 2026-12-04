@@ -1167,8 +1167,8 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
                     />
                     <ConnectionMenuButton
                       icon={<Layers3 className="h-[17px] w-[17px]" />}
-                      label="Channels"
-                      description="Connect & route"
+                      label="Connect apps"
+                      description="Accounts and channels"
                       disabled={!canOpenWorkspaceChannels}
                       onClick={() => {
                         data.onOpenWorkspaceChannels?.(data.agent.workspaceId, data.agent.id);

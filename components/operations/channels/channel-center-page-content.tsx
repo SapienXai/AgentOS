@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { ChannelCenterAddAccountDialog } from "@/components/operations/channels/channel-center-add-account-dialog";
+import { buildConnectAppsHref } from "@/components/mission-control/connect-app-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
@@ -345,9 +346,13 @@ export function ChannelCenterPageContent({
                 Test routing
               </Link>
             </Button>
-            <Button variant="secondary" size="sm" className="h-11 rounded-xl px-3 text-xs sm:h-8 sm:rounded-lg" onClick={() => setIsConnectDialogOpen(true)}>
+            {activeWorkspaceId ? (
+              <Button asChild variant="secondary" size="sm" className="h-11 rounded-xl px-3 text-xs sm:h-8 sm:rounded-lg">
+                <Link href={buildConnectAppsHref(activeWorkspaceId, null, selectedProviderId)}>Connect apps</Link>
+              </Button>
+            ) : <Button variant="secondary" size="sm" className="h-11 rounded-xl px-3 text-xs sm:h-8 sm:rounded-lg" onClick={() => setIsConnectDialogOpen(true)}>
               Add account
-            </Button>
+            </Button>}
             <Button size="sm" className="h-11 rounded-xl px-3 text-xs sm:h-8 sm:rounded-lg" onClick={() => void loadCenter()} disabled={loadingCenter}>
               <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loadingCenter && "animate-spin")} />
               Refresh

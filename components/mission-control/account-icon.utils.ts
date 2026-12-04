@@ -5,6 +5,7 @@ export type AccountLogoInput = {
 };
 
 const accountIconKeys: Record<string, string> = {
+  chrome: "siGooglechrome",
   "product-hunt": "siProducthunt",
   "producthunt.com": "siProducthunt",
   gmail: "siGmail",

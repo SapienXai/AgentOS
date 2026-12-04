@@ -131,7 +131,7 @@ export const integrationRegistry: readonly IntegrationDescriptor[] = [
     id: "gmail",
     provider: "gmail",
     category: "Communication",
-    permissions: ["Inbox access", "Webhook triggers", "Draft/send workflow", "OAuth or Pub/Sub configuration"]
+    permissions: ["Verified browser access or a configured mail connector", "Read and send depend on the connection method"]
   }),
   openClawSurfaceDescriptor({
     id: "slack",
@@ -247,27 +247,26 @@ export const integrationRegistry: readonly IntegrationDescriptor[] = [
   },
   {
     id: "chrome",
-    name: "Chrome / Browser Automation",
+    name: "Chrome",
     category: "Browser / Automation",
     description: "Give browser agents controlled web automation access.",
-    managedBy: "agentos",
+    managedBy: "openclaw",
     providerType: "tool",
-    toolHints: ["browser", "chrome", "web_search", "web_fetch"],
-    permissions: ["Agent tool declarations", "Runtime tool usage metadata"],
-    setupRequirements: ["Agent with browser-capable tools"],
+    permissions: ["Operator-controlled tab sharing", "Verified employee browser access"],
+    setupRequirements: ["OpenClaw Chrome extension or a supported isolated browser"],
     configure: {
-      supported: false,
-      reason: "Browser automation is inferred from agent tool configuration; no dedicated connector setup flow exists."
+      supported: true,
+      reason: "Check Chrome through the OpenClaw connection inspector."
     },
     reconnect: {
       supported: false,
-      reason: "OpenClaw exposes tool catalogs, but no browser connector retest action is wired here."
+      reason: "Open Chrome setup to check the live extension and profile status."
     },
     disable: {
       supported: false,
       reason: "Disable browser tools from the agent capability editor instead of this integration card."
     },
-    docsUrl: null
+    docsUrl: "https://docs.openclaw.ai/tools/chrome-extension"
   },
   openClawSurfaceDescriptor({
     id: "webhooks",

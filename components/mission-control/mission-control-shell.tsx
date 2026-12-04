@@ -973,6 +973,7 @@ export function MissionControlShell({
     openAccountsConnect,
     isConnectAccountDialogOpen,
     setIsConnectAccountDialogOpen,
+    connectAccountContext,
     accountBrowserProfiles,
     accountBrowserProfilesError,
     accountBrowserProfileRecoveryBusy,
@@ -985,6 +986,7 @@ export function MissionControlShell({
     accountAccessRules,
     setAccountAccessRules,
     loadAccountBrowserProfiles,
+    loadAccountSecureBrowserCapabilities,
     openConnectAccountDialog,
     restartGatewayForAccountProfiles,
     connectAccount,
@@ -993,6 +995,34 @@ export function MissionControlShell({
     activeWorkspace: activeWorkspaceForDialogs,
     openWorkspaceOnCanvas
   });
+
+  const browserWorkKey = uiSnapshot.runtimes
+    .filter((entry) => entry.workspaceId === activeWorkspaceForDialogs?.id && entry.status === "running" &&
+      entry.metadata.dispatchId && entry.toolNames?.includes("browser"))
+    .map((entry) => entry.id).sort().join("|");
+  const observedBrowserWork = useRef("");
+  useEffect(() => {
+    if (observedBrowserWork.current === browserWorkKey) return;
+    observedBrowserWork.current = browserWorkKey;
+    void loadAccountSecureBrowserCapabilities();
+  }, [browserWorkKey, loadAccountSecureBrowserCapabilities]);
+
+  useEffect(() => {
+    if (snapshot.mode !== "live" || !snapshot.diagnostics.rpcOk) return;
+    const url = new URL(window.location.href);
+    const requestedApp = url.searchParams.get("connectApp");
+    if (requestedApp === null) return;
+    const requestedWorkspace = url.searchParams.get("connectWorkspace") ?? url.searchParams.get("workspaceId") ?? activeWorkspaceId;
+    const requestedAgent = url.searchParams.get("connectAgent");
+    const agents = snapshot.agents.filter((agent) => !requestedWorkspace || agent.workspaceId === requestedWorkspace);
+    const target = requestedAgent ? agents.find(({ id }) => id === requestedAgent) : agents.find(isWorkspaceManager) ?? agents[0];
+    if (!target) return;
+    url.searchParams.delete("connectApp");
+    url.searchParams.delete("connectAgent");
+    url.searchParams.delete("connectWorkspace");
+    window.history.replaceState(window.history.state, "", url);
+    openAgentConnections(target.workspaceId, target.id, requestedApp || undefined);
+  }, [activeWorkspaceId, openAgentConnections, snapshot.agents, snapshot.diagnostics.rpcOk, snapshot.mode]);
 
   const [hasOpenedWorkspaceWizard, setHasOpenedWorkspaceWizard] = useState(false);
   useEffect(() => {
@@ -4313,7 +4343,7 @@ export function MissionControlShell({
     ? managerSetup : undefined;
   const setupResource = selectedManagerSetup && {
     brief: { label: "Open project knowledge", open: () => setContextEngineAgentId(selectedManagerSetup.agentId) },
-    accounts: { label: "Open workspace accounts", open: () => openAccountsConnect(undefined, selectedManagerSetup.agentId) },
+    accounts: { label: "Connect apps", open: () => openAgentConnections(selectedManagerSetup.workspaceId, selectedManagerSetup.agentId) },
     capabilities: { label: "Open tools and skills", open: () => setCapabilityEditorRequest({
       requestId: `capabilities:${selectedManagerSetup.agentId}:tools:${Date.now()}`,
       agentId: selectedManagerSetup.agentId,
@@ -4585,6 +4615,8 @@ export function MissionControlShell({
             agentCreationWarnings={agentCreationWarnings}
             accountTargets={accountTargets}
             accountAccessRules={accountAccessRules}
+            secureBrowserAccounts={secureBrowserAccountsWorkspaceId === activeWorkspaceId &&
+              accountSecureBrowserCapabilities?.typedTaskDispatch === "supported" ? secureBrowserAccounts : undefined}
             sidebarOpen={isSidebarOpen}
             activeWorkspaceId={activeWorkspaceId}
             selectedNodeId={selectedNodeId}
@@ -4710,7 +4742,9 @@ export function MissionControlShell({
             onSelectNode={(nodeId) => {
               selectNode(nodeId);
             }}
-            onManagerSetup={openManagerSetup}
+            onManagerSetup={(request) => request.topic.id === "accounts"
+              ? openAgentConnections(request.workspaceId, request.agentId)
+              : openManagerSetup(request)}
             onCanvasNodePointerDownCapture={handleCanvasNodePointerDownCapture}
           />
         </div>
@@ -5165,7 +5199,7 @@ export function MissionControlShell({
           onRefresh={refresh}
           onAccountAccessRulesChange={setAccountAccessRules}
           onAccountTargetsChange={setAccountTargets}
-          onConnectAccount={openConnectAccountDialog}
+          onConnectAccount={() => openConnectAccountDialog()}
           surfaceTheme={surfaceTheme}
         />
         <AgentConnectionsDialog
@@ -5173,6 +5207,11 @@ export function MissionControlShell({
           agentId={agentConnectionsInitialAgentId}
           initialProviderId={agentConnectionsInitialProviderId}
           snapshot={uiSnapshot}
+          browserAccounts={secureBrowserAccounts}
+          canConnectBrowserAccount={secureBrowserAccountsWorkspaceId === activeWorkspaceForDialogs?.id &&
+            accountSecureBrowserCapabilities?.typedTaskDispatch === "supported" &&
+            accountSecureBrowserCapabilities.liveView === "supported" && accountSecureBrowserCapabilities.humanTakeover === "supported"}
+          onOpenBrowserAccount={(agentId, website) => openConnectAccountDialog({ agentId, website })}
           onOpenChange={(nextOpen) => {
             setIsAgentConnectionsOpen(nextOpen);
             if (!nextOpen) {
@@ -5181,13 +5220,15 @@ export function MissionControlShell({
             }
           }}
           onRefresh={async () => {
-            await refreshSnapshot({ force: true });
+            await Promise.all([refreshSnapshot({ force: true }), loadAccountSecureBrowserCapabilities()]);
           }}
           surfaceTheme={surfaceTheme}
         />
         <ConnectAccountWizard
           open={isConnectAccountDialogOpen}
           workspace={activeWorkspaceForDialogs}
+          initialAgentId={connectAccountContext.agentId}
+          initialWebsite={connectAccountContext.website}
           onOpenChange={setIsConnectAccountDialogOpen}
           onSubmit={connectAccount}
           onSecureSubmit={connectSecureBrowserAccount}

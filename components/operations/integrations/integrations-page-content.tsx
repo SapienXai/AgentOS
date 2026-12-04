@@ -8,6 +8,7 @@ import { ExternalLink, Layers3, LoaderCircle, MessageCircle, PackageOpen, Refres
 import { siDiscord, siGithub, siGmail, siGooglechat, siGooglechrome, siGoogledrive, siLinear, siNotion, siOllama, siOpenrouter, siTelegram, siWhatsapp, siX } from "simple-icons";
 
 import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
+import { buildConnectAppsHref } from "@/components/mission-control/connect-app-link";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import type { AddModelsProviderId, MissionControlSnapshot } from "@/lib/agentos/contracts";
@@ -162,7 +163,7 @@ export function IntegrationsPageContent({
   }).sort((left, right) => sortIntegrations(left, right, sort));
   const selectedIntegration = filteredIntegrations.find((integration) => integration.id === selectedId) ?? null;
   const apps = filteredIntegrations.filter(integration => integration.id !== "cron" && integration.managedBy !== "unsupported" &&
-    (integration.surfaceProvider || integration.modelProvider || integration.accountIds.length));
+    (integration.id === "chrome" || integration.surfaceProvider || integration.modelProvider || integration.accountIds.length));
   const nativeCapabilities = filteredIntegrations.filter(integration => integration.id !== "cron" && !apps.includes(integration));
   const connected = apps.filter(integration => integration.status === "connected" || integration.status === "running");
   const needsAttention = apps.filter(integration =>
@@ -171,11 +172,6 @@ export function IntegrationsPageContent({
   const directory = section === "connected" ? connected : section === "attention" ? needsAttention : available;
   const view = section === "discover" ? discoveryView : "list";
   const visibleIntegrations = showAllMobileIntegrations ? nativeCapabilities : nativeCapabilities.slice(0, 6);
-
-  const openSurfaceSetup = (surfaceProvider: IntegrationView["surfaceProvider"] | null = null) => {
-    void surfaceProvider;
-    router.push("/channels");
-  };
 
   const openModelSetup = (provider: AddModelsProviderId | null = null) => {
     void provider;
@@ -195,8 +191,8 @@ export function IntegrationsPageContent({
       return;
     }
 
-    if (integration.surfaceProvider) {
-      openSurfaceSetup(integration.surfaceProvider);
+    if (integration.surfaceProvider || integration.id === "chrome") {
+      router.push(buildConnectAppsHref(activeWorkspaceId, null, integration.surfaceProvider ?? "chrome"));
       return;
     }
 
@@ -376,6 +372,9 @@ export function IntegrationsPageContent({
               subtitle="Connect the apps your company uses and manage what each employee can do."
               actions={
                 <>
+                  <Button asChild size="sm" className="h-11 rounded-xl px-3 text-xs sm:h-8 sm:rounded-lg">
+                    <Link href={buildConnectAppsHref(activeWorkspaceId)}>Connect apps</Link>
+                  </Button>
                   <Button variant="secondary" size="sm" className="h-11 rounded-xl px-3 text-xs sm:h-8 sm:rounded-lg" onClick={() => router.push("/channels")}>
                     <MessageCircle className="mr-1.5 h-3.5 w-3.5" /> Channels
                   </Button>

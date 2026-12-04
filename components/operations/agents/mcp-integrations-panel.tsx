@@ -14,10 +14,11 @@ type Server = {
   editable: boolean;
 };
 
-export function McpIntegrationsPanel({ effectiveTools }: {
+export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false }: {
   effectiveTools?: Array<{ id: string; available: boolean }> | null;
+  initiallyOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [revision, setRevision] = useState(0);
   const [inventory, setInventory] = useState<{ servers: Server[]; controlUiUrl?: string | null } | null>(null);
   const servers = inventory?.servers;

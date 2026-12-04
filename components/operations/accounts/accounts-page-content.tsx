@@ -5,6 +5,7 @@ import { AlertTriangle, Chrome, Filter, Fingerprint, Gauge, Info, KeyRound, Play
 import Link from "next/link";
 
 import { AccountIcon } from "@/components/mission-control/account-icon";
+import { buildConnectAppsHref } from "@/components/mission-control/connect-app-link";
 import { EmptyState, EntityIcon, FilterChip, KeyValue, MiniBadge, OperationsPageLayout, PageHeader, SearchToolbar, SectionCard, StatCard, StatGrid, StatusBadge, ToolbarButton } from "@/components/operations/operations-ui";
 import { accountLoginExamples, resolveConnectAccountWebsite, type ConnectAccountWebsiteExample } from "@/components/operations/connect-account-url";
 import { Button } from "@/components/ui/button";
@@ -580,15 +581,9 @@ export function AccountsPageContent({
               surfaceTheme={surfaceTheme}
               title="Accounts"
               subtitle="Manage real OpenClaw browser profiles used for reusable account sessions."
-              primaryAction={{
-                label: "Connect Browser Account",
-                icon: KeyRound,
-                onClick: () => setConnectDialogOpen(true),
-                disabled: !activeWorkspaceId,
-                title: activeWorkspaceId
-                  ? "Inspect secure browser and official integration connection methods."
-                  : "Select a workspace before connecting account sessions."
-              }}
+              actions={activeWorkspaceId ? (
+                <Button asChild><Link href={buildConnectAppsHref(activeWorkspaceId)}>Connect apps</Link></Button>
+              ) : <Button disabled title="Select a workspace before connecting accounts.">Connect apps</Button>}
             >
               <div className="flex flex-wrap items-center gap-2">
                 <MiniBadge>Workspace: {activeWorkspace?.name ?? "All workspaces"}</MiniBadge>
@@ -1820,6 +1815,8 @@ export function ConnectAccountWizard({
   onSecureSubmit,
   secureBrowserCapabilities = null,
   agents = [],
+  initialAgentId,
+  initialWebsite,
   profiles,
   profilesError = null,
   onRetryProfiles,
@@ -1834,6 +1831,8 @@ export function ConnectAccountWizard({
   onSecureSubmit?: (input: SecureBrowserConnectInput) => Promise<void>;
   secureBrowserCapabilities?: SecureBrowserCapabilityView | null;
   agents?: AgentRecord[];
+  initialAgentId?: string;
+  initialWebsite?: string;
   profiles: OpenClawBrowserProfileView[];
   profilesError?: string | null;
   onRetryProfiles?: () => void;
@@ -1854,6 +1853,8 @@ export function ConnectAccountWizard({
             workspace={workspace}
             capabilities={secureBrowserCapabilities}
             agents={agents}
+            initialAgentId={initialAgentId}
+            initialWebsite={initialWebsite}
             surfaceTheme={surfaceTheme}
             onCancel={() => onOpenChange(false)}
             onSubmit={onSecureSubmit}
@@ -1939,6 +1940,8 @@ function SecureSelfHostedConnect({
   workspace,
   capabilities,
   agents,
+  initialAgentId,
+  initialWebsite,
   surfaceTheme,
   onCancel,
   onSubmit
@@ -1946,17 +1949,21 @@ function SecureSelfHostedConnect({
   workspace: WorkspaceRecord | null;
   capabilities: SecureBrowserCapabilityView;
   agents: AgentRecord[];
+  initialAgentId?: string;
+  initialWebsite?: string;
   surfaceTheme: "dark" | "light";
   onCancel: () => void;
   onSubmit: (input: SecureBrowserConnectInput) => Promise<void>;
 }) {
-  const [websiteInput, setWebsiteInput] = useState("");
+  const [websiteInput, setWebsiteInput] = useState(initialWebsite ?? "");
   const [submitting, setSubmitting] = useState(false);
   const browserAgents = useMemo(
     () => agents.filter(agentHasBrowserAccess).sort((left, right) => left.name.localeCompare(right.name)),
     [agents]
   );
-  const [allowedAgentIds, setAllowedAgentIds] = useState<string[]>([]);
+  const [allowedAgentIds, setAllowedAgentIds] = useState<string[]>(() =>
+    initialAgentId && agents.some((agent) => agent.id === initialAgentId && agentHasBrowserAccess(agent)) ? [initialAgentId] : []
+  );
   const website = useMemo(() => resolveConnectAccountWebsite(websiteInput), [websiteInput]);
   const validationMessage = !workspace
     ? "Select a workspace first."

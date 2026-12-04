@@ -54,6 +54,7 @@ export type AgentChannelRouteBadgeSummary = {
   providers: Array<{
     provider: MissionControlSurfaceProvider;
     routeCount: number;
+    accountIds: string[];
   }>;
 };
 
@@ -72,7 +73,7 @@ export async function getAgentChannelRouteBadgeSummaries(input: {
   if (agentIds.size === 0) return {};
 
   const adapter = input.adapter ?? getOpenClawAdapter();
-  const byAgent = new Map<string, Map<MissionControlSurfaceProvider, Set<string>>>();
+  const byAgent = new Map<string, Map<MissionControlSurfaceProvider, Map<string, string>>>();
   for (const agentId of agentIds) {
     byAgent.set(agentId, new Map());
   }
@@ -84,10 +85,11 @@ export async function getAgentChannelRouteBadgeSummaries(input: {
     if (!agentId || !provider || !byAgent.has(agentId)) continue;
 
     const route = nativeBindingToRouteIdentity(entry.binding);
-    const routeKey = route ? channelRouteKey(route) : `account:${provider}:${normalizeString(entry.binding.match.accountId) ?? "default"}`;
+    const accountId = normalizeString(entry.binding.match.accountId) ?? "default";
+    const routeKey = route ? channelRouteKey(route) : `account:${provider}:${accountId}`;
     const providerRoutes = byAgent.get(agentId)!;
-    const routes = providerRoutes.get(provider) ?? new Set<string>();
-    routes.add(routeKey);
+    const routes = providerRoutes.get(provider) ?? new Map<string, string>();
+    routes.set(routeKey, accountId);
     providerRoutes.set(provider, routes);
   }
 
@@ -100,7 +102,11 @@ export async function getAgentChannelRouteBadgeSummaries(input: {
       .map(([agentId, summary]) => [agentId, {
         providers: Array.from(summary.entries())
           .filter(([, routes]) => routes.size > 0)
-          .map(([provider, routes]) => ({ provider, routeCount: routes.size }))
+          .map(([provider, routes]) => ({
+            provider,
+            routeCount: routes.size,
+            accountIds: [...new Set(routes.values())].filter((id) => id !== "*").sort()
+          }))
           .sort((left, right) => left.provider.localeCompare(right.provider))
       } satisfies AgentChannelRouteBadgeSummary])
   );
@@ -444,7 +450,7 @@ function createDefaultProjection(agentId: string): AgentChannelRouteProjection {
 
 function addTelegramTopicBadgeRoutes(
   config: Record<string, unknown> | null,
-  byAgent: Map<string, Map<MissionControlSurfaceProvider, Set<string>>>
+  byAgent: Map<string, Map<MissionControlSurfaceProvider, Map<string, string>>>
 ) {
   if (!isRecord(config)) return;
 
@@ -465,8 +471,8 @@ function addTelegramTopicBadgeRoutes(
           parentRouteId: groupId,
           metadata: { nativePeerKind: "group", nativeScope: "peer" }
         });
-        const routes = summary.get("telegram") ?? new Set<string>();
-        routes.add(channelRouteKey(route));
+        const routes = summary.get("telegram") ?? new Map<string, string>();
+        routes.set(channelRouteKey(route), accountId);
         summary.set("telegram", routes);
       }
     }

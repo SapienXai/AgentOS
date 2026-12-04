@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { runOpenClawJson } from "@/lib/openclaw/cli";
 import type {
   OpenClawBrowserDriver,
   OpenClawBrowserProfileMutationResponse,
@@ -47,6 +48,23 @@ const browserRequestTimeoutMs = 15_000;
 const browserOpenRequestTimeoutMs = 45_000;
 const browserTabRecoveryTimeoutMs = 10_000;
 const managedProfileColor = "#2563eb";
+
+export async function runOpenClawChromeSetup(action: "inspect" | "install") {
+  const result = await runOpenClawJson<{
+    phase?: string;
+    reason?: string;
+    installation?: { automaticBootstrapSupported?: boolean; nativeHostRegistered?: boolean; awaitingApproval?: boolean };
+    connection?: { state?: string };
+  }>(["browser", "extension", "setup", "--action", action, "--browser-profile", "chrome", "--json"], { timeoutMs: 25_000 });
+  return {
+    phase: result.phase ?? "unknown",
+    reason: result.reason ?? null,
+    automaticBootstrapSupported: result.installation?.automaticBootstrapSupported === true,
+    hostRegistered: result.installation?.nativeHostRegistered === true,
+    awaitingApproval: result.installation?.awaitingApproval === true,
+    connection: result.connection?.state ?? "unknown"
+  };
+}
 
 export async function listOpenClawBrowserProfiles(): Promise<OpenClawBrowserProfilesResponse> {
   const payload = await callBrowserRequest<{ profiles?: unknown[] }>({

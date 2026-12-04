@@ -43,6 +43,29 @@ test("legacy workspace channel metadata cannot create an Agent card provider bad
   assert.deepEqual(buildAgentSurfaceBadges(snapshot, workspace, agent), []);
 });
 
+test("channel energy requires connected native evidence for the same employee and account", () => {
+  const agent = { id: "manager" } as MissionControlSnapshot["agents"][number];
+  const workspace = {} as MissionControlSnapshot["workspaces"][number];
+  const account = { accountId: "company", source: "gateway-status", connected: true };
+  const session = {
+    agentId: agent.id,
+    metadata: { nativeSessionActive: true, nativeActiveChannel: "telegram", nativeActiveChannelAccountId: "other" }
+  };
+  const snapshot = {
+    nativeChannelRouteBadges: { manager: { providers: [{ provider: "telegram", routeCount: 1, accountIds: ["company"] }] } },
+    surfaceRuntime: { accountsByProvider: { telegram: { company: account } } },
+    runtimes: [session]
+  } as unknown as MissionControlSnapshot;
+
+  assert.equal(buildAgentSurfaceBadges(snapshot, workspace, agent)[0]?.connectionState, "ready");
+  assert.equal(buildAgentSurfaceBadges(snapshot, workspace, agent)[0]?.active, false);
+  session.metadata.nativeActiveChannelAccountId = "company";
+  assert.equal(buildAgentSurfaceBadges(snapshot, workspace, agent)[0]?.active, true);
+  account.source = "config-only";
+  assert.equal(buildAgentSurfaceBadges(snapshot, workspace, agent)[0]?.connectionState, "checking");
+  assert.equal(buildAgentSurfaceBadges(snapshot, workspace, agent)[0]?.active, false);
+});
+
 test("Active Runs keeps scheduled, running, and review tasks only", () => {
   const tasks = (["queued", "running", "stalled", "completed", "cancelled", "idle"] as const).map(
     (status) => ({ id: status, status }) as WorkItemRecord

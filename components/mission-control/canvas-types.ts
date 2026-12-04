@@ -44,6 +44,7 @@ export type WorkspaceMenuState = {
 };
 
 export type AgentDetailFocus = "skills" | "tools" | "sessions";
+export type AppConnectionState = "ready" | "checking" | "attention";
 
 export type AgentSurfaceBadge = {
   provider: MissionControlSurfaceProvider;
@@ -53,6 +54,8 @@ export type AgentSurfaceBadge = {
   roleTone?: "primary" | "owner" | "delegate" | "mixed";
   accentColor?: string | null;
   surfaceNames?: string[];
+  connectionState?: AppConnectionState;
+  active?: boolean;
 };
 
 export type AgentAccountBadge = {
@@ -111,7 +114,7 @@ export type SurfaceTetherNodeData = Record<string, unknown> & {
   label: string;
   variant?: "surface" | "account" | "add";
   anchorIndex: number;
-  anchorCount: number;
+  compact?: boolean;
   surfaceCount: number;
   surfaceNames: string[];
   roleLabel: string;
@@ -123,6 +126,9 @@ export type SurfaceTetherNodeData = Record<string, unknown> & {
   accountPrimaryDomain?: string;
   accountBrowserProfileName?: string;
   actionLabel?: string;
+  connectionState?: AppConnectionState;
+  active?: boolean;
+  surfaceTheme?: "dark" | "light";
   onClick?: () => void;
 };
 
@@ -183,6 +189,7 @@ export type MissionEdgeData = {
   composerFocused?: boolean;
   taskFocused?: boolean;
   surfaceTether?: boolean;
+  pendingSurfaceTether?: boolean;
   surfaceAccentColor?: string | null;
   agentThemeRgb?: string | null;
 };

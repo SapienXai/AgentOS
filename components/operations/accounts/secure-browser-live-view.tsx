@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { secureBrowserAccountUpdatesChannel } from "@/components/operations/accounts/secure-browser-connect-client";
 import { cn } from "@/lib/utils";
 
 type LiveViewExchange = {
@@ -231,6 +232,11 @@ export function SecureBrowserLiveView() {
         workspaceId: session.workspaceId,
         providerSessionId: session.providerSessionId
       });
+      if (typeof BroadcastChannel !== "undefined") {
+        const updates = new BroadcastChannel(secureBrowserAccountUpdatesChannel);
+        updates.postMessage(session.workspaceId);
+        updates.close();
+      }
       setFinished(true);
       setSession(null);
     } catch (finishError) {

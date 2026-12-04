@@ -4,16 +4,22 @@ import { z } from "zod";
 import {
   listOpenClawBrowserProfiles,
   openLoginUrlInOpenClawBrowserProfile,
+  runOpenClawChromeSetup,
   startOpenClawBrowserProfile
 } from "@/lib/openclaw/application/browser-profile-service";
 import { resolveAgentOsDeploymentCapabilities } from "@/lib/agentos/deployment-capabilities";
+import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
 import { browserAccountResponseHeaders, requireBrowserAccountActor } from "@/lib/security/browser-account-route";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
+import { isLocalAccessRequest } from "@/lib/security/instance-protection-route";
+import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
+import { isLoopbackHost } from "@/lib/security/local-operator";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const browserProfileMutationSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("prepare-chrome-extension") }).strict(),
   z.object({
     action: z.literal("start-profile"),
     profileName: z.string().min(1)
@@ -26,11 +32,28 @@ const browserProfileMutationSchema = z.discriminatedUnion("action", [
   })
 ]);
 
+function supportsLocalChromeSetup() {
+  return resolveAgentOsDeploymentCapabilities().interactiveBrowserLogin === "supported" &&
+    isLoopbackHost(new URL(resolveGatewayUrl()).host);
+}
+
 export async function GET(request: Request) {
-  const authorization = await requireBrowserAccountActor(request);
+  const inspectExtension = new URL(request.url).searchParams.get("view") === "chrome-extension";
+  const authorization = await requireBrowserAccountActor(request, inspectExtension ? "gateway.manage" : "runtime.use");
   if ("response" in authorization) return authorization.response;
 
   try {
+    if (inspectExtension) {
+      const canUseHost = supportsLocalChromeSetup();
+      if (!canUseHost) return NextResponse.json({ ok: false, error: "Chrome setup must run on the OpenClaw host." }, { status: 409, headers: browserAccountResponseHeaders() });
+      const [profiles, extension] = await Promise.all([
+        listOpenClawBrowserProfiles(),
+        runOpenClawChromeSetup("inspect").catch(() => null)
+      ]);
+      return NextResponse.json(redactSecrets({ ...profiles, extension, canPrepareOnHost: isLocalAccessRequest(request) }), {
+        headers: browserAccountResponseHeaders()
+      });
+    }
     return NextResponse.json(redactSecrets(await listOpenClawBrowserProfiles()), {
       headers: browserAccountResponseHeaders()
     });
@@ -54,6 +77,15 @@ export async function POST(request: Request) {
 
   try {
     const input = browserProfileMutationSchema.parse(await request.json());
+
+    if (input.action === "prepare-chrome-extension") {
+      const workspaceOperator = await requireAgentOsProductPermission(request, "gateway.manage");
+      if ("response" in workspaceOperator) return workspaceOperator.response;
+      if (!isLocalAccessRequest(request) || !supportsLocalChromeSetup()) {
+        return NextResponse.json({ ok: false, error: "Open AgentOS locally on the OpenClaw host to prepare Chrome." }, { status: 403, headers: browserAccountResponseHeaders() });
+      }
+      return NextResponse.json(redactSecrets({ ok: true, extension: await runOpenClawChromeSetup("install") }), { headers: browserAccountResponseHeaders() });
+    }
 
     if (input.action === "start-profile") {
       return NextResponse.json(redactSecrets(await startOpenClawBrowserProfile({

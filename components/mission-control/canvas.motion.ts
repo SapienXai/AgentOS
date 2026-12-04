@@ -53,28 +53,20 @@ export function toSurfaceActionNodeId(agent: AgentRecord) {
 export function resolveSurfaceModuleAnchorPosition(
   agentPosition: PersistedNodePosition,
   index: number,
-  totalCount: number,
-  agentWidth = 212,
-  agentHeight = 220
+  agentWidth = 272,
+  compact = false
 ) {
-  const horizontalOffset = Math.round(Math.max(88, agentWidth * 0.42));
-  const verticalOffset = Math.round(Math.max(34, agentHeight * 0.18));
-  const rowGap = 76;
-  const groupOffset = totalCount > 1 ? ((totalCount - 1) * rowGap) / 2 : 0;
-
+  if (compact) {
+    const column = index === 0 ? 1 : index === 1 ? 0 : index % 3;
+    return {
+      x: agentPosition.x + column * 94,
+      y: agentPosition.y + 458 + Math.floor(index / 3) * 91
+    };
+  }
   return {
-    x: agentPosition.x - horizontalOffset,
-    y: Math.round(agentPosition.y - verticalOffset - groupOffset + index * rowGap)
+    x: agentPosition.x + agentWidth + 34 + Math.floor(index / 4) * 92,
+    y: agentPosition.y + 24 + (index % 4) * 91
   };
-}
-
-export function resolveSurfaceActionAnchorPosition(
-  agentPosition: PersistedNodePosition,
-  surfaceCount: number,
-  agentWidth = 212,
-  agentHeight = 220
-) {
-  return resolveSurfaceModuleAnchorPosition(agentPosition, 0, surfaceCount + 1, agentWidth, agentHeight);
 }
 
 export function stepSurfaceModuleSpring(

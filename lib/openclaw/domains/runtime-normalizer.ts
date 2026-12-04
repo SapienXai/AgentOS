@@ -47,6 +47,8 @@ export function mapSessionCatalogEntryToRuntime(
   const taskLabel = taskId ? taskId.slice(0, 8) : null;
   const isAgentChatSession = session.origin === "agent-chat";
   const delegatedTitle = requesterSessionKey && typeof session.label === "string" ? session.label.trim() : "";
+  const delivery = session.deliveryContext && typeof session.deliveryContext === "object"
+    ? session.deliveryContext as Record<string, unknown> : null;
 
   return {
     id: runtimeId,
@@ -87,6 +89,9 @@ export function mapSessionCatalogEntryToRuntime(
       routedMission: session.routedMission ?? null,
       dispatchSubmittedAt: session.dispatchSubmittedAt ?? null,
       nativeSessionActive: typeof session.hasActiveRun === "boolean" ? session.hasActiveRun : null,
+      ...(session.hasActiveRun === true && typeof delivery?.channel === "string" && typeof delivery.accountId === "string"
+        ? { nativeActiveChannel: delivery.channel, nativeActiveChannelAccountId: delivery.accountId }
+        : {}),
       nativeSessionKey: session.key ?? null,
       stage: stage ?? null,
       historical: false,

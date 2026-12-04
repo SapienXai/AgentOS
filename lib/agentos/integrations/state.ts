@@ -319,8 +319,8 @@ function resolveIntegrationStatus(input: {
     return {
       status: "unknown" as const,
       connectionHealth: {
-        label: "No linked agent tools",
-        detail: "No agent currently declares or recently used a matching tool."
+        label: "Connection unverified",
+        detail: "Open setup to check live connection and employee access."
       },
       missingConfiguration: descriptor.setupRequirements,
       errorMessage: null,

@@ -3,6 +3,7 @@
 import { type ReactNode, useMemo, useState } from "react";
 import * as simpleIcons from "simple-icons";
 import { KeyRound } from "lucide-react";
+import Image from "next/image";
 
 import {
   resolveAccountFaviconSources,
@@ -17,6 +18,10 @@ type SimpleIconData = {
 };
 
 const simpleIconMap = simpleIcons as Record<string, SimpleIconData | undefined>;
+const appLogoByIconKey: Record<string, string> = {
+  siGmail: "/assets/app-logos/gmail.png",
+  siGooglechrome: "/assets/app-logos/chrome.png"
+};
 
 export function AccountIcon({
   serviceId,
@@ -36,9 +41,12 @@ export function AccountIcon({
   const faviconSourcesKey = faviconSources.join("\u0000");
   const iconKey = resolveAccountIconKey({ serviceId, primaryDomain, serviceName });
   const icon = iconKey ? simpleIconMap[iconKey] : undefined;
+  const appLogo = iconKey ? appLogoByIconKey[iconKey] : undefined;
   const preferBrandIcon = Boolean(iconKey);
   const fallbackLabel = (serviceName || primaryDomain || serviceId || "Account").trim().slice(0, 1).toUpperCase();
-  const fallbackIcon = icon ? (
+  const fallbackIcon = appLogo ? (
+    <Image src={appLogo} alt="" width={48} height={48} unoptimized className="size-[67%] select-none object-contain" />
+  ) : icon ? (
     <svg
       viewBox="0 0 24 24"
       className="h-[58%] w-[58%] select-none"
