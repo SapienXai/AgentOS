@@ -1693,28 +1693,32 @@ function WorkspaceSwitcher({
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((current) => !current)}
-        className="workforce-workspace-trigger group flex w-full items-center gap-3 rounded-lg border border-border bg-card/75 px-3 py-3 text-left shadow-card transition-all hover:border-primary/25 hover:bg-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="workforce-workspace-trigger group grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg border border-border bg-card/75 px-3 py-3 text-left shadow-card transition-all hover:border-primary/25 hover:bg-accent/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
+        <span className="row-span-2 flex h-9 w-9 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
           <Home className="h-4 w-4" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[0.95rem] font-semibold leading-5 text-foreground">
-            {activeWorkspaceId === null ? "All workspaces" : workspace?.name || "No workspace"}
-          </span>
-          <span className="workforce-workspace-caption mt-0.5 flex items-center gap-1.5 text-[0.63rem] font-semibold uppercase leading-none tracking-[0.22em] text-muted-foreground">
-            <StatusDot tone={statusTone} pulse={statusTone === "bg-emerald-400"} className="h-2 w-2" />
-            {activeWorkspaceId === null ? `${workspaceCount} workspaces` : activeWorkspaceIsPending ? "Creating workspace" : "Workspace"}
-          </span>
+        <span className="min-w-0 truncate text-[0.95rem] font-semibold leading-5 text-foreground">
+          {activeWorkspaceId === null ? "All workspaces" : workspace?.name || "No workspace"}
         </span>
-        <span className="flex flex-col items-end gap-1">
-          <ChevronDown
-            className={cn(
-              "h-4 w-4 text-muted-foreground transition-transform group-hover:text-foreground",
-              open && "rotate-180"
-            )}
-          />
-          <span className="workforce-workspace-diagnostic text-[0.6rem] font-medium text-muted-foreground">{statusLabel}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(
+            "mt-0.5 h-4 w-4 self-start text-muted-foreground transition-transform group-hover:text-foreground",
+            open && "rotate-180"
+          )}
+        />
+        <span className="col-span-2 mt-0.5 flex min-w-0 items-start gap-1.5 text-muted-foreground">
+          <StatusDot tone={statusTone} pulse={statusTone === "bg-emerald-400"} className="mt-1 h-2 w-2 shrink-0" />
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 [overflow-wrap:anywhere]">
+            <span className={cn(
+              "workforce-workspace-caption min-w-0 text-[0.63rem] font-semibold uppercase leading-4 tracking-[0.16em]",
+              activeWorkspaceId !== null && !activeWorkspaceIsPending && "hidden [.workforce-main_&]:inline"
+            )}>
+              {activeWorkspaceId === null ? `${workspaceCount} workspaces` : activeWorkspaceIsPending ? "Creating workspace" : "Workspace"}
+            </span>
+            <span className="workforce-workspace-diagnostic min-w-0 text-[0.68rem] font-medium leading-4">{statusLabel}</span>
+          </span>
         </span>
       </button>
 

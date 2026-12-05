@@ -191,7 +191,7 @@
 }
 
 
-.workforce-main .workforce-workspace-trigger { gap: .625rem; padding-inline: .625rem; }
+.workforce-main .workforce-workspace-trigger { column-gap: .625rem; padding-inline: .625rem; }
 .workforce-main .workforce-workspace-caption { font-size: .7rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
 .workforce-main .workforce-workspace-diagnostic { display: none; }
 .workforce-collection { min-block-size: 2.75rem; }
