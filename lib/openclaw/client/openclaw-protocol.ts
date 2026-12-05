@@ -23,7 +23,8 @@ export const SERVER_OPERATOR_CLIENT_MODE = GATEWAY_CLIENT_MODES.BACKEND;
 // Do not advertise a capability merely because the upstream registry contains it.
 export const AGENTOS_GATEWAY_CLIENT_CAPABILITIES = [
   GATEWAY_CLIENT_CAPS.AGENT_KIND,
-  GATEWAY_CLIENT_CAPS.TOOL_EVENTS
+  GATEWAY_CLIENT_CAPS.TOOL_EVENTS,
+  GATEWAY_CLIENT_CAPS.TASK_SUGGESTIONS
 ] as const;
 
 export type AgentOsGatewayClientCapability = (typeof AGENTOS_GATEWAY_CLIENT_CAPABILITIES)[number];

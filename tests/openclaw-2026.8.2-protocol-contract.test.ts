@@ -199,7 +199,7 @@ test("9.1 discovery-only capability families preserve OpenClaw ownership", () =>
     const operation = getOpenClawGatewayCompatibilityOperation(operationId as OpenClawGatewayCompatibilityOperationId);
     assert.deepEqual(operation.methods, contract.methods, operationId);
     assert.deepEqual(operation.events ?? [], contract.events, operationId);
-    assert.equal(operation.productIntegration, "discovery-only", operationId);
+    assert.equal(operation.productIntegration, operationId === "taskSuggestions" ? "integrated" : "discovery-only", operationId);
     if (operationId === "skillsLibrary") {
       assert.deepEqual(operation.productIntegratedMethods, [
         "skills.library.list",

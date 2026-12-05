@@ -17,6 +17,8 @@ import { directChatAttachmentBytes, directChatAttachmentCount, directChatAttachm
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { isOpenClawAgentModelReady, readKnownAgentChatModelIssue } from "@/lib/openclaw/application/model-provider-state-service";
 import { refreshWorkspaceManagerPolicy } from "@/lib/openclaw/application/workspace-manager-policy-service";
+import { inspectWorkspaceDeliverable, readWorkspaceDeliverable } from "@/lib/openclaw/application/workspace-file-service";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { isOpenAiBackedModel } from "@/lib/openclaw/domains/model-provider-connection";
 import {
   buildDirectAgentChatSessionKey,
@@ -151,7 +153,14 @@ type RehydratedAgentChatMessage = {
   runId?: string | null;
   submissionId?: string | null;
   messageSeq?: number | null;
+  deliverables?: Array<{ path: string; href: string }>;
 };
+
+const chatDeliverableLimit = 1_048_576;
+
+function chatDeliverablePaths(text: string) {
+  return [...new Set(text.match(/\bdeliverables\/(?:[\w-]+\/)*[\w-]+\.(?:md|csv|txt)\b/giu) ?? [])].slice(0, 4);
+}
 
 export async function GET(
   request: Request,
@@ -245,6 +254,40 @@ export async function GET(
         submissionId: readDirectAgentChatSubmissionId(sessionKey, message.idempotencyKey),
         messageSeq: message.messageSeq
       }));
+    const deliverable = url.searchParams.get("deliverable");
+    if (deliverable !== null && !isWorkspaceManager({ id: agent.id })) {
+      return NextResponse.json({ error: "Deliverable unavailable." }, { status: 404, headers });
+    }
+    if (isWorkspaceManager({ id: agent.id })) {
+      const mentioned = messages.flatMap((message) => message.role === "assistant"
+        ? chatDeliverablePaths(message.text).map((path) => ({ message, path })) : []);
+      if (deliverable !== null) {
+        if (!mentioned.some(({ path }) => path === deliverable)) {
+          return NextResponse.json({ error: "Deliverable unavailable in this conversation." }, { status: 404, headers });
+        }
+        const size = await inspectWorkspaceDeliverable(agent.workspaceId, deliverable);
+        const bytes = size !== null && size <= chatDeliverableLimit ? await readWorkspaceDeliverable(agent.workspaceId, deliverable) : null;
+        if (!bytes || bytes.length > chatDeliverableLimit) {
+          return NextResponse.json({ error: "Deliverable unavailable." }, { status: 404, headers });
+        }
+        return new Response(redactSecretText(new TextDecoder().decode(bytes)), { headers: {
+          ...headers, "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${deliverable.split("/").at(-1)}"`,
+          "X-Content-Type-Options": "nosniff"
+        } });
+      }
+      const recent = [...new Map(mentioned.map((entry) => [entry.path, entry])).values()].reverse().slice(0, 8);
+      for (const artifact of await Promise.all(recent.map(async ({ message, path }) => {
+        const size = await inspectWorkspaceDeliverable(agent.workspaceId, path);
+        if (size === null || size > chatDeliverableLimit) return null;
+        const query = new URLSearchParams({ deliverable: path });
+        if (conversation.data) query.set("conversation", conversation.data);
+        if (cursor.data) query.set("before", cursor.data);
+        return { message, path, href: `/api/agents/${encodeURIComponent(agentId)}/chat?${query}` };
+      }))) {
+        if (artifact) (artifact.message.deliverables ??= []).push({ path: artifact.path, href: artifact.href });
+      }
+    }
     return NextResponse.json(redactSecrets({
       agentId,
       sessionId,

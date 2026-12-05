@@ -5,7 +5,7 @@ import { appendFile, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 
 import { buildAgentPolicySkillId } from "@/lib/openclaw/domains/agent-config";
-import { isWorkspaceManager, workspaceManagerAutomationInstructions, workspaceManagerHiringInstructions } from "@/lib/openclaw/domains/workspace-manager";
+import { isWorkspaceManager, workspaceManagerAutomationInstructions, workspaceManagerHiringInstructions, workspaceManagerWorkInstructions } from "@/lib/openclaw/domains/workspace-manager";
 
 const managerPolicyAnchor = "You are the Workspace Manager for this project.";
 
@@ -18,7 +18,8 @@ export async function refreshWorkspaceManagerPolicy(agentId: string, workspacePa
   if (resolved !== filePath) return;
   const content = await readFile(filePath, "utf8");
   if (!content.includes(managerPolicyAnchor)) return;
-  const missing = [workspaceManagerHiringInstructions, workspaceManagerAutomationInstructions].filter((instructions) => !content.includes(instructions));
+  const missing = [workspaceManagerHiringInstructions, workspaceManagerAutomationInstructions, workspaceManagerWorkInstructions]
+    .filter((instructions) => !content.includes(instructions));
   if (!missing.length) return;
   await appendFile(filePath, `\n\n${missing.join("\n\n")}\n`, {
     encoding: "utf8",

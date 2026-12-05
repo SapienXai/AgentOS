@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   dedupeAttentionItems,
   getHumanControlInbox,
+  listWorkspaceManagerChatAttention,
   projectRuntimeTask,
   resolveHumanControlCapabilityCandidates,
   projectApprovalRecord,
@@ -174,6 +175,31 @@ test("a native Manager chat approval belongs only to the owner's exact conversat
     ["approval:openclaw:manager-hire"]);
   assert.deepEqual((await getHumanControlInbox({ ...inboxOptions, directChatActorId: "owner-b" })).items, []);
   assert.equal(projectApprovalRecord({ ...record, request: { ...record.request, sessionKey: `${sessionKey}:extra` } }, "openclaw", [manager], [], "owner-a"), null);
+});
+
+test("Manager proposal actions require the exact chat, agent, workspace, and complete prompt", async () => {
+  const manager = { id: "project-workspace-manager", name: "Workspace Manager", workspacePath: "/projects/project" } as OpenClawAgent;
+  const actor = "owner-a";
+  const conversation = "00000000-0000-4000-8000-000000000000";
+  const agent = { id: manager.id, workspaceId: manager.workspacePath };
+  const sessionKey = buildDirectAgentChatSessionKey(agent, actor, conversation);
+  const proposal = { id: "review", agentId: agent.id, cwd: agent.workspaceId, sessionKey,
+    title: "Review trial feedback", prompt: "Read the workspace notes and draft an internal summary.", createdAt: 1_700_000_000_000 };
+  const adapter = {
+    call: async () => { throw new Error("System approvals unavailable"); },
+    listTaskSuggestions: async () => ({ suggestions: [
+      proposal,
+      { ...proposal, id: "other-operator", sessionKey: buildDirectAgentChatSessionKey(agent, "owner-b", conversation) },
+      { ...proposal, id: "other-agent", agentId: "worker-2" },
+      { ...proposal, id: "other-workspace", cwd: "/projects/other" },
+      { ...proposal, id: "too-long", prompt: "Review ".repeat(2_000) }
+    ] })
+  } as never;
+  const items = await listWorkspaceManagerChatAttention(manager, actor, conversation, adapter);
+  assert.deepEqual(items.map(({ id }) => id), ["suggestion:review", "suggestion:too-long"]);
+  assert.deepEqual(items[0].availableActions.map(({ id }) => id), ["dismiss", "accept"]);
+  assert.deepEqual(items[1].availableActions.map(({ id }) => id), ["dismiss"]);
+  assert.deepEqual(await listWorkspaceManagerChatAttention(manager, actor, undefined, adapter), []);
 });
 
 test("Gateway-wide Human Control records are filtered to visible workers", async () => {

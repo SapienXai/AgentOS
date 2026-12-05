@@ -43,6 +43,13 @@ export async function POST(request: Request) {
   }
 
   const method = input.action === "accept" ? "taskSuggestions.accept" : "taskSuggestions.dismiss";
+  try {
+    const snapshot = await getMissionControlSnapshot();
+    const proposal = snapshot.nativeWork?.suggestions.find((entry) => entry.id === input.taskId);
+    if (!proposal) return NextResponse.json({ error: "Suggested work was not found in this view." }, { status: 404 });
+  } catch {
+    return NextResponse.json({ error: "Suggested work could not be verified." }, { status: 503 });
+  }
   const preflight = await requireAgentOsOpenClawPreflight(request, {
     operation: `task-suggestions.${input.action}`,
     method,
@@ -56,6 +63,9 @@ export async function POST(request: Request) {
     productPermission: "runtime.inspect"
   });
   if ("response" in preflight) return preflight.response;
+  if (preflight.actor.actorId !== permission.actor.actorId) {
+    return NextResponse.json({ error: "The active operator changed. Reopen Suggested work." }, { status: 403 });
+  }
 
   try {
     const adapter = getOpenClawAdapter();

@@ -95,7 +95,7 @@ async function main() {
     },
     controls: {
       add: "PENDING", get: "PENDING", update: "PENDING", enableDisable: "PENDING", manualRun: "PENDING", runHistory: "PENDING", remove: "PENDING",
-      duplicateDeclarationKey: "PENDING", restartContinuity: "PENDING"
+      duplicateDeclarationKey: "PENDING", restartContinuity: "PENDING", failureRecovery: "PENDING"
     },
     taskIntegration: {
       taskIds: [] as string[],
@@ -184,8 +184,27 @@ async function main() {
     if (secondRun.sessionKey) evidence.automationIdentity.sessionKeys.push(secondRun.sessionKey);
     if (secondRun.sessionId) evidence.automationIdentity.sessionIds.push(secondRun.sessionId);
     assert.notEqual(firstRun.runId, secondRun.runId);
+    assert.equal(firstRun.status, "ok");
+    assert.equal(secondRun.status, "ok");
     evidence.controls.manualRun = "PASS: cron.run returned distinct enqueue runIds";
     evidence.controls.runHistory = "PASS: terminal status observed through cron.runs by exact runId";
+
+    await client.call("cron.update", { id: jobId, patch: {
+      payload: { kind: "agentTurn", message: "WORKFORCE_ACCEPTANCE_CHILD_PROVIDER_ERROR" }
+    } }, { timeoutMs: REQUEST_TIMEOUT_MS });
+    const failedRun = await runAndObserve(client, jobId, evidence);
+    assert.equal(failedRun.status, "error");
+    const failedJob = await client.getCronJob({ id: jobId }, { timeoutMs: REQUEST_TIMEOUT_MS });
+    assert.equal(record(failedJob.state).lastRunStatus, "error");
+    await client.call("cron.update", { id: jobId, patch: {
+      payload: { kind: "agentTurn", message: updatedPrompt }
+    } }, { timeoutMs: REQUEST_TIMEOUT_MS });
+    const recoveredRun = await runAndObserve(client, jobId, evidence);
+    assert.notEqual(recoveredRun.runId, failedRun.runId);
+    assert.equal(recoveredRun.status, "ok");
+    assert.equal(record((await client.getCronJob({ id: jobId }, { timeoutMs: REQUEST_TIMEOUT_MS })).state).consecutiveErrors, 0);
+    evidence.automationIdentity.cronRunIds.push(failedRun.runId, recoveredRun.runId);
+    evidence.controls.failureRecovery = "PASS: the same job recorded a failed run and recovered with a distinct successful run";
 
     await client.call("cron.update", { id: jobId, patch: { enabled: false } }, { timeoutMs: REQUEST_TIMEOUT_MS });
     const disabledRun = await client.runCronJob({ id: jobId, mode: "if-enabled" }, { timeoutMs: REQUEST_TIMEOUT_MS });
@@ -263,7 +282,7 @@ async function runAndObserve(client: OfficialBackedGatewayClient, jobId: string,
       evidence.taskIntegration.taskCancelChecks.push({ taskIdPresent: true, result: "SKIPPED-terminal" });
     }
   }
-  return { runId, sessionKey, sessionId };
+  return { runId, sessionKey, sessionId, status: terminal.status };
 }
 
 function createClient(port: number, token: string, clientVersion: string) {

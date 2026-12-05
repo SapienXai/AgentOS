@@ -1,7 +1,7 @@
 import "server-only";
 
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
-import { isOwnedDirectAgentChatSession } from "@/lib/openclaw/domains/agent-chat-sessions";
+import { buildDirectAgentChatSessionKey, isOwnedDirectAgentChatSession } from "@/lib/openclaw/domains/agent-chat-sessions";
 import { getMissionControlSnapshot } from "@/lib/openclaw/application/mission-control-service";
 import {
   getWorkerEffectiveCapabilities
@@ -530,9 +530,9 @@ export function dedupeAttentionItems(items: AttentionItem[]): AttentionItem[] {
  * they enter a user-facing inbox.
  */
 export function isAttentionItemVisibleToSnapshot(item: AttentionItem, snapshot: MissionControlSnapshot, directChatActorId?: string) {
-  if (item.source.kind === "openclaw.approval" && directChatActorId && item.source.sessionKey && !item.source.taskId) {
+  if (item.source.sessionKey?.includes(":agentos-direct:")) {
     const manager = snapshot.agents.find((agent) => agent.id === item.worker.id && isWorkspaceManager(agent));
-    return Boolean(manager && isOwnedDirectAgentChatSession(
+    return Boolean(manager && directChatActorId && isOwnedDirectAgentChatSession(
       item.source.sessionKey, { id: manager.id, workspaceId: manager.workspacePath }, directChatActorId
     ));
   }
@@ -717,11 +717,52 @@ async function listOpenClawApprovals(adapter: OpenClawAdapter, options: OpenClaw
   return { approvals };
 }
 
-export async function listWorkspaceManagerChatApprovals(agent: OpenClawAgent, sessionKey: string, actorId: string) {
+export async function listWorkspaceManagerChatAttention(
+  agent: OpenClawAgent,
+  actorId: string,
+  conversationId?: string,
+  adapter: OpenClawAdapter = getOpenClawAdapter()
+) {
   if (!isWorkspaceManager(agent)) return [];
-  const result = await listOpenClawApprovals(getOpenClawAdapter());
-  return projectApprovalRecords(readApprovalRecords({ status: "fulfilled", value: result }), "openclaw", [agent], [], actorId)
-    .filter((item) => item.source.sessionKey === sessionKey);
+  const sessionKey = buildDirectAgentChatSessionKey({ id: agent.id, workspaceId: agent.workspacePath }, actorId, conversationId);
+  const options = { timeoutMs: 8_000, allowCliFallback: false };
+  const [approvals, questions, suggestions] = await Promise.all([
+    settle(listOpenClawApprovals(adapter)),
+    settle(adapter.listQuestions?.(options)),
+    settle(adapter.listTaskSuggestions?.({ agentId: agent.id, sessionKey }, options))
+  ]);
+  if ([approvals, questions, suggestions].every((item) => item.status !== "fulfilled")) {
+    throw new Error("OpenClaw could not verify conversation actions.");
+  }
+  const items = [
+    ...projectApprovalRecords(readApprovalRecords(approvals), "openclaw", [agent], [], actorId),
+    ...projectQuestionRecords(readQuestionRecords(questions), [agent], [])
+  ].filter((item) => item.source.sessionKey === sessionKey &&
+    (item.worker.id === agent.id || (item.type === "question" && !item.worker.id)));
+  if (suggestions.status === "fulfilled" && Array.isArray(suggestions.value?.suggestions)) {
+    for (const suggestion of suggestions.value.suggestions) {
+      if (!suggestion?.id || suggestion.sessionKey !== sessionKey || suggestion.cwd !== agent.workspacePath ||
+          (suggestion.agentId && suggestion.agentId !== agent.id) || typeof suggestion.prompt !== "string") continue;
+      const preview = redactSecretText(suggestion.prompt);
+      items.push({
+        id: `suggestion:${suggestion.id}`,
+        type: "suggested-work",
+        source: { system: "openclaw", kind: "task.suggestion", nativeId: suggestion.id, sessionKey },
+        worker: { id: agent.id, label: agent.name },
+        severity: "normal",
+        title: "Task proposal",
+        summary: truncate(suggestion.title || suggestion.tldr || "Review proposed work", 260),
+        proposal: { prompt: truncate(preview, 12_000) },
+        createdAt: toIso(suggestion.createdAt),
+        updatedAt: toIso(suggestion.createdAt),
+        status: "pending",
+        availableActions: preview === suggestion.prompt && preview.length <= 12_000
+          ? [{ id: "dismiss", label: "Dismiss" }, { id: "accept", label: "Approve task" }]
+          : [{ id: "dismiss", label: "Dismiss" }]
+      });
+    }
+  }
+  return sortAttentionItems(dedupeAttentionItems(items));
 }
 
 function readApprovalRecords(result: PromiseSettledResult<OpenClawExecApprovalListPayload | OpenClawGatewaySurfacePayload>): NativeApprovalRecord[] {

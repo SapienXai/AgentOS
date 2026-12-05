@@ -60,6 +60,7 @@ export async function loadNativeWorkSnapshot(input: {
   if (suggestionResult.status === "fulfilled" && suggestionResult.value) {
     const modes = getSuggestedWorkAcceptModes(input.matrix);
     snapshot.suggestions = (Array.isArray(suggestionResult.value.suggestions) ? suggestionResult.value.suggestions : [])
+      .filter((entry) => !entry?.sessionKey?.includes(":agentos-direct:"))
       .map((entry) => normalizeSuggestedWork(entry, modes))
       .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
   } else if (suggestionResult.status === "rejected") {

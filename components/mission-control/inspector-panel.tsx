@@ -83,6 +83,7 @@ import {
   shortId
 } from "@/lib/openclaw/presenters";
 import type {
+  AgentRecord,
   MissionControlSnapshot,
   MissionResponse,
   RuntimeCreatedFile,
@@ -108,6 +109,7 @@ type InspectorPanelProps = {
   onSnapshotChange?: (updater: (snapshot: MissionControlSnapshot) => MissionControlSnapshot) => void;
   onConfigureAgentCapabilities?: (agentId: string, focus: "skills" | "tools") => void;
   onConnectModelProvider?: (provider: string) => void;
+  onConnectAgentApps?: (agent: AgentRecord) => void;
   onAbortTask?: (task: WorkItemRecord) => void;
   onReviewTask?: (task: WorkItemRecord) => void;
   collapsed: boolean;
@@ -157,6 +159,7 @@ function InspectorPanelContent({
   onSnapshotChange,
   onConfigureAgentCapabilities,
   onConnectModelProvider,
+  onConnectAgentApps,
   onAbortTask,
   onReviewTask,
   collapsed,
@@ -619,6 +622,7 @@ function InspectorPanelContent({
                         onRefresh={onRefresh}
                         onSnapshotChange={onSnapshotChange}
                         onConnectModelProvider={onConnectModelProvider}
+                        onConnectApps={onConnectAgentApps ? () => onConnectAgentApps(selectedAgent) : undefined}
                       />
                     </div>
                   ) : null}

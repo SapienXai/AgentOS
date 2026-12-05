@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { ArrowDown, Bot, ChevronUp, KeyRound, LoaderCircle, Minus, Paperclip, SendHorizontal, Square, X } from "lucide-react";
+import { ArrowDown, Bot, CalendarClock, ChevronUp, Download, KeyRound, Link2, LoaderCircle, Minus, Paperclip, SendHorizontal, Square, X } from "lucide-react";
+import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -210,7 +211,8 @@ export function AgentChatDrawer({
   setupResource,
   onRefresh,
   onSnapshotChange,
-  onConnectModelProvider
+  onConnectModelProvider,
+  onConnectApps
 }: {
   agent: AgentRecord;
   snapshot: MissionControlSnapshot;
@@ -222,6 +224,7 @@ export function AgentChatDrawer({
   onRefresh?: () => Promise<void>;
   onSnapshotChange?: (updater: (snapshot: MissionControlSnapshot) => MissionControlSnapshot) => void;
   onConnectModelProvider?: (provider: AddModelsProviderId) => void;
+  onConnectApps?: () => void;
 }) {
   const [selection, setSelection] = useState<{ agentId: string; id?: string }>();
   const conversationId = selection?.agentId === agent.id ? selection.id : undefined;
@@ -909,6 +912,18 @@ export function AgentChatDrawer({
           OpenClaw chat history is unavailable. Reopen this chat after the Gateway reconnects.
         </p>
       ) : null}
+      {isVisible && !chatAccessDenied && isWorkspaceManager(agent) && onConnectApps ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 border-b border-border/70 px-4 sm:px-6">
+          <Button type="button" size="sm" variant="ghost" className="min-h-11 gap-1.5 px-2 text-muted-foreground" onClick={onConnectApps}>
+            <Link2 aria-hidden="true" className="size-4" />Connect apps
+          </Button>
+          <Button asChild size="sm" variant="ghost" className="min-h-11 gap-1.5 px-2 text-muted-foreground">
+            <Link href={`/operations?workspaceId=${encodeURIComponent(agent.workspaceId)}&view=jobs`}>
+              <CalendarClock aria-hidden="true" className="size-4" />Automations
+            </Link>
+          </Button>
+        </div>
+      ) : null}
       {isVisible && !chatAccessDenied && isWorkspaceManager(agent) ? (
         <WorkspaceManagerApprovals key={chatKey} agentId={agent.id} conversationId={conversationId}
           active={runSnapshot.isRunning} onRefresh={onRefresh} />
@@ -978,6 +993,15 @@ export function AgentChatDrawer({
                         />
                       )}
 
+                      {entry.deliverables?.length ? <ul className="mt-2 flex flex-wrap gap-2">
+                        {entry.deliverables.map((file) => <li key={file.path} className="min-w-0 max-w-full">
+                          <a href={file.href} title={file.path}
+                            className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg border border-border bg-muted/35 px-2.5 text-xs font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                            <Download className="size-4 shrink-0" aria-hidden="true" />
+                            <span className="break-all">{file.path.split("/").at(-1)}</span>
+                          </a>
+                        </li>)}
+                      </ul> : null}
                       {!activeRun ? (
                         <time
                           dateTime={Number.isFinite(entry.createdAt) ? new Date(entry.createdAt).toISOString() : undefined}

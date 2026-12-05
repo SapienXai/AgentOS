@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   AttentionMutationUncertainError,
   getHumanControlInbox,
+  listWorkspaceManagerChatAttention,
   parseAttentionId,
   resolveAttentionItem
 } from "@/lib/openclaw/application/human-control-inbox-service";
@@ -21,11 +22,16 @@ const answerSchema = z.object({
   answers: z.record(z.array(z.string().trim().min(1).max(1024)).min(1).max(8))
 }).strict();
 
+const chatScope = z.object({
+  agentId: z.string().trim().min(1).max(128),
+  conversationId: z.string().uuid().transform((value) => value.toLowerCase()).optional()
+}).strict().optional();
+
 const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.enum(["approve", "deny"]), itemId: z.string().trim().min(1).max(512) }),
-  z.object({ action: z.literal("answer"), itemId: z.string().trim().min(1).max(512), answers: answerSchema }),
-  z.object({ action: z.literal("accept"), itemId: z.string().trim().min(1).max(512), mode: z.enum(["worktree", "local", "cloud", "session"]).optional(), cloudProfileId: z.string().trim().min(1).max(128).optional() }),
-  z.object({ action: z.literal("dismiss"), itemId: z.string().trim().min(1).max(512) })
+  z.object({ action: z.enum(["approve", "deny"]), itemId: z.string().trim().min(1).max(512), chat: chatScope }),
+  z.object({ action: z.literal("answer"), itemId: z.string().trim().min(1).max(512), answers: answerSchema, chat: chatScope }),
+  z.object({ action: z.literal("accept"), itemId: z.string().trim().min(1).max(512), mode: z.enum(["worktree", "local", "cloud", "session"]).optional(), cloudProfileId: z.string().trim().min(1).max(128).optional(), chat: chatScope }),
+  z.object({ action: z.literal("dismiss"), itemId: z.string().trim().min(1).max(512), chat: chatScope })
 ]);
 
 export async function POST(request: Request) {
@@ -39,26 +45,32 @@ export async function POST(request: Request) {
   const parsed = parseAttentionId(input.itemId);
   if (!parsed) return NextResponse.json({ error: "Unknown Human Control item." }, { status: 404 });
 
-  const permissionName = parsed.kind === "openclaw" ? "security.manage" : "runtime.inspect";
+  const ownerDecision = parsed.kind === "openclaw" || Boolean(input.chat);
+  const permissionName = ownerDecision ? "security.manage" : "runtime.inspect";
   const permission = await requireAgentOsProductPermission(request, permissionName);
   if ("response" in permission) return permission.response;
-  if (parsed.kind === "openclaw" && !requireOwnerProductPermission(permission.actor, "security.manage")) {
+  if (ownerDecision && !requireOwnerProductPermission(permission.actor, "security.manage")) {
     return NextResponse.json({ error: "An instance owner must decide this OpenClaw change." }, { status: 403 });
   }
+  if (input.chat && input.action === "accept") input = { ...input, mode: "session", cloudProfileId: undefined };
 
   // Native approval/question collections are Gateway-wide. Confirm the item
   // is present within the trusted operator boundary before allowing a mutation.
   try {
     const snapshot = await getMissionControlSnapshot();
-    const inbox = await getHumanControlInbox({
+    const chat = input.chat;
+    const manager = chat ? snapshot.agents.find((agent) => agent.id === chat.agentId) : undefined;
+    const items = chat
+      ? manager ? await listWorkspaceManagerChatAttention(manager, permission.actor.actorId, chat.conversationId) : []
+      : (await getHumanControlInbox({
       snapshot,
       ...(parsed.kind === "openclaw" ? { directChatActorId: permission.actor.actorId, capabilities: [] } : {})
-    });
-    const item = inbox.items.find((item) => item.id === input.itemId && item.status === "pending");
+    })).items;
+    const item = items.find((item) => item.id === input.itemId && item.status === "pending");
     if (!item) {
       return NextResponse.json({ error: "Human Control item was not found." }, { status: 404 });
     }
-    if (parsed.kind === "openclaw" && !item.availableActions.some((action) => action.id === input.action)) {
+    if (!item.availableActions.some((action) => action.id === input.action)) {
       return NextResponse.json({ error: "OpenClaw did not offer this decision." }, { status: 400 });
     }
   } catch {
@@ -80,6 +92,9 @@ export async function POST(request: Request) {
     productPermission: permissionName
   });
   if ("response" in preflight) return preflight.response;
+  if (preflight.actor.actorId !== permission.actor.actorId) {
+    return NextResponse.json({ error: "The active operator changed. Reopen this conversation." }, { status: 403 });
+  }
 
   try {
     const result = await resolveAttentionItem(

@@ -48,7 +48,7 @@ test("official transport sends the canonical AgentOS handshake and correlates re
     });
     assert.equal(params.role, "operator");
     assert.deepEqual(params.scopes, DEFAULT_OPERATOR_SCOPES);
-    assert.deepEqual(params.caps, ["agent-kind", "tool-events"]);
+    assert.deepEqual(params.caps, ["agent-kind", "tool-events", "task-suggestions"]);
     assert.deepEqual(params.auth, { token: "phase2-explicit-token" });
     assert.equal(params.device, undefined);
 

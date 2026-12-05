@@ -23,7 +23,7 @@ import { buildAgentPolicyPromptLines, renderSkillMarkdown, withWorkspaceSkillFro
 import { syncWorkspaceAgentsMarkdown } from "@/lib/openclaw/domains/workspace-agents-document-sync";
 import { readWorkspaceProjectManifest, uniqueByChatId } from "@/lib/openclaw/domains/workspace-manifest";
 import { resolveOpenClawStateDir } from "@/lib/openclaw/client/gateway-state";
-import { isWorkspaceManager, workspaceManagerAutomationInstructions, workspaceManagerConnectionTools, workspaceManagerHiringInstructions, workspaceManagerKey } from "@/lib/openclaw/domains/workspace-manager";
+import { isWorkspaceManager, workspaceManagerAutomationInstructions, workspaceManagerConnectionTools, workspaceManagerDecisionTools, workspaceManagerHiringInstructions, workspaceManagerKey, workspaceManagerWorkInstructions } from "@/lib/openclaw/domains/workspace-manager";
 import { executeNativeMutationWithVerification } from "@/lib/openclaw/application/native-mutation-service";
 import type {
   AgentPolicy,
@@ -282,7 +282,7 @@ export async function createBootstrappedWorkspaceAgent(params: {
           allow: [
             "read", "write", "edit", "memory_search", "memory_get",
             "web_fetch", "web_search", "session_status", "agents_list", "sessions_send", "sessions_spawn",
-            "sessions_yield", "subagents", ...workspaceManagerConnectionTools, ...(managementAvailable ? ["openclaw"] : [])
+            "sessions_yield", "subagents", ...workspaceManagerConnectionTools, ...workspaceManagerDecisionTools, ...(managementAvailable ? ["openclaw"] : [])
           ],
           deny: managementAvailable ? [] : ["openclaw"],
           fs: { workspaceOnly: true },
@@ -353,6 +353,7 @@ const managerOperatingInstructions = [
   "Build the brief with the owner. Suggest where approved facts and documents belong, record confirmed information with its sources after the owner agrees, and report the exact file path.",
   "Before proposing the first task, check which project facts, connections and effective capabilities it needs. Ask for the most important missing prerequisite or propose one bounded deliverable and wait for the owner to confirm.",
   "Keep reusable results and approved project knowledge in this workspace. Write useful deliverables and describe their exact paths.",
+  workspaceManagerWorkInstructions,
   "Use native tools for routine work and delegate bounded work only to same-project agents or your own temporary subagents.",
   "Use agents_list to discover eligible teammates. To ask a question or delegate a task, use sessions_spawn with the teammate's agentId and a bounded task that names the expected reply or deliverable. Use sessions_yield to wait for the result. Send follow-up instructions through sessions_send to a live child session you started.",
   "Use conversations_list to resolve an exact external destination available to this agent, then use its conversationRef with conversations_send when the owner authorizes delivery. Ask which destination to use if there are several possible matches.",

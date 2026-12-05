@@ -11,6 +11,7 @@ export type AgentChatMessage = {
   runId?: string | null;
   submissionId?: string | null;
   messageSeq?: number | null;
+  deliverables?: Array<{ path: string; href: string }>;
   localAction?: boolean;
 };
 

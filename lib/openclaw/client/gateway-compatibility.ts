@@ -364,9 +364,9 @@ export const OPENCLAW_GATEWAY_COMPATIBILITY_OPERATIONS: OpenClawGatewayCompatibi
     ],
     events: ["task.suggestion"],
     fallbackAllowed: false,
-    recovery: "OpenClaw owns ephemeral task suggestions and their acceptance modes. AgentOS currently exposes this surface for capability discovery only.",
+    recovery: "Review native proposals in the source conversation or Suggested work when the Gateway supports task suggestions.",
     baseline: "optional",
-    productIntegration: "discovery-only",
+    productIntegration: "integrated",
     productIntegratedMethods: ["taskSuggestions.list", "taskSuggestions.accept", "taskSuggestions.dismiss"]
   },
   {

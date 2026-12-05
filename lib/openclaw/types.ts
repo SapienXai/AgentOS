@@ -1216,6 +1216,7 @@ export type AttentionItem = {
   updatedAt: string | null;
   availableActions: AttentionAction[];
   status: "pending" | "resolved" | "unavailable";
+  proposal?: { prompt: string };
   question?: Array<{
     questionId: string;
     text: string;

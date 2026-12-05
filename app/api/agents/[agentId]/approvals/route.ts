@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { listWorkspaceManagerChatApprovals } from "@/lib/openclaw/application/human-control-inbox-service";
+import { listWorkspaceManagerChatAttention } from "@/lib/openclaw/application/human-control-inbox-service";
 import { getMissionControlSnapshot } from "@/lib/openclaw/application/mission-control-service";
-import { buildDirectAgentChatSessionKey } from "@/lib/openclaw/domains/agent-chat-sessions";
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { requireAgentOsProductPermission, requireOwnerProductPermission } from "@/lib/security/agentos-product-authorization";
 import { redactSecrets } from "@/lib/security/redaction";
@@ -28,12 +27,9 @@ export async function GET(request: Request, context: { params: Promise<{ agentId
     const snapshot = await getMissionControlSnapshot();
     const manager = snapshot.agents.find((agent) => agent.id === agentId && isWorkspaceManager(agent));
     if (!manager) return NextResponse.json({ items: [] }, { headers });
-    const sessionKey = buildDirectAgentChatSessionKey(
-      { id: manager.id, workspaceId: manager.workspacePath }, permission.actor.actorId, conversation.data
-    );
-    const items = await listWorkspaceManagerChatApprovals(manager, sessionKey, permission.actor.actorId);
+    const items = await listWorkspaceManagerChatAttention(manager, permission.actor.actorId, conversation.data);
     return NextResponse.json(redactSecrets({ items }), { headers });
   } catch {
-    return NextResponse.json({ error: "OpenClaw approvals are unavailable." }, { status: 503, headers });
+    return NextResponse.json({ error: "OpenClaw conversation actions are unavailable." }, { status: 503, headers });
   }
 }

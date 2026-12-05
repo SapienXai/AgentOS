@@ -5109,6 +5109,7 @@ export function MissionControlShell({
             onSnapshotChange={setSnapshot}
             onConfigureAgentCapabilities={handleConfigureAgentCapabilities}
             onConnectModelProvider={openAgentModelProvider}
+            onConnectAgentApps={(agent) => openAgentConnections(agent.workspaceId, agent.id)}
             collapsed={!isInspectorOpen}
             onToggleCollapsed={() => setIsInspectorOpen((current) => !current)}
             onSelectScope={selectInspectorScope}
