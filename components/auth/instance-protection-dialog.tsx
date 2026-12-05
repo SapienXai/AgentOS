@@ -101,7 +101,7 @@ export function InstanceProtectionDialog({ open, onOpenChange }: {
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
-        <DialogContent className="max-w-[620px] gap-0 overflow-hidden rounded-2xl p-0">
+        <DialogContent className="max-w-[620px] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-2xl p-0">
           <div className="border-b border-border/70 bg-muted/20 px-5 py-4 pr-14">
             <DialogHeader className="space-y-0">
               <div className="flex items-center gap-3">
@@ -120,7 +120,7 @@ export function InstanceProtectionDialog({ open, onOpenChange }: {
           {loading || !status ? (
             <div className="flex items-center justify-center gap-2 px-5 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading protection settings…</div>
           ) : (
-            <form onSubmit={submit} className="space-y-4 px-5 py-4">
+            <form onSubmit={submit} className="min-h-0 space-y-4 overflow-y-auto overscroll-y-contain px-5 py-4">
               {!status.protectionEnabled ? (
                 <>
                   <section className="flex items-center justify-between gap-4 rounded-xl border border-border/80 bg-muted/35 px-3.5 py-3">

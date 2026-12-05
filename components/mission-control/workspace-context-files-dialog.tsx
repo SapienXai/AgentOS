@@ -348,7 +348,7 @@ export function WorkspaceContextFilesDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(780px,calc(100vh-48px))] max-w-[min(1120px,calc(100vw-32px))] flex-col gap-0 overflow-hidden rounded-[24px] border-border bg-popover p-0 text-popover-foreground dark:border-white/10 dark:bg-slate-950 dark:text-white">
+      <DialogContent className="flex h-[min(780px,calc(100dvh-48px))] max-w-[min(1120px,calc(100vw-32px))] flex-col gap-0 overflow-hidden rounded-[24px] border-border bg-popover p-0 text-popover-foreground dark:border-white/10 dark:bg-slate-950 dark:text-white">
         <DialogHeader className="border-b border-border px-6 py-5 dark:border-white/10">
           <DialogTitle className="text-lg">OpenClaw Workspace Files</DialogTitle>
           <DialogDescription className="truncate">

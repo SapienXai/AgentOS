@@ -114,7 +114,7 @@ export function OpenClawAppConnectDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={cn(
-        "w-[calc(100vw-1.5rem)] max-w-[720px] gap-0 overflow-hidden rounded-[22px] p-0 shadow-2xl",
+        "w-[calc(100vw-1.5rem)] max-w-[720px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-[22px] p-0 shadow-2xl",
         surfaceTheme === "dark" && "border-white/10 bg-[#0b1220] text-white"
       )}>
         <DialogHeader className={cn("border-b px-5 py-4 pr-12", surfaceTheme === "dark" ? "border-white/10" : "border-border/70")}>
@@ -130,7 +130,7 @@ export function OpenClawAppConnectDialog({
           </div>
         </DialogHeader>
 
-        <div className="max-h-[calc(100vh-10rem)] overflow-y-auto px-5 py-4">
+        <div className="min-h-0 overflow-y-auto overscroll-y-contain px-5 py-4">
           <PairingProgress status={status} surfaceTheme={surfaceTheme} />
 
           {status === "idle" || isWorking ? (

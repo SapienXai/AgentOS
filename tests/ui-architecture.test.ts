@@ -126,6 +126,18 @@ test("the canonical dialog shell protects responsive and scroll contracts", asyn
   assert.match(skill, /one deliberate scroll owner/);
 });
 
+test("Telegram permissions use a bounded scrolling body with actions outside it", async () => {
+  const [permissions, primitive] = await Promise.all([
+    readProjectFile("components/operations/agents/telegram-group-permissions-dialog.tsx"),
+    readProjectFile("components/ui/dialog.tsx")
+  ]);
+
+  assert.match(permissions, /<MissionControlDialogShell/);
+  assert.match(permissions, /footer=\{[\s\S]*Save permissions/);
+  assert.match(permissions, /safe-area-inset-bottom/);
+  assert.match(primitive, /max-h-\[calc\(100dvh-1\.5rem\)\][\s\S]*overflow-y-auto overscroll-y-contain/);
+});
+
 test("repeated status surface mappings use the shared visual helper", async () => {
   const source = await readProjectFile("components/mission-control/surface-visual-tones.ts");
 

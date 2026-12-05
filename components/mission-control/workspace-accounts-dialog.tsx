@@ -235,31 +235,33 @@ export function WorkspaceAccountsDialog({
           if (!nextOpen && !repairBusy) setRepairPreview(null);
         }}
       >
-        <DialogContent className="h-dvh max-h-dvh w-screen max-w-none flex-col overflow-hidden rounded-none border-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] sm:h-auto sm:w-auto sm:max-w-2xl sm:rounded-lg sm:border">
+        <DialogContent className="h-dvh max-h-dvh w-screen max-w-none grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-none border-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] sm:h-auto sm:max-h-[calc(100dvh-1.5rem)] sm:w-auto sm:max-w-2xl sm:rounded-lg sm:border">
           <DialogHeader className="pr-10">
             <DialogTitle>Apply OpenClaw binding repair</DialogTitle>
             <DialogDescription>Confirm the previewed repair before AgentOS writes a bounded OpenClaw config patch.</DialogDescription>
           </DialogHeader>
-          <div className="rounded-xl border border-amber-300/35 bg-amber-50/70 p-3 dark:border-amber-300/20 dark:bg-amber-400/[0.07]">
-            <div className="flex items-start gap-2.5">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-200" />
-              <p className="text-xs leading-5 text-amber-900/80 dark:text-amber-100/80">AgentOS writes a redacted backup before changing only the approved OpenClaw config paths shown here.</p>
+          <div className="min-h-0 space-y-3 overflow-y-auto overscroll-y-contain">
+            <div className="rounded-xl border border-amber-300/35 bg-amber-50/70 p-3 dark:border-amber-300/20 dark:bg-amber-400/[0.07]">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-200" />
+                <p className="text-xs leading-5 text-amber-900/80 dark:text-amber-100/80">AgentOS writes a redacted backup before changing only the approved OpenClaw config paths shown here.</p>
+              </div>
             </div>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <RepairMetric label="Bindings added" value={String(repairPreview?.addedBindingCount ?? 0)} />
-            <RepairMetric label="Bindings removed" value={String(repairPreview?.removedBindingCount ?? 0)} />
-          </div>
-          <div className="rounded-xl border border-border bg-muted/20 p-3">
-            <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Preview audit</p>
-            <p className="mt-1 break-all font-mono text-[11px] leading-5 text-foreground">{repairPreview?.auditId ?? "unknown"}</p>
-          </div>
-          <div className="rounded-xl border border-border bg-muted/20 p-3">
-            <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Approved config paths</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {(repairPreview?.restorePlan?.configPaths ?? []).length > 0
-                ? repairPreview?.restorePlan?.configPaths.map((configPath) => <Badge key={configPath} variant="muted" className="h-6 rounded-full px-2 text-[10px]">{configPath}</Badge>)
-                : <Badge variant="muted" className="h-6 rounded-full px-2 text-[10px]">no config changes</Badge>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <RepairMetric label="Bindings added" value={String(repairPreview?.addedBindingCount ?? 0)} />
+              <RepairMetric label="Bindings removed" value={String(repairPreview?.removedBindingCount ?? 0)} />
+            </div>
+            <div className="rounded-xl border border-border bg-muted/20 p-3">
+              <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Preview audit</p>
+              <p className="mt-1 break-all font-mono text-[11px] leading-5 text-foreground">{repairPreview?.auditId ?? "unknown"}</p>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/20 p-3">
+              <p className="text-[10px] uppercase tracking-[0.16em] text-muted-foreground">Approved config paths</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {(repairPreview?.restorePlan?.configPaths ?? []).length > 0
+                  ? repairPreview?.restorePlan?.configPaths.map((configPath) => <Badge key={configPath} variant="muted" className="h-6 rounded-full px-2 text-[10px]">{configPath}</Badge>)
+                  : <Badge variant="muted" className="h-6 rounded-full px-2 text-[10px]">no config changes</Badge>}
+              </div>
             </div>
           </div>
           <DialogFooter className="pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-0">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronRight, Clock3, LoaderCircle, Search, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -111,6 +111,7 @@ export function TelegramKnownGroupsPanel({
   const [findError, setFindError] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<TelegramKnownGroup[]>([]);
   const [permissionsGroup, setPermissionsGroup] = useState<TelegramKnownGroup | null>(null);
+  const permissionsTrigger = useRef<HTMLButtonElement | null>(null);
   const [permissionSummaries, setPermissionSummaries] = useState<Record<string, TelegramGroupPermissionSummary>>({});
   const [broadcasts, setBroadcasts] = useState<Record<string, TelegramGroupBroadcast | null>>({});
   const [broadcastDrafts, setBroadcastDrafts] = useState<Record<string, BroadcastDraft>>({});
@@ -444,7 +445,10 @@ export function TelegramKnownGroupsPanel({
             onBroadcastDraftChange={(nextDraft) => setBroadcastDrafts((current) => ({ ...current, [groupKey(group)]: nextDraft }))}
             onSaveBroadcast={() => void updateGroupBroadcast(group)}
             onConnect={() => void connectGroup(group)}
-            onOpenPermissions={() => setPermissionsGroup(group)}
+            onOpenPermissions={(event) => {
+              permissionsTrigger.current = event.currentTarget;
+              setPermissionsGroup(group);
+            }}
           />)}
         </div>
       ) : null}
@@ -505,6 +509,11 @@ export function TelegramKnownGroupsPanel({
         agentId={agentId}
         agentLabel={agentLabel}
         surfaceTheme={surfaceTheme}
+        onCloseAutoFocus={(event) => {
+          if (!permissionsTrigger.current?.isConnected) return;
+          event.preventDefault();
+          permissionsTrigger.current.focus({ preventScroll: true });
+        }}
         onSaved={async () => {
           await loadGroups();
           await onConnected?.();
@@ -543,7 +552,7 @@ function KnownGroupRow({
   onBroadcastDraftChange: (draft: BroadcastDraft) => void;
   onSaveBroadcast: () => void;
   onConnect: () => void;
-  onOpenPermissions: () => void;
+  onOpenPermissions: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const key = groupKey(group);
   const explicitBinding = group.bindingMatch === "exact";

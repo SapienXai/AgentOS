@@ -148,7 +148,7 @@ export function MissionControlDialogShell({
           </div>
         </DialogHeader>
 
-        <div key={bodyKey} className={cn("min-h-0 overflow-y-auto px-4 py-3", isWorkerProfile && "bg-[linear-gradient(180deg,rgba(255,255,255,0.018),transparent_24%)]", bodyClassName)}>{children}</div>
+        <div key={bodyKey} className={cn("min-h-0 overflow-y-auto overscroll-y-contain px-4 py-3", isWorkerProfile && "bg-[linear-gradient(180deg,rgba(255,255,255,0.018),transparent_24%)]", bodyClassName)}>{children}</div>
 
         {footer ? (
           <DialogFooter className={cn("gap-0 border-t px-4 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5 sm:py-1.5", isWorkerProfile && "px-5 sm:px-7 sm:py-2", isLight ? "border-[#e7dfd4]" : "border-white/[0.07]", footerClassName)}>

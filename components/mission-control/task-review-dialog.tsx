@@ -221,7 +221,7 @@ export function TaskReviewDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           className={cn(
-            "w-[calc(100vw-24px)] max-w-[680px] gap-0 overflow-hidden rounded-[20px] border p-0",
+            "w-[calc(100vw-24px)] max-w-[680px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-[20px] border p-0",
             isLight
               ? "border-slate-200 bg-white text-slate-950 shadow-[0_20px_65px_rgba(15,23,42,0.2)]"
               : "border-white/[0.1] bg-slate-950 text-white shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
@@ -248,7 +248,7 @@ export function TaskReviewDialog({
             </div>
           </div>
 
-          <div className="space-y-3 px-5 py-4">
+          <div className="min-h-0 space-y-3 overflow-y-auto overscroll-y-contain px-5 py-4">
             <section className={cn("rounded-[14px] border px-3.5 py-3", incompleteRun ? isLight ? "border-amber-200 bg-amber-50" : "border-amber-300/20 bg-amber-400/[0.08]" : isLight ? "border-slate-200 bg-slate-50" : "border-white/[0.08] bg-white/[0.035]")}>
               <p className={cn("text-[10px] font-semibold uppercase tracking-[0.16em]", incompleteRun ? "text-amber-700" : isLight ? "text-slate-500" : "text-slate-400")}>What needs review</p>
               <p className={cn("mt-1.5 text-[13px] leading-5", isLight ? "text-slate-800" : "text-slate-100")}>{reviewReason}</p>
@@ -257,7 +257,7 @@ export function TaskReviewDialog({
             <div className="grid gap-3 sm:grid-cols-2">
               <section className={cn("min-w-0 rounded-[14px] border p-3.5", isLight ? "border-slate-200 bg-white" : "border-white/[0.08] bg-white/[0.025]")}>
                 <p className={cn("text-[10px] font-semibold uppercase tracking-[0.16em]", isLight ? "text-slate-500" : "text-slate-400")}>Last captured output</p>
-                <div className="mt-2 max-h-[132px] overflow-y-auto pr-1">
+                <div className="mt-2">
                   <InteractiveContent
                     text={capturedOutput || "No assistant output was captured before the run stopped."}
                     className={cn("text-[12.5px] leading-5", isLight ? "text-slate-700" : "text-slate-200")}
@@ -304,7 +304,7 @@ export function TaskReviewDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           className={cn(
-            "w-[calc(100vw-24px)] max-w-[620px] gap-0 overflow-hidden rounded-[22px] border p-0",
+            "w-[calc(100vw-24px)] max-w-[620px] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-[22px] border p-0",
             isLight
               ? "border-slate-200 bg-white text-slate-950 shadow-[0_20px_65px_rgba(15,23,42,0.2)]"
               : "border-white/[0.1] bg-slate-950 text-white shadow-[0_24px_80px_rgba(0,0,0,0.45)]"
@@ -334,7 +334,7 @@ export function TaskReviewDialog({
             </div>
           </div>
 
-          <div className="max-h-[calc(100dvh-190px)] space-y-4 overflow-y-auto px-5 py-4">
+          <div className="min-h-0 space-y-4 overflow-y-auto overscroll-y-contain px-5 py-4">
             <section>
               <p className={cn("text-[10px] font-semibold uppercase tracking-[0.17em]", isLight ? "text-slate-500" : "text-slate-400")}>What happened</p>
               <p className={cn("mt-1.5 text-[13px] leading-5", isLight ? "text-slate-800" : "text-slate-100")}>{issueSummary}</p>
