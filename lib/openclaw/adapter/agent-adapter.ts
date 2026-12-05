@@ -121,6 +121,7 @@ function dedupeLegacyAgentPayloads(agents: AgentPayload, openClawStateRootPath: 
     for (const candidate of group) {
       if (
         workspaceManagedAgents.includes(candidate) ||
+        (candidate.createdVia === "agent" && candidate.creatorAgentId) ||
         !isGlobalStateAgentDir(candidate, openClawStateRootPath)
       ) {
         continue;

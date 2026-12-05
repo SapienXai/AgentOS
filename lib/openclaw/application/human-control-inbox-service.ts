@@ -1,6 +1,7 @@
 import "server-only";
 
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
+import { isOwnedDirectAgentChatSession } from "@/lib/openclaw/domains/agent-chat-sessions";
 import { getMissionControlSnapshot } from "@/lib/openclaw/application/mission-control-service";
 import {
   getWorkerEffectiveCapabilities
@@ -50,6 +51,7 @@ export type CapabilityAttentionRelevance = {
 };
 
 export type HumanControlInboxOptions = HumanControlInboxFilter & {
+  directChatActorId?: string;
   adapter?: OpenClawAdapter;
   snapshot?: MissionControlSnapshot;
   capabilities?: CapabilityAttentionCandidate[];
@@ -95,7 +97,7 @@ export async function getHumanControlInbox(options: HumanControlInboxOptions = {
   const nativeItems = [
     ...projectApprovalRecords(readApprovalRecords(execResult), "exec", agents, tasks),
     ...projectApprovalRecords(readApprovalRecords(pluginResult), "plugin", agents, tasks),
-    ...(openClawApprovals ? projectApprovalRecords(readApprovalRecords(openClawApprovals), "openclaw", agents, tasks) : []),
+    ...(openClawApprovals ? projectApprovalRecords(readApprovalRecords(openClawApprovals), "openclaw", agents, tasks, options.directChatActorId) : []),
     ...projectQuestionRecords(readQuestionRecords(questionResult), agents, tasks),
     ...projectSuggestedWork(snapshot),
     ...projectRuntimeAttention(snapshot, agents)
@@ -111,7 +113,7 @@ export async function getHumanControlInbox(options: HumanControlInboxOptions = {
     ...projectCapabilityAttention(capabilityResolution.candidates)
   ];
   const filtered = filterAttentionItems(
-    dedupeAttentionItems(items.filter((item) => isAttentionItemVisibleToSnapshot(item, snapshot))),
+    dedupeAttentionItems(items.filter((item) => isAttentionItemVisibleToSnapshot(item, snapshot, options.directChatActorId))),
     options
   );
   const issues = [
@@ -216,10 +218,11 @@ export function projectApprovalRecords(
   records: NativeApprovalRecord[],
   kind: NativeApprovalKind,
   agents: OpenClawAgent[],
-  tasks: TaskRecord[]
+  tasks: TaskRecord[],
+  directChatActorId?: string
 ): AttentionItem[] {
   return records
-    .map((record) => projectApprovalRecord(record, kind, agents, tasks))
+    .map((record) => projectApprovalRecord(record, kind, agents, tasks, directChatActorId))
     .filter((item): item is AttentionItem => Boolean(item));
 }
 
@@ -227,7 +230,8 @@ export function projectApprovalRecord(
   record: NativeApprovalRecord,
   kind: NativeApprovalKind,
   agents: OpenClawAgent[] = [],
-  tasks: TaskRecord[] = []
+  tasks: TaskRecord[] = [],
+  directChatActorId?: string
 ): AttentionItem | null {
   if (!record.id || !isActionableApprovalRecord(record)) return null;
   const request = record.request ?? {};
@@ -235,9 +239,14 @@ export function projectApprovalRecord(
   const workerLabel = resolveWorkerLabel(agentId, agents);
   const sessionKey = readString(request.sessionKey);
   const task = findTaskForSession(tasks, sessionKey);
-  if (kind === "openclaw" && (!task || !agentId || task.primaryAgentId !== agentId || !agents.some((agent) =>
-    agent.id === agentId && isWorkspaceManager(agent)
-  ))) return null;
+  if (kind === "openclaw") {
+    const manager = agents.find((agent) => agent.id === agentId && isWorkspaceManager(agent));
+    if (!manager) return null;
+    const ownedChat = directChatActorId && sessionKey && isOwnedDirectAgentChatSession(
+      sessionKey, { id: manager.id, workspaceId: manager.workspacePath }, directChatActorId
+    );
+    if (task?.primaryAgentId !== manager.id && !ownedChat) return null;
+  }
   const allowedDecisions = readStringArray(request.allowedDecisions).filter((decision): decision is string =>
     APPROVAL_DECISIONS.includes(decision as (typeof APPROVAL_DECISIONS)[number])
   );
@@ -520,7 +529,13 @@ export function dedupeAttentionItems(items: AttentionItem[]): AttentionItem[] {
  * references must be reconciled against the already visible snapshot before
  * they enter a user-facing inbox.
  */
-export function isAttentionItemVisibleToSnapshot(item: AttentionItem, snapshot: MissionControlSnapshot) {
+export function isAttentionItemVisibleToSnapshot(item: AttentionItem, snapshot: MissionControlSnapshot, directChatActorId?: string) {
+  if (item.source.kind === "openclaw.approval" && directChatActorId && item.source.sessionKey && !item.source.taskId) {
+    const manager = snapshot.agents.find((agent) => agent.id === item.worker.id && isWorkspaceManager(agent));
+    return Boolean(manager && isOwnedDirectAgentChatSession(
+      item.source.sessionKey, { id: manager.id, workspaceId: manager.workspacePath }, directChatActorId
+    ));
+  }
   const visibleTaskIds = new Set(snapshot.tasks.map((task) => task.id));
   const visibleAgentIds = new Set(snapshot.agents.map((agent) => agent.id));
   const visibleSessionKeys = new Set(snapshot.tasks.flatMap((task) => [task.key, ...task.sessionIds, resolveTaskSessionKeyForAttention(task)].filter((value): value is string => Boolean(value))));
@@ -700,6 +715,13 @@ async function listOpenClawApprovals(adapter: OpenClawAdapter, options: OpenClaw
   });
   if (!Array.isArray(approvals)) throw new Error("OpenClaw did not return its pending system approvals.");
   return { approvals };
+}
+
+export async function listWorkspaceManagerChatApprovals(agent: OpenClawAgent, sessionKey: string, actorId: string) {
+  if (!isWorkspaceManager(agent)) return [];
+  const result = await listOpenClawApprovals(getOpenClawAdapter());
+  return projectApprovalRecords(readApprovalRecords({ status: "fulfilled", value: result }), "openclaw", [agent], [], actorId)
+    .filter((item) => item.source.sessionKey === sessionKey);
 }
 
 function readApprovalRecords(result: PromiseSettledResult<OpenClawExecApprovalListPayload | OpenClawGatewaySurfacePayload>): NativeApprovalRecord[] {

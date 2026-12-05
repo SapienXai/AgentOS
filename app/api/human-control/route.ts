@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getHumanControlInbox } from "@/lib/openclaw/application/human-control-inbox-service";
-import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
+import { requireAgentOsProductPermission, requireOwnerProductPermission } from "@/lib/security/agentos-product-authorization";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 
 export const runtime = "nodejs";
@@ -31,7 +31,10 @@ export async function GET(request: Request) {
   }
 
   try {
-    const inbox = await getHumanControlInbox(parsed.data);
+    const inbox = await getHumanControlInbox({
+      ...parsed.data,
+      directChatActorId: requireOwnerProductPermission(permission.actor, "security.manage") ? permission.actor.actorId : undefined
+    });
     return NextResponse.json(redactSecrets(inbox), {
       headers: { "Cache-Control": "no-store" }
     });

@@ -19,8 +19,9 @@ import {
   preserveQuestionAnswers,
   shouldScheduleHumanControlRefresh
 } from "@/components/operations/human-control-inbox.utils";
-import type { AttentionItem, EffectiveCapability, MissionControlSnapshot, TaskRecord } from "@/lib/openclaw/types";
+import type { AttentionItem, EffectiveCapability, MissionControlSnapshot, OpenClawAgent, TaskRecord } from "@/lib/openclaw/types";
 import { OPENCLAW_GATEWAY_COMPATIBILITY_OPERATIONS } from "@/lib/openclaw/client/gateway-compatibility";
+import { buildDirectAgentChatSessionKey } from "@/lib/openclaw/domains/agent-chat-sessions";
 
 const agent = { id: "worker-1", name: "Backend Engineer" } as never;
 const task = {
@@ -146,6 +147,33 @@ test("projects a native system change only for its exact Workspace Manager task 
   assert.equal(projectApprovalRecord(record, "openclaw", managers, []), null);
   assert.equal(projectApprovalRecord({ ...record, expiresAtMs: Date.now() - 1 }, "openclaw", managers, [managerTask]), null);
   assert.equal(projectApprovalRecord({ ...record, request: { ...record.request, allowedDecisions: [] } }, "openclaw", managers, [managerTask]), null);
+});
+
+test("a native Manager chat approval belongs only to the owner's exact conversation", async () => {
+  const manager = { id: "project-workspace-manager", name: "Workspace Manager", workspacePath: "/projects/project" } as OpenClawAgent;
+  const agent = { id: "project-workspace-manager", workspaceId: "/projects/project" };
+  const sessionKey = buildDirectAgentChatSessionKey(agent, "owner-a", "00000000-0000-4000-8000-000000000000");
+  const record = {
+    id: "manager-hire",
+    request: {
+      agentId: agent.id,
+      sessionKey,
+      description: "create agent project-researcher with workspace /projects/project",
+      allowedDecisions: ["allow-once", "deny"]
+    }
+  };
+  assert.equal(projectApprovalRecord(record, "openclaw", [manager], [], "owner-a")?.source.sessionKey, sessionKey);
+  assert.equal(projectApprovalRecord(record, "openclaw", [manager], [], "owner-b"), null);
+  assert.equal(projectApprovalRecord(record, "openclaw", [manager], []), null);
+  const inboxOptions = {
+    snapshot: snapshot({ agents: [manager], tasks: [] }),
+    adapter: { call: async () => [record] } as never,
+    capabilities: []
+  };
+  assert.deepEqual((await getHumanControlInbox({ ...inboxOptions, directChatActorId: "owner-a" })).items.map((item) => item.id),
+    ["approval:openclaw:manager-hire"]);
+  assert.deepEqual((await getHumanControlInbox({ ...inboxOptions, directChatActorId: "owner-b" })).items, []);
+  assert.equal(projectApprovalRecord({ ...record, request: { ...record.request, sessionKey: `${sessionKey}:extra` } }, "openclaw", [manager], [], "owner-a"), null);
 });
 
 test("Gateway-wide Human Control records are filtered to visible workers", async () => {

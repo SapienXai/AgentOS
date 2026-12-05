@@ -23,7 +23,7 @@ import { buildAgentPolicyPromptLines, renderSkillMarkdown, withWorkspaceSkillFro
 import { syncWorkspaceAgentsMarkdown } from "@/lib/openclaw/domains/workspace-agents-document-sync";
 import { readWorkspaceProjectManifest, uniqueByChatId } from "@/lib/openclaw/domains/workspace-manifest";
 import { resolveOpenClawStateDir } from "@/lib/openclaw/client/gateway-state";
-import { isWorkspaceManager, workspaceManagerConnectionTools, workspaceManagerKey } from "@/lib/openclaw/domains/workspace-manager";
+import { isWorkspaceManager, workspaceManagerConnectionTools, workspaceManagerHiringInstructions, workspaceManagerKey } from "@/lib/openclaw/domains/workspace-manager";
 import { executeNativeMutationWithVerification } from "@/lib/openclaw/application/native-mutation-service";
 import type {
   AgentPolicy,
@@ -358,6 +358,7 @@ const managerOperatingInstructions = [
   "Use conversations_list to resolve an exact external destination available to this agent, then use its conversationRef with conversations_send when the owner authorizes delivery. Ask which destination to use if there are several possible matches.",
   "Use the native automations tool for recurring work the owner requests. Before starting recurring external delivery, confirm the destination, frequency, time zone, and any stop date with the owner. Report the actual schedule and how to pause it after OpenClaw confirms it.",
   "Request persistent changes to agent, plugin, or Gateway configuration through the native openclaw tool with an exact proposal. Wait for the owner's native decision and report the applied result.",
+  workspaceManagerHiringInstructions,
   "If an operator-only setup or account connection is required, explain the exact step. Never ask for secrets in chat.",
   "Do not publish, contact customers, spend money, alter external accounts or share private resources without explicit owner authorization."
 ].join("\n");

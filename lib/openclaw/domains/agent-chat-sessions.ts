@@ -44,6 +44,16 @@ export function buildDirectAgentChatSessionKey(
   return conversationId ? `${key}:${conversationId}` : key;
 }
 
+export function isOwnedDirectAgentChatSession(
+  sessionKey: string,
+  agent: { id: string; workspaceId: string },
+  actorId: string
+) {
+  const key = buildDirectAgentChatSessionKey(agent, actorId);
+  return sessionKey === key || (sessionKey.startsWith(`${key}:`) &&
+    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionKey.slice(key.length + 1)));
+}
+
 export function directAgentChatSubmissionId(sessionKey: string, submissionId: string) {
   const scope = createHash("sha256").update(sessionKey).digest("hex").slice(0, 32);
   return `${scope}.${submissionId}`;

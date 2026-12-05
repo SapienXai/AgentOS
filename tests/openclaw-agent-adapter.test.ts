@@ -91,6 +91,21 @@ test("agent adapter suppresses legacy native-create duplicates in Gateway list s
   assert.deepEqual(agents.map((agent) => agent.id), ["workspace-sen-atlas"]);
 });
 
+test("a permanent teammate created by a Manager keeps its own canvas identity", () => {
+  const workspace = "/Users/example/project";
+  const agents = buildAgentPayloadsFromGatewayList(
+    { agents: [
+      { id: "reviewer-existing", name: "Reviewer", workspace },
+      { id: "reviewer-hired", name: "Reviewer", workspace, createdVia: "agent", creatorAgentId: "project-workspace-manager" }
+    ] },
+    [{ id: "reviewer-existing", workspace, agentDir: `${workspace}/.openclaw/agents/reviewer-existing/agent` }],
+    "/Users/example/.openclaw"
+  );
+  assert.deepEqual(agents.map((agent) => agent.id), ["reviewer-existing", "reviewer-hired"]);
+  assert.equal(agents[1]?.workspace, workspace);
+  assert.equal(agents[1]?.creatorAgentId, "project-workspace-manager");
+});
+
 test("agent adapter keeps configured display name when Gateway reports id as name", () => {
   const agents = buildAgentPayloadsFromGatewayList(
     {

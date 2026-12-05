@@ -50,9 +50,16 @@ export async function POST(request: Request) {
   // is present within the trusted operator boundary before allowing a mutation.
   try {
     const snapshot = await getMissionControlSnapshot();
-    const inbox = await getHumanControlInbox({ snapshot });
-    if (!inbox.items.some((item) => item.id === input.itemId && item.status === "pending")) {
+    const inbox = await getHumanControlInbox({
+      snapshot,
+      ...(parsed.kind === "openclaw" ? { directChatActorId: permission.actor.actorId, capabilities: [] } : {})
+    });
+    const item = inbox.items.find((item) => item.id === input.itemId && item.status === "pending");
+    if (!item) {
       return NextResponse.json({ error: "Human Control item was not found." }, { status: 404 });
+    }
+    if (parsed.kind === "openclaw" && !item.availableActions.some((action) => action.id === input.action)) {
+      return NextResponse.json({ error: "OpenClaw did not offer this decision." }, { status: 400 });
     }
   } catch {
     return NextResponse.json({ error: "Human Control item could not be verified." }, { status: 503 });

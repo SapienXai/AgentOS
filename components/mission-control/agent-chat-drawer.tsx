@@ -41,6 +41,8 @@ import type { MissionControlSnapshot, AgentRecord } from "@/lib/agentos/contract
 import { redactSecretText } from "@/lib/security/redaction";
 import { cn } from "@/lib/utils";
 import { managerSetupTopics, type ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
+import { WorkspaceManagerApprovals } from "@/components/mission-control/workspace-manager-approvals";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 
 type ChatMessage = AgentChatMessage;
 
@@ -906,6 +908,10 @@ export function AgentChatDrawer({
         <p role="status" className="shrink-0 border-b border-border/70 px-4 py-2 text-sm text-muted-foreground sm:px-6">
           OpenClaw chat history is unavailable. Reopen this chat after the Gateway reconnects.
         </p>
+      ) : null}
+      {isVisible && !chatAccessDenied && isWorkspaceManager(agent) ? (
+        <WorkspaceManagerApprovals key={chatKey} agentId={agent.id} conversationId={conversationId}
+          active={runSnapshot.isRunning} onRefresh={onRefresh} />
       ) : null}
       <div className="relative min-h-0 flex-1">
         <div
