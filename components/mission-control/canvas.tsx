@@ -8,8 +8,10 @@ import {
   useNodesState
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Maximize2, Minus, Plus } from "lucide-react";
+import { CalendarClock, Maximize2, Minus, Plus } from "lucide-react";
+import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
 import { readBackgroundActivityVisibility, writeBackgroundActivityVisibility } from "@/components/mission-control/canvas.persistence";
 
 import {
@@ -55,7 +57,13 @@ import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
 import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
+import type { AutomationCard } from "@/lib/agentos/operations/types";
 import { cn } from "@/lib/utils";
+
+const CanvasAutomationDetails = dynamic(() => import("@/components/operations/operations/operations-jobs-page-content")
+  .then((module) => module.OperationsJobsPageContent), {
+  loading: () => <p role="status" className="p-4 text-sm text-muted-foreground">Loading automation…</p>
+});
 
 function frameCompactWorkspace(
   flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
@@ -219,6 +227,14 @@ export function MissionCanvas({
   const lastCanvasScopeKeyRef = useRef<string | null>(null);
   const lastComposerViewportResetNonceRef = useRef(composerViewportResetNonce);
   const relativeTimeReferenceMs = resolveRelativeTimeReferenceMs(snapshot.generatedAt);
+  const [automationDialog, setAutomationDialog] = useState<{ card: AutomationCard; opener: HTMLElement | null } | null>(null);
+  const openedAutomation = automationDialog?.card;
+  const openAutomation = useCallback((automation: AutomationCard) => {
+    setAutomationDialog({
+      card: automation,
+      opener: document.activeElement instanceof HTMLElement ? document.activeElement : null
+    });
+  }, [setAutomationDialog]);
   const [justCreatedTaskIds, setJustCreatedTaskIds] = useState<string[]>([]);
   const [elevatedAgentMenuId, setElevatedAgentMenuId] = useState<string | null>(null);
   const [focusTaskAnchor, setFocusTaskAnchor] = useState<FocusTaskAnchor | null>(null);
@@ -349,7 +365,8 @@ export function MissionCanvas({
     onManagerSetup,
     compactManagerCanvas,
     secureBrowserAccounts,
-    chromeRelayConnected
+    chromeRelayConnected,
+    openAutomation
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
@@ -416,7 +433,8 @@ export function MissionCanvas({
       onManagerSetup,
       compactManagerCanvas,
       secureBrowserAccounts,
-      chromeRelayConnected
+      chromeRelayConnected,
+      openAutomation
     );
     const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
     lastCanvasScopeKeyRef.current = canvasScopeKey;
@@ -436,6 +454,7 @@ export function MissionCanvas({
     accountAccessRules,
     secureBrowserAccounts,
     chromeRelayConnected,
+    openAutomation,
     activeWorkspaceId,
     focusedAgentId,
     recentCreatedAgentId,
@@ -875,7 +894,7 @@ export function MissionCanvas({
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={(_, node) => {
-          if (node.type === "surface-module" || node.type === "manager-action") {
+          if (node.type === "surface-module" || node.type === "manager-action" || node.type === "automation") {
             return;
           }
 
@@ -900,6 +919,20 @@ export function MissionCanvas({
         proOptions={{ hideAttribution: true }}
         className="h-full w-full rounded-[inherit]"
       />
+      {openedAutomation ? <MissionControlDialogShell open title={openedAutomation.name} icon={CalendarClock}
+        description={snapshot.agents.find((agent) => agent.id === openedAutomation.agentId)?.name ?? "OpenClaw automation"}
+        surfaceTheme={surfaceTheme} variant="quiet" contentClassName="sm:max-w-[640px]"
+        onOpenChange={(open) => { if (!open) setAutomationDialog(null); }}
+        onCloseAutoFocus={(event) => {
+          const opener = automationDialog?.opener;
+          if (!opener?.isConnected) return;
+          event.preventDefault();
+          opener.focus({ preventScroll: true });
+        }}>
+        <CanvasAutomationDetails key={openedAutomation.id} groupId={openedAutomation.id} snapshot={snapshot}
+          activeWorkspaceId={snapshot.agents.find((agent) => agent.id === openedAutomation.agentId)?.workspaceId ?? activeWorkspaceId}
+          workspaceSelectionReady surfaceTheme={surfaceTheme} refresh={async () => { await onRefresh?.(); }} />
+      </MissionControlDialogShell> : null}
       {managerListNodes.length > 0 ? (
         <details
           key={activeWorkspaceId ?? "manager-actions"}

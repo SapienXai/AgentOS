@@ -22,6 +22,11 @@ export type OperationJob = {
   automationId?: string | null;
   /** Exact OpenClaw cron job identity. Kept separate from the AgentOS key. */
   cronJobId?: string | null;
+  series?: { id: string; label: string | null; slot: string } | null;
+  configRevision?: string | null;
+  payloadKind?: string | null;
+  deliveryMode?: string | null;
+  reauthorizationRequired?: boolean;
   name: string;
   description: string | null;
   enabled: boolean;
@@ -97,6 +102,27 @@ export type OperationsSnapshot = {
   runs: OperationRun[];
   audit: OperationAuditEntry[];
   notices: Array<{ severity: "warning" | "error"; title: string; detail: string }>;
+};
+
+export type AutomationCard = {
+  id: string;
+  name: string;
+  agentId: string | null;
+  workspaceId: string | null;
+  count: number;
+  status: OperationJob["status"];
+  nextRunAt: string | null;
+};
+
+export type OperationUpdate = {
+  jobId: string;
+  expectedConfigRevision?: string;
+  trigger?: OperationTrigger;
+  name?: string;
+  description?: string;
+  prompt?: string;
+  model?: string | null;
+  thinking?: OperationJobInput["thinking"];
 };
 
 export type OperationJobInput = {

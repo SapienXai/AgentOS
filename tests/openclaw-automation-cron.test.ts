@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildOpenClawCronAddParams, normalizeOpenClawOperationRuns } from "@/lib/agentos/application/operations-service";
+import { buildOpenClawCronAddParams, normalizeOpenClawOperationJob, normalizeOpenClawOperationRuns } from "@/lib/agentos/application/operations-service";
+import { groupAutomationJobs } from "@/lib/agentos/operations/automation-cards";
+import type { OperationsSnapshot } from "@/lib/agentos/operations/types";
+import { buildOperationTaskProjections } from "@/lib/openclaw/domains/operation-task-projection";
 import { automationExecutionIdentityFromCron } from "@/lib/openclaw/domains/execution-identity";
 
 test("native cron add parameters preserve AgentOS idempotency without custom legacy fields", () => {
@@ -62,4 +65,36 @@ test("automation execution identity never treats an AgentOS key as an OpenClaw r
   assert.equal(identity.runId, null);
   assert.equal(identity.sourceOfTruth, "openclaw.cron.job");
   assert.equal(identity.provenance, "correlated");
+});
+
+test("dated automation slots group only with the same native owner and declaration series", () => {
+  const normalize = (id: string, hour: string, sessionKey = "agent:project:owner", date = "2026-12-06", family = "company-pilot") =>
+    normalizeOpenClawOperationJob({
+      id, name: `Company pilot · 6 December · ${hour}:00`, agentId: "project",
+      declarationKey: `${family}-${date.replaceAll("-", "")}-${hour}`,
+      owner: { sessionKey }, configRevision: `revision-${id}`,
+      schedule: { kind: "at", at: `${date}T${hour}:00:00.000Z` },
+      payload: { kind: "agentTurn", message: `Instruction ${id}` }
+    }, {}, true, true);
+  const first = normalize("native-1", "10");
+  const later = normalize("native-2", "11");
+  const otherOwner = normalize("native-3", "12", "agent:project:another-owner");
+  const otherDate = normalize("native-4", "10", undefined, "2026-12-07");
+  const groups = groupAutomationJobs([later, first, otherOwner, otherDate]);
+  assert.deepEqual(groups.map(({ count }) => count), [2, 1, 1]);
+  assert.equal(groups[0]?.name, "Company pilot");
+  assert.deepEqual(groups[0]?.jobs.map(({ id, prompt, configRevision }) => [id, prompt, configRevision]), [
+    ["native-1", "Instruction native-1", "revision-native-1"],
+    ["native-2", "Instruction native-2", "revision-native-2"]
+  ]);
+  const explicit = [normalize("a", "10", undefined, undefined, "agentos-series:pilot"),
+    normalize("b", "10", undefined, "2026-12-07", "agentos-series:pilot")];
+  assert.equal(groupAutomationJobs(explicit)[0]?.count, 2);
+
+  const jobs = [first, later];
+  const taskProjections = buildOperationTaskProjections({ jobs, runs: [] } as unknown as OperationsSnapshot,
+    [{ id: "project", name: "Manager" } as Parameters<typeof buildOperationTaskProjections>[1][number]]);
+  assert.deepEqual(taskProjections.map(({ id }) => id), ["operation:native-1", "operation:native-2"]);
+  assert.deepEqual(taskProjections.map(({ metadata }) => metadata.automationCard),
+    Array(2).fill({ id: groups[0]?.id, name: "Company pilot", agentId: "project", workspaceId: null, status: "scheduled", nextRunAt: null, count: 2 }));
 });

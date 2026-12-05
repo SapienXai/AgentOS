@@ -1,5 +1,6 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
+import type { AutomationCard } from "@/lib/agentos/operations/types";
 
 import type {
   MissionControlSurfaceProvider,
@@ -203,9 +204,15 @@ export type ManagerActionNodeData = Record<string, unknown> & ManagerSetupReques
   onRequest: (event: ManagerSetupRequest) => void;
 };
 type ManagerActionCanvasNode = Node<ManagerActionNodeData, "manager-action">;
+export type AutomationNodeData = Record<string, unknown> & {
+  automation: AutomationCard;
+  targetOnRight: boolean;
+  onOpen: (automation: AutomationCard) => void;
+};
+type AutomationCanvasNode = Node<AutomationNodeData, "automation">;
 
 export type CanvasEdge = Edge<MissionEdgeData, "simplebezier">;
-export type CanvasNode = WorkspaceCanvasNode | AgentCanvasNode | SurfaceTetherCanvasNode | TaskCanvasNode | ManagerActionCanvasNode;
+export type CanvasNode = WorkspaceCanvasNode | AgentCanvasNode | SurfaceTetherCanvasNode | TaskCanvasNode | ManagerActionCanvasNode | AutomationCanvasNode;
 export type PersistedNodePosition = {
   x: number;
   y: number;

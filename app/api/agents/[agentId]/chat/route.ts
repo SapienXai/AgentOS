@@ -16,7 +16,7 @@ import { extractDirectAgentRenameName } from "@/lib/openclaw/chat-actions";
 import { directChatAttachmentBytes, directChatAttachmentCount, directChatAttachmentTypes } from "@/lib/openclaw/chat-attachments";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { isOpenClawAgentModelReady, readKnownAgentChatModelIssue } from "@/lib/openclaw/application/model-provider-state-service";
-import { refreshWorkspaceManagerHiringPolicy } from "@/lib/openclaw/application/workspace-manager-policy-service";
+import { refreshWorkspaceManagerPolicy } from "@/lib/openclaw/application/workspace-manager-policy-service";
 import { isOpenAiBackedModel } from "@/lib/openclaw/domains/model-provider-connection";
 import {
   buildDirectAgentChatSessionKey,
@@ -444,8 +444,7 @@ export async function POST(
           }
         }
 
-        // Existing managers keep their managed skill and gain the same hiring guidance as newly created managers.
-        await refreshWorkspaceManagerHiringPolicy(agentId, agent.workspaceId).catch(() => {});
+        await refreshWorkspaceManagerPolicy(agentId, agent.workspaceId).catch(() => {});
         request.signal.throwIfAborted();
         const result: AgentChatCommandPayload = await getOpenClawAdapter().streamAgentTurn(
           {

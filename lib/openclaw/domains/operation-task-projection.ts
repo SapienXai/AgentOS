@@ -1,10 +1,21 @@
-import type { OperationJob, OperationRun, OperationsSnapshot } from "@/lib/agentos/operations/types";
+import type { AutomationCard, OperationJob, OperationRun, OperationsSnapshot } from "@/lib/agentos/operations/types";
+import { groupAutomationJobs } from "@/lib/agentos/operations/automation-cards";
 import type { OpenClawAgent, TaskRecord } from "@/lib/openclaw/types";
 
 /** A read-only task-card projection of OpenClaw cron jobs. It never schedules work. */
 export function buildOperationTaskProjections(snapshot: OperationsSnapshot, agents: OpenClawAgent[]): TaskRecord[] {
   const agentNames = new Map(agents.map((agent) => [agent.id, agent.name]));
-  return snapshot.jobs.map((job) => buildOperationTaskProjection(job, agentNames, snapshot.runs));
+  const cards = automationCardsByJobId(snapshot.jobs, agentNames);
+  return snapshot.jobs.map((job) => buildOperationTaskProjection(job, agentNames, snapshot.runs, cards.get(job.id)));
+}
+
+function automationCardsByJobId(jobs: OperationJob[], agents: Map<string, string>) {
+  const cards = new Map<string, AutomationCard>();
+  for (const { jobs: members, ...card } of groupAutomationJobs(jobs)) {
+    if (!card.agentId || !agents.has(card.agentId) || members.some((job) => job.systemOwnedMonitor)) continue;
+    for (const job of members) cards.set(job.id, card);
+  }
+  return cards;
 }
 
 /** System-owned OpenClaw monitors stay authoritative but are not operator task cards. */
@@ -23,6 +34,8 @@ export function mergeOperationTaskProjections(
   agents: OpenClawAgent[]
 ): TaskRecord[] {
   const jobsById = new Map(snapshot.jobs.map((job) => [job.id, job]));
+  const agentNames = new Map(agents.map((agent) => [agent.id, agent.name]));
+  const cards = automationCardsByJobId(snapshot.jobs, agentNames);
   const runtimeJobIds = new Set<string>();
   const mergedRuntimeTasks = runtimeTasks.map((task) => {
     const jobId = operationJobIdForRuntimeTask(task, jobsById);
@@ -52,7 +65,7 @@ export function mergeOperationTaskProjections(
         : Math.max(task.warningCount, job.health.degraded || status === "stalled" ? 1 : 0),
       metadata: {
         ...task.metadata,
-        ...operationMetadata(job, snapshot.runs),
+        ...operationMetadata(job, snapshot.runs, cards.get(job.id)),
         operationRunId: latestRun?.id ?? null,
         operationCronRunId: latestRun?.cronRunId ?? null,
         operationIdentityProvenance: latestRun?.identityProvenance ?? "heuristic",
@@ -62,7 +75,7 @@ export function mergeOperationTaskProjections(
       }
     };
   });
-  const projections = buildOperationTaskProjections(snapshot, agents);
+  const projections = snapshot.jobs.map((job) => buildOperationTaskProjection(job, agentNames, snapshot.runs, cards.get(job.id)));
   return [...dedupeCanonicalOperationTasks(mergedRuntimeTasks), ...projections.filter((task) => !runtimeJobIds.has(String(task.metadata.operationJobId)))];
 }
 
@@ -80,7 +93,7 @@ function operationTaskPriority(task: TaskRecord) {
   return live + (task.updatedAt ?? 0);
 }
 
-function buildOperationTaskProjection(job: OperationJob, agentNames: Map<string, string>, runs: OperationRun[]): TaskRecord {
+function buildOperationTaskProjection(job: OperationJob, agentNames: Map<string, string>, runs: OperationRun[], card?: AutomationCard): TaskRecord {
   const updatedAt = job.lastRunAt ? Date.parse(job.lastRunAt) : job.nextRunAt ? Date.parse(job.nextRunAt) : null;
   const operationRuns = runs.filter((run) => run.jobId === job.id);
   return {
@@ -93,11 +106,11 @@ function buildOperationTaskProjection(job: OperationJob, agentNames: Map<string,
     runIds: uniqueStrings(operationRuns.map((run) => run.cronRunId)), runtimeCount: operationRuns.length, updateCount: 0,
     liveRunCount: job.status === "running" ? 1 : 0, artifactCount: 0, warningCount: job.health.degraded ? 1 : 0,
     tokenUsage: aggregateOperationTokenUsage(operationRuns),
-    metadata: operationMetadata(job, runs)
+    metadata: operationMetadata(job, runs, card)
   };
 }
 
-function operationMetadata(job: OperationJob, runs: OperationRun[]) {
+function operationMetadata(job: OperationJob, runs: OperationRun[], card?: AutomationCard) {
   const operationRuns = runs
     .filter((run) => run.jobId === job.id)
     .sort((left, right) => Date.parse(right.endedAt ?? right.startedAt ?? "") - Date.parse(left.endedAt ?? left.startedAt ?? ""))
@@ -113,7 +126,7 @@ function operationMetadata(job: OperationJob, runs: OperationRun[]) {
     operationRuns.push({ id: `last-error:${job.id}:${job.lastRunAt}`, timestamp: job.lastRunAt, status: "error", output: null, error: null, durationMs: null, tokens: null });
   }
   const latestRun = latestOperationRun(runs, job.id);
-  return { source: "openclaw-cron", operationJobId: job.id, automationId: job.automationId ?? null, cronJobId: job.cronJobId ?? job.id, cronRunId: latestRun?.cronRunId ?? null, systemOwnedMonitor: job.systemOwnedMonitor ?? null, identityProvenance: latestRun?.identityProvenance ?? (job.cronJobId ? "authoritative" : "heuristic"), sourceOfTruth: latestRun?.sourceOfTruth ?? (job.cronJobId ? "openclaw.cron.job" : "compatibility"), scheduleLabel: describeSchedule(job), scheduledAt: job.nextRunAt,
+  return { ...(card ? { automationCard: card } : {}), source: "openclaw-cron", operationJobId: job.id, automationId: job.automationId ?? null, cronJobId: job.cronJobId ?? job.id, cronRunId: latestRun?.cronRunId ?? null, systemOwnedMonitor: job.systemOwnedMonitor ?? null, identityProvenance: latestRun?.identityProvenance ?? (job.cronJobId ? "authoritative" : "heuristic"), sourceOfTruth: latestRun?.sourceOfTruth ?? (job.cronJobId ? "openclaw.cron.job" : "compatibility"), scheduleLabel: describeSchedule(job), scheduledAt: job.nextRunAt,
     dueLabel: job.nextRunAt ? `Next run ${new Date(job.nextRunAt).toLocaleString()}` : "No next run reported", cronExpression: job.trigger?.kind === "cron" ? job.trigger.expression : null,
     timezone: job.trigger?.kind === "cron" ? job.trigger.timezone : null, lastRunStatus: job.lastRunStatus, operationStatus: job.status,
     recurrence: job.trigger?.kind ?? null, concurrency: job.safety?.concurrency ?? null, nextRunAt: job.nextRunAt,

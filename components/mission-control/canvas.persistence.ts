@@ -134,16 +134,17 @@ export function resolvePersistedPosition(
   return { x: saved.x, y: saved.y };
 }
 
-type PersistableCanvasNode = Extract<CanvasNode, { type: "agent" | "task" | "manager-action" }>;
+type PersistableCanvasNode = Extract<CanvasNode, { type: "agent" | "task" | "manager-action" | "automation" }>;
 
 function isPersistableCanvasNode(node: CanvasNode): node is PersistableCanvasNode {
-  return node.type === "agent" || node.type === "task" || node.type === "manager-action";
+  return node.type === "agent" || node.type === "task" || node.type === "manager-action" || node.type === "automation";
 }
 
 export function resolveNodePersistedPositionKey(node: PersistableCanvasNode) {
   if (node.type === "agent") {
     return toPersistedAgentPositionKey(node.data.agent);
   }
+  if (node.type === "automation") return node.id;
 
   return node.type === "manager-action"
     ? toPersistedManagerSetupPositionKey(node.data)

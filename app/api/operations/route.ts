@@ -21,12 +21,26 @@ const createSchema = z.object({
   safety: z.object({ accountTargetId: z.string().optional().nullable(), requiresApproval: z.boolean().optional(), fileLease: z.string().max(500).optional().nullable(), concurrency: z.enum(["allow", "forbid", "replace"]).optional() }).optional()
 });
 const actionSchema = z.object({ action: z.enum(["run", "pause", "resume", "cancel", "retry", "disable", "delete"]), jobId: z.string().min(1) });
-const updateSchema = z.object({ action: z.literal("update"), jobId: z.string().min(1), trigger });
+const updateSchema = z.object({
+  action: z.literal("update"), jobId: z.string().min(1), trigger: trigger.optional(),
+  expectedConfigRevision: z.string().min(1).max(256).optional(),
+  name: z.string().trim().min(1).max(160).optional(), description: z.string().max(2_000).optional(),
+  prompt: z.string().max(20_000).refine((value) => Boolean(value.trim())).optional(),
+  model: z.string().max(200).nullable().optional(),
+  thinking: z.enum(["off", "minimal", "low", "medium", "high", "xhigh"]).nullable().optional()
+}).strict().refine(({ trigger, name, description, prompt, model, thinking }) =>
+  [trigger, name, description, prompt, model, thinking].some((value) => value !== undefined), "No changes to save.");
 
 export async function GET(request: Request) {
   const permission = await requireAgentOsProductPermission(request, "runtime.inspect");
   if ("response" in permission) return permission.response;
-  try { return NextResponse.json(redactSecrets(await getOperationsSnapshot())); }
+  try {
+    const query = new URL(request.url).searchParams;
+    const groupId = z.string().max(256).optional().parse(query.get("group") ?? undefined);
+    return NextResponse.json(redactSecrets(await getOperationsSnapshot({ groupId })), {
+      headers: { "Cache-Control": "private, no-store" }
+    });
+  }
   catch (error) { return NextResponse.json({ error: redactErrorMessage(error, "Unable to load operations.") }, { status: 500 }); }
 }
 export async function POST(request: Request) {

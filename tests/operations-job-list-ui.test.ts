@@ -28,8 +28,8 @@ test("operations job controls stay capability-aware and use real API actions", a
   assert.match(source, /job\.capabilities\.mutable/);
   assert.match(source, /onAction\("run", job\)/);
   assert.match(source, /aria-label=\{`Run \$\{job\.name\} once now`\}/);
-  assert.match(source, /aria-label=\{`Edit schedule for \$\{job\.name\}`\}/);
-  assert.match(source, /action: "update", jobId: job\.id, trigger/);
+  assert.match(source, /aria-label=\{`Edit automation \$\{job\.name\}`\}/);
+  assert.match(source, /action: "update", jobId: job\.id, expectedConfigRevision: job\.configRevision/);
   assert.match(source, /Run once now/);
   assert.match(source, /function JobActionTooltip/);
   assert.match(source, /<TooltipProvider delayDuration=\{140\}>/);

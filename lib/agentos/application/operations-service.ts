@@ -1,11 +1,12 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { resolveAccountAccessDecision } from "@/lib/agentos/application/account-access-policy-service";
-import type { OperationAction, OperationAuditEntry, OperationJob, OperationJobInput, OperationResult, OperationRun, OperationsSnapshot, SystemOwnedMonitorKind } from "@/lib/agentos/operations/types";
+import type { OperationAction, OperationAuditEntry, OperationJob, OperationJobInput, OperationResult, OperationRun, OperationsSnapshot, OperationUpdate, SystemOwnedMonitorKind } from "@/lib/agentos/operations/types";
+import { groupAutomationJobs } from "@/lib/agentos/operations/automation-cards";
 import { extractAgentChatMessagesFromSessionHistory } from "@/lib/openclaw/agent-chat-response";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { getOpenClawCapabilityMatrix } from "@/lib/openclaw/application/capability-matrix-service";
@@ -46,7 +47,7 @@ function withRegistryMutation<T>(operation: () => Promise<T>) {
   return result;
 }
 
-export async function getOperationsSnapshot(): Promise<OperationsSnapshot> {
+export async function getOperationsSnapshot(options: { groupId?: string } = {}): Promise<OperationsSnapshot> {
   const [registry, matrix] = await Promise.all([readRegistry(), getOpenClawCapabilityMatrix().catch(() => null)]);
   const cronRead = matrix?.cronRead ?? "unknown";
   const cronWrite = matrix?.operations?.cronWrite?.mode === "gateway-native";
@@ -56,9 +57,9 @@ export async function getOperationsSnapshot(): Promise<OperationsSnapshot> {
   }
   try {
     const adapter = getOpenClawAdapter();
-    const [status, payload] = await Promise.all([adapter.getCronStatus(), adapter.listCronJobs({ includeDisabled: true })]);
-    const rawJobs = Array.isArray(payload.jobs) ? payload.jobs : [];
-    const jobs = rawJobs.map((value) => normalizeOpenClawOperationJob(value, registry.jobs, cronWrite, runHistory));
+    const [status, rawJobs] = await Promise.all([adapter.getCronStatus(), listOperationJobs(adapter)]);
+    const allJobs = rawJobs.map((value) => normalizeOpenClawOperationJob(value, registry.jobs, cronWrite, runHistory));
+    const jobs = options.groupId ? groupAutomationJobs(allJobs).find((group) => group.id === options.groupId)?.jobs ?? [] : allJobs;
     const runs = runHistory
       ? dedupeOperationRuns((await Promise.all(jobs.map(async (job) => normalizeOpenClawOperationRuns(await listCronRuns(adapter, { id: job.id, limit: 50 }), job.id)))).flat())
       : [];
@@ -81,6 +82,18 @@ export async function getOperationsSnapshot(): Promise<OperationsSnapshot> {
     };
   } catch (error) {
     return unavailableSnapshot(registry.audit, error instanceof Error ? error.message : "Unable to read OpenClaw cron state.");
+  }
+}
+
+async function listOperationJobs(adapter: ReturnType<typeof getOpenClawAdapter>) {
+  const jobs: unknown[] = [];
+  let offset = 0;
+  for (;;) {
+    const page = await adapter.listCronJobs({ includeDisabled: true, limit: 100, offset });
+    jobs.push(...(Array.isArray(page.jobs) ? page.jobs : []));
+    const next = number(page.nextOffset);
+    if (next === null || !Number.isSafeInteger(next) || next <= offset) return jobs;
+    offset = next;
   }
 }
 
@@ -165,7 +178,7 @@ export async function operateOperation(
 }
 
 export async function updateOperationSchedule(
-  input: { jobId: string; trigger: OperationJobInput["trigger"] },
+  input: OperationUpdate,
   gatewayOptions: OpenClawCommandOptions = {},
   requestContext: OperationRequestContext = {}
 ) {
@@ -173,12 +186,30 @@ export async function updateOperationSchedule(
     const requestId = randomUUID();
     try {
       await requireMutationCapability();
-      const schedule = input.trigger.kind === "at" ? { kind: "at", at: input.trigger.at }
-        : input.trigger.kind === "every" ? { kind: "every", everyMs: input.trigger.everyMs }
-        : { kind: "cron", expr: input.trigger.expression, ...(input.trigger.timezone ? { tz: input.trigger.timezone } : {}) };
-      await getOpenClawAdapter().call<unknown>("cron.update", { id: input.jobId, patch: { schedule } }, gatewayOptions);
+      const { jobId, expectedConfigRevision, trigger, name, description, prompt, thinking, model } = input;
+      const adapter = getOpenClawAdapter();
+      const schedule = trigger?.kind === "at" ? { kind: "at", at: trigger.at }
+        : trigger?.kind === "every" ? { kind: "every", everyMs: trigger.everyMs }
+        : trigger?.kind === "cron" ? { kind: "cron", expr: trigger.expression, ...(trigger.timezone ? { tz: trigger.timezone } : {}) }
+          : undefined;
+      const editsPayload = prompt !== undefined || model !== undefined || thinking !== undefined;
+      if (editsPayload) {
+        const response = await adapter.call<unknown>("cron.get", { id: jobId }, gatewayOptions);
+        const current = record(record(response).job ?? response);
+        if (record(current.payload).kind !== "agentTurn") throw new Error("The native job does not use an agent instruction payload.");
+      }
+      await adapter.call<unknown>("cron.update", {
+        id: jobId,
+        ...(expectedConfigRevision ? { expectedConfigRevision } : {}),
+        patch: {
+          ...(schedule ? { schedule } : {}),
+          ...(name !== undefined ? { name } : {}),
+          ...(description !== undefined ? { description } : {}),
+          ...(editsPayload ? { payload: { kind: "agentTurn", message: prompt, thinking, model } } : {})
+        }
+      }, gatewayOptions);
       const registry = await readRegistry();
-      registry.audit.unshift(audit("update", input.jobId, "accepted", "OpenClaw cron schedule updated.", requestId, requestContext));
+      registry.audit.unshift(audit("update", input.jobId, "accepted", "OpenClaw automation updated.", requestId, requestContext));
       await writeRegistry(registry);
       return { ok: true, requestId };
     } catch (error) { await appendAudit(audit("update", input.jobId, "failed", message(error), requestId, requestContext)); throw error; }
@@ -234,7 +265,29 @@ export function normalizeOpenClawOperationJob(value: unknown, sidecar: Registry[
     provenance: id === "unknown" ? "heuristic" : "authoritative",
     sourceOfTruth: id === "unknown" ? "compatibility" : "openclaw.cron.job"
   });
-  return { id, systemOwnedMonitor, automationId: identity.automationId, cronJobId: identity.cronJobId, name: string(raw.name) ?? id, description: string(raw.description), enabled, status: status(rawStatus, enabled, number(state.runningAtMs), trigger), agentId, workspaceId: side?.workspaceId ?? null, prompt: string(payload.message), model: string(payload.model), thinking: string(payload.thinking), trigger, nextRunAt: iso(raw.nextRunAtMs) ?? iso(state.nextRunAtMs), lastRunAt: iso(state.lastRunAtMs), lastRunStatus: rawStatus ?? null, sessionKey: identity.sessionKey, sessionId: string(raw.sessionId), sessionTarget: string(raw.sessionTarget), safety: side?.safety ?? null, health: { consecutiveFailures: number(state.consecutiveErrors) ?? 0, successRate: null, degraded: (number(state.consecutiveErrors) ?? 0) > 0 }, capabilities: { readable: true, mutable, runHistory: history, reason: mutable ? null : "Gateway cron mutations are not advertised." } };
+  const name = string(raw.name) ?? id;
+  const series = agentId && trigger?.kind === "at" && !systemOwnedMonitor
+    ? nativeAutomationSeries(raw, agentId, name, id, side?.automationId, side?.workspaceId)
+    : null;
+  return { id, systemOwnedMonitor, automationId: identity.automationId, cronJobId: identity.cronJobId, name, description: string(raw.description), enabled, status: status(rawStatus, enabled, number(state.runningAtMs), trigger), agentId, workspaceId: side?.workspaceId ?? null, prompt: typeof payload.message === "string" ? payload.message : null, model: string(payload.model), thinking: string(payload.thinking), trigger, nextRunAt: iso(raw.nextRunAtMs) ?? iso(state.nextRunAtMs), lastRunAt: iso(state.lastRunAtMs), lastRunStatus: rawStatus ?? null, sessionKey: identity.sessionKey, sessionId: string(raw.sessionId), sessionTarget: string(raw.sessionTarget), safety: side?.safety ?? null, health: { consecutiveFailures: number(state.consecutiveErrors) ?? 0, successRate: null, degraded: (number(state.consecutiveErrors) ?? 0) > 0 }, capabilities: { readable: true, mutable, runHistory: history, reason: mutable ? null : "Gateway cron mutations are not advertised." },
+    series, configRevision: string(raw.configRevision), payloadKind: string(payload.kind),
+    deliveryMode: string(record(raw.delivery).mode), reauthorizationRequired: raw.reauthorizationRequired === true };
+}
+
+function nativeAutomationSeries(raw: Record<string, unknown>, agentId: string, name: string, jobId: string, automationId?: string | null, workspaceId?: string) {
+  const parts = string(raw.declarationKey)?.match(/^(.+)[-:](\d{8})[-:]([01]\d|2[0-3])([0-5]\d)?$/);
+  const owner = record(raw.owner);
+  const label = name.match(/^(.+)\s+·\s+[^·]+\s+·\s+\d{1,2}:\d{2}$/u)?.[1]?.trim() ?? null;
+  // A dated declaration series is scoped to the same native conversation. A
+  // shared display name by itself never establishes a batch.
+  const scope = automationId ? [agentId, workspaceId, "agentos", automationId]
+    : parts && string(owner.sessionKey) ? [
+      agentId, owner.accountId, owner.sessionKey, parts[1],
+      parts[1].startsWith("agentos-series:") ? null : parts[2]
+    ] : null;
+  if (!scope) return null;
+  const key = createHash("sha256").update(JSON.stringify(scope)).digest("base64url");
+  return { id: `series:${key}`, label, slot: parts && !automationId ? `${parts[2]}-${parts[3]}${parts[4] ?? "00"}` : jobId };
 }
 export function normalizeOpenClawOperationRuns(value: unknown, jobId: string): OperationRun[] {
   const raw = record(value);

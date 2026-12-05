@@ -158,8 +158,21 @@ async function main() {
     assert.equal(duplicateJobId, jobId);
     evidence.controls.duplicateDeclarationKey = "PASS: same declarationKey converged to one OpenClaw job";
 
-    await client.call("cron.update", { id: jobId, patch: { name: "AgentOS automation E2E updated" } }, { timeoutMs: REQUEST_TIMEOUT_MS });
-    assert.equal(string((await client.getCronJob({ id: jobId }, { timeoutMs: REQUEST_TIMEOUT_MS })).name), "AgentOS automation E2E updated");
+    const revision = string(job.configRevision);
+    assert.ok(revision);
+    const updatedPrompt = "Return the automation fixture result for the updated job.";
+    const patch = { name: "AgentOS automation E2E updated", description: "Edited in the automation card",
+      payload: { kind: "agentTurn", message: updatedPrompt, thinking: "low" } };
+    await client.call("cron.update", { id: jobId, expectedConfigRevision: revision, patch }, { timeoutMs: REQUEST_TIMEOUT_MS });
+    const updatedJob = await client.getCronJob({ id: jobId }, { timeoutMs: REQUEST_TIMEOUT_MS });
+    assert.equal(string(updatedJob.name), patch.name);
+    assert.equal(string(updatedJob.description), patch.description);
+    assert.equal(record(updatedJob.payload).message, updatedPrompt);
+    assert.equal(record(updatedJob.payload).thinking, "low");
+    assert.deepEqual(updatedJob.schedule, job.schedule);
+    assert.deepEqual(updatedJob.delivery, job.delivery);
+    await assert.rejects(client.call("cron.update", { id: jobId, expectedConfigRevision: revision, patch: { name: "Stale edit" } },
+      { timeoutMs: REQUEST_TIMEOUT_MS }));
     evidence.controls.update = "PASS";
 
     const firstRun = await runAndObserve(client, jobId, evidence);

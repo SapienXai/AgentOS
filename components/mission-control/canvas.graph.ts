@@ -47,6 +47,7 @@ export { isSystemOwnedMonitorTask };
 import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-types";
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
 import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
+import type { AutomationCard } from "@/lib/agentos/operations/types";
 
 const workspaceGroupWidth = 1200;
 const workspaceColumnGap = 1300;
@@ -121,7 +122,8 @@ export function buildCanvasGraph(
   onManagerSetup?: (event: ManagerSetupRequest) => void,
   compactManagerCanvas = false,
   secureBrowserAccounts: readonly SecureBrowserAccountView[] = [],
-  chromeRelayConnected = false
+  chromeRelayConnected = false,
+  onOpenAutomation?: (card: AutomationCard) => void
 ) {
   const safeHiddenRuntimeIds = Array.isArray(hiddenRuntimeIds) ? hiddenRuntimeIds : [];
   const safeHiddenTaskKeys = Array.isArray(hiddenTaskKeys) ? hiddenTaskKeys : [];
@@ -150,7 +152,24 @@ export function buildCanvasGraph(
   const suggestionEdges: CanvasEdge[] = [];
   let rowTopY = 42;
   let rowMaxHeight = 0;
-  const liveAgentIds = new Set(snapshot.agents.map((agent) => agent.id));
+  const liveAgentsById = new Map(snapshot.agents.map((agent) => [agent.id, agent]));
+  const automationsByAgent = new Map<string, Map<string, AutomationCard>>();
+  const representedTasks = new Set<string>();
+  if (onOpenAutomation && snapshot.mode === "live") {
+    for (const task of snapshot.tasks) {
+      const card = task.metadata?.automationCard as AutomationCard | undefined;
+      if (task.metadata?.source !== "openclaw-cron" || !card?.agentId || !card.id) continue;
+      const owner = liveAgentsById.get(card.agentId);
+      if (!owner || (card.workspaceId && card.workspaceId !== owner.workspaceId)) continue;
+      const cards = automationsByAgent.get(card.agentId) ?? new Map<string, AutomationCard>();
+      const previous = cards.get(card.id);
+      cards.set(card.id, previous?.status === "running" ? previous : {
+        ...card, status: task.status === "running" ? "running" : card.status
+      });
+      automationsByAgent.set(card.agentId, cards);
+      representedTasks.add(task.id);
+    }
+  }
   const crossAgentTargetIds = snapshot.agents.map((agent) => agent.id);
 
   visibleWorkspaces.forEach((workspace, workspaceIndex) => {
@@ -162,7 +181,7 @@ export function buildCanvasGraph(
     const pendingWorkspaceAgents = isFocusMode
       ? []
       : pendingCreatedAgents
-          .filter((agent) => agent.workspaceId === workspace.id && !liveAgentIds.has(agent.id))
+          .filter((agent) => agent.workspaceId === workspace.id && !liveAgentsById.has(agent.id))
           .sort((left, right) => left.createdAt - right.createdAt)
           .map(buildPendingAgentRecord);
     const pendingWorkspaceAgentIds = new Set(pendingWorkspaceAgents.map((agent) => agent.id));
@@ -184,7 +203,7 @@ export function buildCanvasGraph(
             task.primaryAgentId === focusedAgentId
         )
       : snapshot.tasks.filter((task) => resolveTaskWorkspaceId(task, snapshot.agents) === workspace.id)
-    );
+    ).filter((task) => !representedTasks.has(task.id));
     const workspaceToggleTasks = isFocusMode
       ? []
       : workspaceTaskRecords.filter(
@@ -210,7 +229,8 @@ export function buildCanvasGraph(
     const manager = !isFocusMode && onManagerSetup ? liveWorkspaceAgents.find(isWorkspaceManager) : undefined;
     const compact = Boolean(manager && compactManagerCanvas);
     const groupWidth = compact ? compactManagerWidth : workspaceGroupWidth;
-    const workLaneTop = manager ? (compact ? 665 : 785) : workspaceHeaderOffsetY + 10;
+    const managerAutomations = manager ? automationsByAgent.get(manager.id)?.size ?? 0 : 0;
+    const workLaneTop = manager ? (compact ? 665 : 785) + Math.max(0, managerAutomations - 1) * 86 : workspaceHeaderOffsetY + 10;
     const workspaceColumn = workspaceIndex % 2;
     const groupX = workspaceColumn * workspaceColumnGap + 44;
     const groupY = rowTopY;
@@ -219,6 +239,8 @@ export function buildCanvasGraph(
     const taskStackOffsetY = manager ? 152 : resolveStackOffset(taskStackRows, taskStackPreferredOffsetY, taskStackAvailableY);
     let taskStackIndex = 0;
     let managerWorkIndex = 0;
+    let otherAutomationIndex = 0;
+    let automationBottom = 0;
 
     workspaceAgents.forEach((agent, agentIndex) => {
       const agentThemeRgb = resolveAgentThemeRgb(agent.id, agent.name, agent.identity.theme);
@@ -349,6 +371,33 @@ export function buildCanvasGraph(
             zIndex: 4,
             style: { strokeWidth: 2.5 },
             data: { agentThemeRgb, managerAnchor: "left" }
+          });
+        });
+      }
+
+      if (onOpenAutomation && !isPendingCreation) {
+        const cards = [...(automationsByAgent.get(agent.id)?.values() ?? [])];
+        const managerWidth = compact ? compactManagerTopicWidth : desktopManagerTopicWidth;
+        cards.forEach((automation, index) => {
+          const id = `automation:${workspace.id}:${automation.id}`;
+          const position = isManager
+            ? { x: agentPosition.x - managerWidth - (compact ? 32 : 72), y: agentPosition.y + 392 + index * 86 }
+            : { x: groupX + 28, y: groupY + (manager
+              ? workLaneTop + Math.max(workspaceAgents.length, taskStackRows) * 152 + 480
+              : workspaceHeaderOffsetY + (workspaceAgents.length - 1) * agentStackOffsetY + 480) + otherAutomationIndex++ * 86 };
+          automationBottom = Math.max(automationBottom, position.y - groupY + 120);
+          contentNodes.push({
+            id, type: "automation", draggable: false, selectable: false, focusable: false, zIndex: 20,
+            position: resolvePersistedPosition(id, position, persistedNodePositions),
+            style: { width: managerWidth },
+            data: { automation, targetOnRight: isManager, onOpen: onOpenAutomation }
+          });
+          suggestionEdges.push({
+            id: `edge:${agent.id}:${id}`, type: "simplebezier", source: agent.id, target: id,
+            sourceHandle: "source-right", targetHandle: isManager ? "target-right" : "target-left",
+            zIndex: 4, animated: automation.status === "running",
+            style: { strokeWidth: 2.5 },
+            data: { agentThemeRgb, taskConnection: true, managerAnchor: isManager ? "left" : undefined }
           });
         });
       }
@@ -546,10 +595,11 @@ export function buildCanvasGraph(
     });
 
     if (!isFocusMode) {
-      const groupHeight = manager
+      const defaultGroupHeight = manager
         ? Math.max(compact ? 900 : 875, taskStackIndex > 0 || workspaceAgents.length > 1
           ? workLaneTop + 152 * Math.max(taskStackIndex, workspaceAgents.length - 1) + 150 : 0)
         : workspaceHeight;
+      const groupHeight = Math.max(defaultGroupHeight, automationBottom);
       workspaceNodes.push({
         id: workspace.id,
         type: "workspace",
