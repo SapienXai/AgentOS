@@ -22,7 +22,6 @@ import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
 import {
   buildConnectorCatalog,
   getConnectorPresentation,
-  inlineChannelIds,
   type ConnectorCatalogResponse
 } from "@/lib/agentos/integrations/connector-catalog";
 
@@ -202,21 +201,15 @@ function AgentConnectionsContent({
             </div>
           ) : selected?.kind === "channel" || view === "channels" ? (
             <>
-              {selected?.docsUrl && (!inlineChannelIds.has(view) || selected.status === "Install needed") ? <div className="space-y-2 rounded-xl border border-border p-3">
-                <p className="text-xs text-muted-foreground">Complete this provider’s setup through OpenClaw, then return to review the account and route it to {agentName}.</p>
-                {selected.channel?.packageName ? <p className="break-all text-xs text-muted-foreground">{selected.channel.packageName}{selected.channel.version ? ` · ${selected.channel.version}` : ""}</p> : null}
-                {view === "openclaw-weixin" ? <p className="text-xs text-muted-foreground">Review the exact Tencent plugin version and its pairing and revocation behavior before enabling access.</p> : null}
-                <ConnectorGuide href={selected.docsUrl}>Open native setup guide</ConnectorGuide>
-              </div> : null}
-              {inlineChannelIds.has(view) || selected?.channel?.installed || snapshot.surfaceRuntime.providerOrder.includes(view) || view === "channels" ? (
               <AgentChannelsSection
                 key={view} agentId={agent.id} agentLabel={agentName}
                 workspaceId={workspace.id} workspacePath={workspace.path}
                 initialProviderId={view === "channels" ? null : view}
+                initialProviderLabel={selected?.name}
                 startInSetup={view !== "channels"}
                 surfaceTheme={surfaceTheme} onRouteChanged={onRefresh}
               />
-              ) : null}
+              {selected?.docsUrl ? <a href={selected.docsUrl} target="_blank" rel="noopener noreferrer" className="block text-xs text-muted-foreground underline underline-offset-4">Provider documentation</a> : null}
               <Link href="/channels" className="text-xs text-muted-foreground underline underline-offset-4">Open Channel Center</Link>
             </>
           ) : <p role="status" className="text-sm text-muted-foreground">{catalog || catalogError ?

@@ -29,8 +29,11 @@ const explicitGatewayMutationMethods = new Set([
   "chat.inject",
   "chat.steerNow",
   "chat.pendingInputs.dismiss",
+  "web.login.start",
   "web.login.wait",
+  "wizard.start",
   "wizard.next",
+  "wizard.cancel",
   "openclaw.setup.activate"
 ]);
 

@@ -30,7 +30,8 @@ const actionSchema = z.discriminatedUnion("action", [
     action: z.literal("web-login-wait"),
     provider: providerSchema,
     accountId: z.string().max(128).optional(),
-    currentQrDataUrl: z.string().max(1_000_000).optional()
+    sessionKey: z.string().min(1).max(256).optional(),
+    currentQrDataUrl: z.string().max(16_384).startsWith("data:image/png;base64,").optional()
   }),
   z.object({
     action: z.literal("logout"),

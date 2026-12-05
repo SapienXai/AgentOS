@@ -1573,6 +1573,7 @@ export interface OpenClawChannelStatusInput {
 }
 
 export interface OpenClawWebLoginStartInput {
+  channel?: string;
   accountId?: string;
   force?: boolean;
   timeoutMs?: number;
@@ -1580,7 +1581,9 @@ export interface OpenClawWebLoginStartInput {
 }
 
 export interface OpenClawWebLoginWaitInput {
+  channel?: string;
   accountId?: string;
+  sessionKey?: string;
   timeoutMs?: number;
   currentQrDataUrl?: string;
 }
@@ -1588,6 +1591,7 @@ export interface OpenClawWebLoginWaitInput {
 export type OpenClawWebLoginResult = Record<string, unknown> & {
   connected?: boolean;
   qrDataUrl?: string;
+  sessionKey?: string;
   message?: string;
 };
 

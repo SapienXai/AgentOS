@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ExternalLink, Link2, Loader2, Plus } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
 
+import { NativeChannelSetup } from "@/components/operations/agents/native-channel-setup";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,9 +14,9 @@ import {
   DialogHeader,
   DialogTitle
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/components/ui/sonner";
+import type { ConnectorCatalogResponse } from "@/lib/agentos/integrations/connector-catalog";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { ChannelCenterSnapshot } from "@/lib/openclaw/application/channel-center-service";
 import { presentChannelAccountState } from "@/lib/openclaw/domains/channel-account-presentation";
@@ -47,31 +48,29 @@ export function ChannelCenterAddAccountDialog({
   onRefresh
 }: AddAccountDialogProps) {
   const [center, setCenter] = useState<ChannelCenterSnapshot | null>(null);
+  const [catalog, setCatalog] = useState<ConnectorCatalogResponse | null>(null);
   const [providerId, setProviderId] = useState<string | null>(null);
   const [workspaceId, setWorkspaceId] = useState(activeWorkspaceId ?? snapshot.workspaces[0]?.id ?? "");
-  const [accountName, setAccountName] = useState("");
-  const [token, setToken] = useState("");
-  const [botToken, setBotToken] = useState("");
-  const [appToken, setAppToken] = useState("");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const setupControllerRef = useRef<AbortController | null>(null);
 
   const workspace = snapshot.workspaces.find((entry) => entry.id === workspaceId) ?? null;
-  const providers = center?.providers ?? [];
-  const selectedProvider = providers.find((provider) => provider.id === providerId) ?? providers[0] ?? null;
+  const providerChoices = useMemo(() => {
+    const choices = new Map((center?.providers ?? []).map(({ id, label }) => [id, { id, label }]));
+    for (const { id, label } of catalog?.channels ?? []) {
+      if (id !== "webchat" && !choices.has(id)) choices.set(id, { id, label });
+    }
+    return [...choices.values()];
+  }, [catalog, center]);
+  const selectedChoice = providerChoices.find((provider) => provider.id === providerId) ?? providerChoices[0] ?? null;
+  const selectedProvider = center?.providers.find((provider) => provider.id === selectedChoice?.id) ?? null;
   const accounts = selectedProvider?.accounts ?? [];
   const attachedAccountIds = useMemo(
     () => new Set((workspace?.channels ?? []).filter((channel) => channel.type === selectedProvider?.id).map((channel) => channel.id)),
     [selectedProvider?.id, workspace?.channels]
   );
-  const canCreateTokenAccount = Boolean(
-    selectedProvider?.capabilities.supportsTokenSetup
-      && accountName.trim()
-      && (selectedProvider.setupMode === "app-tokens" ? botToken.trim() && appToken.trim() : token.trim())
-  );
-
   const loadCenter = useCallback(async (signal?: AbortSignal): Promise<ChannelCenterSnapshot | null> => {
     setLoading(true);
     setError(null);
@@ -91,52 +90,28 @@ export function ChannelCenterAddAccountDialog({
     }
   }, []);
 
+  const defaultWorkspaceId = activeWorkspaceId ?? snapshot.workspaces[0]?.id ?? "";
   useEffect(() => {
     if (!open) return;
 
-    setWorkspaceId(activeWorkspaceId ?? snapshot.workspaces[0]?.id ?? "");
+    setWorkspaceId(defaultWorkspaceId);
     setProviderId(null);
-    setAccountName("");
-    setToken("");
-    setBotToken("");
-    setAppToken("");
     setError(null);
-    void loadCenter();
-  }, [activeWorkspaceId, loadCenter, open, snapshot.workspaces]);
+    const controller = new AbortController();
+    void loadCenter(controller.signal);
+    void fetch("/api/openclaw/channels/center?view=catalog", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (response.ok) setCatalog(await response.json() as ConnectorCatalogResponse);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [defaultWorkspaceId, loadCenter, open]);
 
   useEffect(() => {
     return () => setupControllerRef.current?.abort();
   }, []);
 
-  const selectedProviderId = selectedProvider?.id;
-  useEffect(() => {
-    if (!selectedProviderId) return;
-    setAccountName("");
-    setToken("");
-    setBotToken("");
-    setAppToken("");
-    setError(null);
-  }, [selectedProviderId]);
-
-  async function createTokenAccount() {
-    if (!workspace || !selectedProvider || !canCreateTokenAccount) return;
-    const body: Record<string, unknown> = {
-      type: selectedProvider.id,
-      name: accountName.trim(),
-      workspacePath: workspace.path
-    };
-
-    if (selectedProvider.setupMode === "app-tokens") {
-      body.botToken = botToken.trim();
-      body.appToken = appToken.trim();
-    } else {
-      body.token = token.trim();
-    }
-
-    await saveAccount(body, `${selectedProvider.label} account created for ${workspace.name}.`, true);
-  }
-
-  async function saveAccount(body: Record<string, unknown>, successMessage: string, created = false) {
+  async function saveAccount(body: Record<string, unknown>, successMessage: string) {
     if (!workspace || !selectedProvider) {
       toast.error("Choose a workspace before adding an account.");
       return;
@@ -277,12 +252,9 @@ export function ChannelCenterAddAccountDialog({
       }
 
       toast.success(`${selectedProvider.label} account is online.`, {
-        description: created ? "OpenClaw confirmed the account. Choose a configured group or channel next." : successMessage
+        description: successMessage
       });
-      setToken("");
-      setBotToken("");
-      setAppToken("");
-      await onRefresh();
+            await onRefresh();
       onOpenChange(false);
     } catch (saveError) {
       if (saveError instanceof Error && saveError.name === "AbortError") return;
@@ -300,15 +272,13 @@ export function ChannelCenterAddAccountDialog({
       const response = await fetch("/api/openclaw/dashboard", { method: "POST", cache: "no-store" });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Unable to open the OpenClaw Control UI.");
-      toast.success("OpenClaw Control UI opened.");
+      toast.success("OpenClaw Control UI opened on the Gateway host.");
       onOpenChange(false);
     } catch (openError) {
       toast.error(openError instanceof Error ? openError.message : "Unable to open the OpenClaw Control UI.");
     }
   };
 
-  const setupMode = selectedProvider?.setupMode;
-  const needsExternalSetup = !selectedProvider?.capabilities.supportsTokenSetup && setupMode !== "qr";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -327,11 +297,11 @@ export function ChannelCenterAddAccountDialog({
           </div>
         </DialogHeader>
 
-        {loading ? (
+        {loading && providerChoices.length === 0 ? (
           <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 p-4 text-xs text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading OpenClaw providers…
           </div>
-        ) : error && !selectedProvider ? (
+        ) : error && !selectedChoice ? (
           <div className="rounded-xl border border-destructive/25 bg-destructive/10 p-3 text-xs text-destructive">{error}</div>
         ) : (
           <div className="space-y-4">
@@ -351,13 +321,13 @@ export function ChannelCenterAddAccountDialog({
               <Field label="Provider" htmlFor="channel-center-provider">
                 <select
                   id="channel-center-provider"
-                  value={selectedProvider?.id ?? ""}
+                  value={selectedChoice?.id ?? ""}
                   onChange={(event) => setProviderId(event.target.value || null)}
                   className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
-                  disabled={saving || providers.length === 0}
+                  disabled={saving || providerChoices.length === 0}
                 >
-                  {providers.length === 0 ? <option value="">No provider reported</option> : null}
-                  {providers.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
+                  {providerChoices.length === 0 ? <option value="">No provider reported</option> : null}
+                  {providerChoices.map((provider) => <option key={provider.id} value={provider.id}>{provider.label}</option>)}
                 </select>
               </Field>
             </div>
@@ -423,40 +393,11 @@ export function ChannelCenterAddAccountDialog({
                   </div>
                 ) : null}
 
-                {selectedProvider.capabilities.supportsTokenSetup ? (
-                  <div className="mt-4 space-y-3 border-t border-border pt-3">
-                    <div>
-                      <p className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground">Connect a new account</p>
-                      <p className="mt-1 text-xs text-muted-foreground">Credentials are sent to OpenClaw for setup and are not rendered back into the UI.</p>
-                    </div>
-                    <Field label="Account name" htmlFor="channel-center-account-name">
-                      <Input id="channel-center-account-name" value={accountName} onChange={(event) => setAccountName(event.target.value)} placeholder={`${selectedProvider.label} account`} disabled={saving} />
-                    </Field>
-                    {selectedProvider.setupMode === "app-tokens" ? (
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label="Bot token" htmlFor="channel-center-bot-token"><Input id="channel-center-bot-token" type="password" value={botToken} onChange={(event) => setBotToken(event.target.value)} autoComplete="off" disabled={saving} /></Field>
-                        <Field label="App token" htmlFor="channel-center-app-token"><Input id="channel-center-app-token" type="password" value={appToken} onChange={(event) => setAppToken(event.target.value)} autoComplete="off" disabled={saving} /></Field>
-                      </div>
-                    ) : (
-                      <Field label="Bot token" htmlFor="channel-center-token"><Input id="channel-center-token" type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="off" placeholder="Paste the token into this field" disabled={saving} /></Field>
-                    )}
-                    <Button type="button" className="w-full sm:w-auto" disabled={!workspace || !canCreateTokenAccount || saving} onClick={() => void createTokenAccount()}>
-                      {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Link2 className="mr-1.5 h-4 w-4" />}
-                      Connect account
-                    </Button>
-                  </div>
-                ) : setupMode === "qr" || needsExternalSetup ? (
-                  <div className="mt-4 flex flex-col gap-3 rounded-lg border border-amber-300/30 bg-amber-50/60 p-3 dark:border-amber-300/20 dark:bg-amber-400/[0.06] sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="text-xs font-medium text-foreground">Use OpenClaw native setup</p>
-                      <p className="mt-1 text-xs leading-5 text-muted-foreground">This provider requires a native QR, host, or external CLI flow that AgentOS does not reproduce.</p>
-                    </div>
-                    <Button type="button" variant="secondary" size="sm" className="h-8 rounded-lg px-3 text-[11px]" onClick={() => void openControlUi()}>
-                      Open Control UI <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                ) : null}
               </div>
+            ) : null}
+            {open && selectedChoice ? (
+              <NativeChannelSetup key={selectedChoice.id} provider={selectedChoice.id} label={selectedChoice.label}
+                onConfigured={async () => { await loadCenter(); await onRefresh(); }} onOpenControlUi={openControlUi} />
             ) : null}
           </div>
         )}

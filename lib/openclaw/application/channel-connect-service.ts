@@ -7,7 +7,7 @@ import {
   resolveChannelPluginActivation
 } from "@/lib/openclaw/application/channel-plugin-compat";
 import { resolveOpenClawVersion, runOpenClaw, runOpenClawJson } from "@/lib/openclaw/cli";
-import type { OpenClawChannelStatusPayload, OpenClawPluginListPayload } from "@/lib/openclaw/client/types";
+import type { OpenClawChannelStatusPayload, OpenClawPluginListPayload, OpenClawWebLoginResult } from "@/lib/openclaw/client/types";
 import { normalizeChannelConnectAccounts } from "@/lib/openclaw/domains/channel-connect-status";
 import { OPENCLAW_RECOMMENDED_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
 import { redactErrorMessage } from "@/lib/security/redaction";
@@ -424,18 +424,19 @@ export async function startChannelWebLogin(
   }
 
   const adapter = getOpenClawAdapter();
-  if (!adapter.startWebLogin) {
+  if (!adapter.callNativeGateway) {
     throw new Error("This OpenClaw adapter does not support native web login.");
   }
-  return adapter.startWebLogin(
-    { accountId: normalizeAccountId(input.accountId), force: input.force ?? true, timeoutMs: 35_000 },
-    { ...options, timeoutMs: 45_000 }
-  );
+  const result = await adapter.callNativeGateway<OpenClawWebLoginResult>("web.login.start",
+    { channel: input.provider, accountId: normalizeAccountId(input.accountId), force: input.force ?? false, timeoutMs: 35_000 },
+    { ...options, timeoutMs: 45_000 }, "mutation");
+  return projectWebLoginResult(result);
 }
 
 export async function waitForChannelWebLogin(input: {
   provider: ChannelConnectProviderId;
   accountId?: string;
+  sessionKey?: string;
   currentQrDataUrl?: string;
 }, options: OpenClawCommandOptions = {}) {
   if (input.provider !== "whatsapp") {
@@ -443,17 +444,28 @@ export async function waitForChannelWebLogin(input: {
   }
 
   const adapter = getOpenClawAdapter();
-  if (!adapter.waitForWebLogin) {
+  if (!adapter.callNativeGateway) {
     throw new Error("This OpenClaw adapter does not support native web login wait.");
   }
-  return adapter.waitForWebLogin(
-    {
+  const result = await adapter.callNativeGateway<OpenClawWebLoginResult>("web.login.wait", {
+      channel: input.provider,
       accountId: normalizeAccountId(input.accountId),
+      sessionKey: input.sessionKey,
       currentQrDataUrl: input.currentQrDataUrl,
       timeoutMs: 30_000
     },
-    { ...options, timeoutMs: 40_000 }
-  );
+    { ...options, timeoutMs: 40_000 }, "mutation");
+  return projectWebLoginResult(result);
+}
+
+function projectWebLoginResult(payload: OpenClawWebLoginResult) {
+  return {
+    connected: payload.connected === true,
+    qrDataUrl: typeof payload.qrDataUrl === "string" && payload.qrDataUrl.length <= 16_384 &&
+      /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(payload.qrDataUrl) ? payload.qrDataUrl : undefined,
+    sessionKey: typeof payload.sessionKey === "string" && payload.sessionKey.length <= 256 ? payload.sessionKey : undefined,
+    message: typeof payload.message === "string" ? payload.message : undefined
+  };
 }
 
 export async function logoutConnectedChannel(
