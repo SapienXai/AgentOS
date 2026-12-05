@@ -2,16 +2,16 @@
   "schemaVersion": 2,
   "artifactType": "openclaw-2026.11.10-pre-merge-final-certification",
   "phase": "pre-merge-final-certification",
-  "generatedAt": "2026-12-05T16:54:52.599Z",
-  "certifiedAt": "2026-12-05T16:54:52.599Z",
-  "agentosHead": "e158f44ce1411af814916889ddb525c773bb1ee2",
+  "generatedAt": "2026-12-05T19:19:10.498Z",
+  "certifiedAt": "2026-12-05T19:19:10.498Z",
+  "agentosHead": "bb88e9f1137a2c364563bf477737b1ac9b4e182b",
   "openclawVersion": "2026.11.10",
   "openclawSourceSha": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
   "upstreamEvidenceHashes": {},
   "contractAudit": null,
   "compatibility": {
     "report": {
-      "generatedAt": "2026-12-05T16:48:24.669Z",
+      "generatedAt": "2026-12-05T19:13:31.782Z",
       "target": {
         "name": "simulated-stable",
         "kind": "simulated",
@@ -3801,9 +3801,9 @@
   ],
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "certifiedCodeHead": "e158f44ce1411af814916889ddb525c773bb1ee2",
-    "evidenceCommit": "f636b9574ef3c65280d734387216d07352e480e3",
-    "branch": "main",
+    "certifiedCodeHead": "bb88e9f1137a2c364563bf477737b1ac9b4e182b",
+    "evidenceCommit": "cb75e977293c5aefacaa8874d6761e8ac959903d",
+    "branch": "codex/automation-canvas-cards",
     "node": "v24.22.1",
     "openClaw": {
       "version": "2026.11.10",
@@ -4030,7 +4030,7 @@
       "doctor-hardening": {
         "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery-hardening.json",
         "status": "PASS",
-        "skips": 2,
+        "skips": 4,
         "environmentLimited": 0,
         "expectedDenials": 0
       },
@@ -4043,7 +4043,7 @@
       }
     }
   },
-  "skips": 86,
+  "skips": 88,
   "expectedAuthorizationDenials": 69,
   "production": {
     "status": "not-tested",
@@ -4172,7 +4172,7 @@
     "doctor-hardening": {
       "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery-hardening.json",
       "status": "PASS",
-      "skips": 2,
+      "skips": 4,
       "environmentLimited": 0,
       "expectedDenials": 0
     },
@@ -4187,7 +4187,7 @@
   "classification": {
     "pass": 18,
     "fail": 0,
-    "skipped": 86,
+    "skipped": 88,
     "environmentLimited": 0,
     "expectedAuthorizationDenials": 69,
     "productionGatewayTouched": false,
