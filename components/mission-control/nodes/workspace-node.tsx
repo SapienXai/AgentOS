@@ -4,7 +4,7 @@ import type { Node, NodeProps } from "@xyflow/react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Activity, Bot, ChevronDown, Cpu, Eye, EyeOff, FolderKanban, Layers3, Orbit, Plus } from "lucide-react";
+import { Activity, Bot, CalendarClock, ChevronDown, Cpu, Eye, EyeOff, FolderKanban, Layers3, Orbit, Plus } from "lucide-react";
 
 import type { WorkspaceMenuKind, WorkspaceMenuState, WorkspaceNodeData } from "@/components/mission-control/canvas-types";
 import { resolveWorkspaceHealthBadgeClasses } from "@/components/mission-control/node-visual-tones";
@@ -29,6 +29,11 @@ export function WorkspaceNode({ data, selected }: NodeProps<WorkspaceFlowNode>) 
           <nav aria-label="Workspace views" className="flex items-center gap-1">
             <Link href={`/missions?workspaceId=${encodeURIComponent(data.workspace.id)}`} onClick={(event) => event.stopPropagation()}
               className="nodrag nopan inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">Tasks</Link>
+            <Link href={`/operations?workspaceId=${encodeURIComponent(data.workspace.id)}`} onClick={(event) => event.stopPropagation()}
+              aria-label="Automations" title="Automations"
+              className="nodrag nopan inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">
+              <CalendarClock aria-hidden="true" className="size-4" /> <span className="hidden sm:inline">Automations</span>
+            </Link>
             <Link href={`/knowledge?workspaceId=${encodeURIComponent(data.workspace.id)}`} onClick={(event) => event.stopPropagation()}
               className="nodrag nopan inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500">
               <FolderKanban aria-hidden="true" className="size-4" /> Resources

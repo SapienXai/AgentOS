@@ -19,7 +19,7 @@ export function AgentBackgroundActivityDialog({ open, onOpenChange, data, surfac
     title="Background activity" description={`Automatic maintenance for ${data.agent.name}. These jobs continue when hidden from the canvas.`}
     icon={Activity} surfaceTheme={surfaceTheme} variant="quiet"
     contentClassName={cn("sm:w-[min(92vw,600px)] sm:h-[min(calc(100dvh-72px),580px)]", surfaceTheme === "light" && "mission-shell--light")}
-    footer={<div className="flex w-full flex-wrap justify-end gap-2"><Button asChild variant="secondary"><a href="/operations">Manage schedules</a></Button><Button onClick={() => onOpenChange(false)}>Done</Button></div>}>
+    footer={<div className="flex w-full flex-wrap justify-end gap-2"><Button asChild variant="secondary"><a href="/operations">Open Automations</a></Button><Button onClick={() => onOpenChange(false)}>Done</Button></div>}>
     <div className="space-y-3 py-2">
       {tasks.length === 0 ? <p className={cn("p-3 text-sm", muted)}>OpenClaw has not reported any background jobs for this agent.</p> : tasks.map((task) => {
         const attention = backgroundActivityNeedsAttention(task);

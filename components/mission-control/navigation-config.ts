@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  CalendarClock,
   Gauge,
   Settings2,
   Users,
@@ -28,7 +29,8 @@ export const navigationItems: readonly NavigationItem[] = [
   { id: "mission-control", label: "Mission Control", mobileLabel: "Canvas", href: "/", aliases: ["/mission-control", "/dashboard"], icon: Gauge, section: "operate" },
   { id: "agents", label: "Team", mobileLabel: "Team", href: "/team", aliases: ["/agents"], icon: Users, section: "operate" },
   { id: "files", label: "Resources", mobileLabel: "Resources", href: "/knowledge", aliases: ["/files", "/integrations", "/accounts", "/channels"], icon: BookOpen, section: "operate" },
-  { id: "settings", label: "Settings", href: "/settings", aliases: ["/models", "/operations", "/updates", "/operator-access"], icon: Settings2, section: "system" }
+  { id: "automations", label: "Automations", href: "/operations", icon: CalendarClock, section: "operate" },
+  { id: "settings", label: "Settings", href: "/settings", aliases: ["/models", "/updates", "/operator-access"], icon: Settings2, section: "system" }
 ];
 
 export const collapsedNavigationItems = navigationItems;

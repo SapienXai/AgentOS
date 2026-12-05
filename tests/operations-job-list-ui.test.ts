@@ -27,7 +27,9 @@ test("operations job controls stay capability-aware and use real API actions", a
   assert.match(source, /fetch\("\/api\/operations"/);
   assert.match(source, /job\.capabilities\.mutable/);
   assert.match(source, /onAction\("run", job\)/);
-  assert.match(source, /<Zap className="h-3\.5 w-3\.5"/);
+  assert.match(source, /aria-label=\{`Run \$\{job\.name\} once now`\}/);
+  assert.match(source, /aria-label=\{`Edit schedule for \$\{job\.name\}`\}/);
+  assert.match(source, /action: "update", jobId: job\.id, trigger/);
   assert.match(source, /Run once now/);
   assert.match(source, /function JobActionTooltip/);
   assert.match(source, /<TooltipProvider delayDuration=\{140\}>/);

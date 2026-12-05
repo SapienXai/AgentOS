@@ -1,70 +1,208 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Activity, AlertTriangle, Bot, Building2, CalendarClock, ChevronDown, CirclePause, Clock3, Coins, History, Loader2, Pause, Play, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, UserRound, Zap } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { Activity, Building2, CalendarClock, ChevronDown, CirclePause, Coins, History, Loader2, Pause, Play, Plus, RefreshCw, Settings2, Trash2, UserRound, Zap } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { PikoLoader } from "@/components/ui/piko-loader";
 import { toast } from "@/components/ui/sonner";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { EmptyState, InspectorPanelFrame, KeyValue, OperationsPageLayout, PageHeader, SectionCard, StatCard, StatGrid, StatusBadge } from "@/components/operations/operations-ui";
-import type { OperationJob, OperationsSnapshot } from "@/lib/agentos/operations/types";
+import { EmptyState, InspectorPanelFrame, KeyValue, OperationsPageLayout, PageHeader, SectionCard, StatusBadge } from "@/components/operations/operations-ui";
+import type { OperationJob, OperationTrigger, OperationsSnapshot } from "@/lib/agentos/operations/types";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { DEFAULT_TASK_THINKING } from "@/lib/openclaw/task-reasoning";
 import { cn } from "@/lib/utils";
 import { SuggestedWorkPanel } from "@/components/operations/operations/suggested-work-panel";
 
-export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspaceSelectionReady, surfaceTheme, refresh, scheduled = false }: { scheduled?: boolean; snapshot: MissionControlSnapshot; activeWorkspaceId: string | null; workspaceSelectionReady: boolean; surfaceTheme: "dark" | "light"; refresh: () => Promise<void> }) {
+type JobAction = "run" | "pause" | "resume" | "delete";
+const jobFilters = [
+  { id: "all", label: "All" },
+  { id: "enabled", label: "Enabled" },
+  { id: "attention", label: "Needs attention" },
+  { id: "paused", label: "Paused" }
+] as const;
+
+export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspaceSelectionReady, surfaceTheme, refresh, scheduled = false }: {
+  scheduled?: boolean;
+  snapshot: MissionControlSnapshot;
+  activeWorkspaceId: string | null;
+  workspaceSelectionReady: boolean;
+  surfaceTheme: "dark" | "light";
+  refresh: () => Promise<void>;
+}) {
   const [data, setData] = useState<OperationsSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<typeof jobFilters[number]["id"]>("all");
   const [selected, setSelected] = useState<string | null>(null);
-  const [expandedJobs, setExpandedJobs] = useState<Set<string>>(() => new Set());
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OperationJob | null>(null);
-  const [creating, setCreating] = useState(false);
-  const [busyAction, setBusyAction] = useState<{ jobId: string; action: string } | null>(null);
-  const load = async () => { try { const response = await fetch("/api/operations", { cache: "no-store" }); const result = await response.json() as OperationsSnapshot & { error?: string }; if (!response.ok || result.error) throw new Error(result.error || "Unable to load Operations."); setData(result); } catch (error) { toast.error("Operations could not be loaded.", { description: error instanceof Error ? error.message : "Unknown error." }); } };
-  useEffect(() => { void load(); }, []);
+  const [form, setForm] = useState<"new" | OperationJob | null>(null);
+  const [busyAction, setBusyAction] = useState<{ jobId: string; action: JobAction } | null>(null);
+  const newButtonRef = useRef<HTMLButtonElement>(null);
+  const formOpener = useRef<HTMLButtonElement | null>(null);
+  const workspace = snapshot.workspaces.find((entry) => entry.id === activeWorkspaceId);
+  const manager = activeWorkspaceId ? snapshot.agents.find((agent) => agent.workspaceId === activeWorkspaceId && isWorkspaceManager(agent)) : null;
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const response = await fetch("/api/operations", { cache: "no-store", signal });
+      const result = await response.json() as OperationsSnapshot & { error?: string };
+      if (!response.ok || result.error) throw new Error(result.error || "Unable to load automations.");
+      if (!signal?.aborted) setData(result);
+    } catch (error) {
+      if (!signal?.aborted) setLoadError(error instanceof Error ? error.message : "Unable to load automations.");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
   const jobs = useMemo(() => {
-    const workspacesByAgent = new Map(snapshot.agents.map((agent) => [agent.id, agent.workspaceId]));
-    return (data?.jobs ?? []).map((job) => {
-      if (job.workspaceId || !job.agentId) return job;
-      const workspaceId = workspacesByAgent.get(job.agentId);
-      return workspaceId ? { ...job, workspaceId } : job;
-    }).filter((job) => !activeWorkspaceId || job.workspaceId === activeWorkspaceId);
-  }, [activeWorkspaceId, data, snapshot.agents]);
-  const current = jobs.find((job) => job.id === selected) ?? jobs[0] ?? null;
-  const perform = async (action: "run" | "pause" | "resume" | "retry" | "disable" | "cancel" | "delete", job: OperationJob) => { setBusyAction({ jobId: job.id, action }); try { const response = await fetch("/api/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, jobId: job.id }) }); const result = await response.json() as { error?: string }; if (!response.ok || result.error) throw new Error(result.error || "Operation was rejected."); toast.success(action === "delete" ? `${job.name} was removed from OpenClaw.` : `${job.name}: ${action} accepted by OpenClaw.`); if (action === "delete") { setSelected((value) => value === job.id ? null : value); setExpandedJobs((current) => { const next = new Set(current); next.delete(job.id); return next; }); setDeleteTarget(null); } await load(); } catch (error) { toast.error(`${action} was not applied.`, { description: error instanceof Error ? error.message : "Unknown error." }); } finally { setBusyAction(null); } };
-  const counts = { active: jobs.filter((job) => job.status === "active" || job.status === "scheduled").length, running: jobs.filter((job) => job.status === "running").length, failed: jobs.filter((job) => job.status === "failed").length, paused: jobs.filter((job) => job.status === "paused").length };
+    if (!workspaceSelectionReady) return [];
+    const workspaceByAgent = new Map(snapshot.agents.map((agent) => [agent.id, agent.workspaceId]));
+    return (data?.jobs ?? []).flatMap((job) => {
+      const workspaceId = (job.agentId ? workspaceByAgent.get(job.agentId) : null) ?? job.workspaceId;
+      return activeWorkspaceId && workspaceId !== activeWorkspaceId ? [] : [{ ...job, workspaceId }];
+    });
+  }, [activeWorkspaceId, data, snapshot.agents, workspaceSelectionReady]);
+  const shownJobs = jobs.filter((job) => {
+    if (filter === "enabled") return job.enabled;
+    if (filter === "attention") return job.status === "failed" || job.lastRunStatus === "error" || job.health.degraded;
+    if (filter === "paused") return job.status === "paused";
+    return true;
+  });
+  const current = shownJobs.find((job) => job.id === selected) ?? shownJobs[0] ?? null;
+  const available = data?.scheduler.state === "available";
+  const createDisabled = !workspaceSelectionReady || !available || !data?.scheduler.mutable ||
+    !snapshot.agents.some((agent) => !activeWorkspaceId || agent.workspaceId === activeWorkspaceId);
+  const next = jobs.filter((job) => job.enabled && job.nextRunAt).sort((a, b) => a.nextRunAt!.localeCompare(b.nextRunAt!))[0];
+
+  async function perform(action: JobAction, job: OperationJob) {
+    if (busyAction) return;
+    setBusyAction({ jobId: job.id, action });
+    try {
+      await postOperation({ action, jobId: job.id });
+      const confirmation = { delete: "Automation deleted.", run: "Run requested in OpenClaw.", pause: "Automation paused.", resume: "Automation resumed." };
+      toast.success(confirmation[action]);
+      if (action === "delete") {
+        setDeleteTarget(null);
+        setSelected((value) => value === job.id ? null : value);
+        setExpanded((value) => value === job.id ? null : value);
+      }
+      await load();
+    } catch (error) {
+      toast.error("Automation could not be updated.", { description: error instanceof Error ? error.message : undefined });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function edit(job: OperationJob, trigger: HTMLButtonElement) {
+    formOpener.current = trigger;
+    setForm(job);
+  }
+
+  const notices = data?.notices ?? [];
   return <OperationsPageLayout main={<>
-    <PikoLoader
-      open={Boolean(busyAction)}
-      title={busyAction?.action === "run" ? "Starting operation" : busyAction?.action === "delete" ? "Deleting operation" : "Updating operation"}
-      description="Applying the requested operation change in OpenClaw."
-    />
-    <PageHeader surfaceTheme={surfaceTheme} title={scheduled ? "Scheduled tasks" : "Operations & Jobs"} subtitle={scheduled ? "Review and manage work that runs on a schedule." : "Manage OpenClaw jobs, run history, and recovery."} actions={<div className="flex shrink-0 items-center gap-2"><Button variant="secondary" size="sm" className="h-9 rounded-lg px-3" onClick={() => void load()}><RefreshCw className="mr-1.5 h-3.5 w-3.5" />Refresh</Button><Button size="sm" className="h-9 rounded-lg px-3" disabled={!workspaceSelectionReady || data?.scheduler.state !== "available"} title={!workspaceSelectionReady ? "Restoring the selected workspace." : data?.scheduler.state !== "available" ? "Cron write capability is unavailable." : undefined} onClick={() => setCreating(true)}><Plus className="mr-1.5 h-3.5 w-3.5" />{scheduled ? "Schedule task" : "New job"}</Button></div>} />
-    {!scheduled ? <SuggestedWorkPanel nativeWork={snapshot.nativeWork} refresh={refresh} /> : null}
-    <StatGrid columns={4}><StatCard label="Active" value={String(counts.active)} detail="Scheduled in OpenClaw" icon={CalendarClock} tone="info" /><StatCard label="Running" value={String(counts.running)} detail="Live cron runs" icon={Activity} tone="warning" /><StatCard label="Failed" value={String(counts.failed)} detail="Needs recovery" icon={AlertTriangle} tone="danger" /><StatCard label="Paused" value={String(counts.paused)} detail="Disabled jobs" icon={CirclePause} tone="muted" /></StatGrid>
-    {data?.notices.map((notice) => <div key={notice.title} className="rounded-lg border border-[hsl(var(--status-warning)/0.25)] bg-[hsl(var(--status-warning)/0.08)] p-3 text-xs text-muted-foreground"><strong className="text-foreground">{notice.title}</strong><span className="ml-2">{notice.detail}</span></div>)}
-    <SectionCard title="Jobs"><div className="space-y-2 p-2.5">{jobs.length ? jobs.map((job) => <OperationJobRow key={job.id} job={job} runs={(data?.runs ?? []).filter((run) => run.jobId === job.id)} snapshot={snapshot} surfaceTheme={surfaceTheme} expanded={expandedJobs.has(job.id)} selected={current?.id === job.id} busyAction={busyAction} onSelect={() => setSelected(job.id)} onToggle={() => setExpandedJobs((currentSet) => { const next = new Set(currentSet); if (next.has(job.id)) next.delete(job.id); else next.add(job.id); return next; })} onAction={perform} onDelete={() => setDeleteTarget(job)} />) : <EmptyState title="No OpenClaw jobs" description="Create a cron-backed operation when the Gateway advertises cron write support." />}</div></SectionCard>
-    {creating ? <CreateOperationForm snapshot={snapshot} activeWorkspaceId={activeWorkspaceId} onClose={() => setCreating(false)} onCreated={async () => { setCreating(false); await load(); }} /> : null}
+    <PageHeader title="Automations" subtitle={workspace ? `Scheduled work in ${workspace.name}` : "Scheduled work across workspaces"} actions={<>
+      <Button type="button" variant="secondary" className="min-h-11" disabled={loading} onClick={() => void load()}>
+        <RefreshCw className={cn("mr-2 size-4", loading && "motion-safe:animate-spin")} aria-hidden="true" /> Refresh
+      </Button>
+      <Button type="button" ref={newButtonRef} className="min-h-11" disabled={createDisabled} onClick={(event) => {
+        formOpener.current = event.currentTarget;
+        setForm("new");
+      }}><Plus className="mr-2 size-4" aria-hidden="true" /> New automation</Button>
+    </>} />
+    {loadError ? <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+      {loadError}{data ? " Showing the last loaded information." : ""}
+    </div> : null}
+    {notices.map((notice) => <div key={notice.title} className="rounded-xl border border-[hsl(var(--status-warning)/0.25)] bg-[hsl(var(--status-warning)/0.08)] p-4 text-sm text-muted-foreground">
+      <p className="font-medium text-foreground">{notice.title}</p><p className="mt-1">{notice.detail}</p>
+    </div>)}
+    {available ? <div className="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3.5">
+      <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><CalendarClock className="size-5" aria-hidden="true" /></span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-foreground">{data.scheduler.enabled === false ? "OpenClaw scheduler is disabled" : data.scheduler.enabled ? "OpenClaw scheduler is running" : "Scheduler status unavailable"}</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">{!data.scheduler.mutable ? "Schedule changes are unavailable on this Gateway." :
+          data.scheduler.enabled === false ? "Saved schedules will wait until the Gateway scheduler is enabled." :
+          next?.nextRunAt ? `Next: ${next.name} · ${formatDateTime(next.nextRunAt)}` : "No upcoming runs in this view."}</p>
+      </div>
+    </div> : null}
+    {manager && available ? <div className="flex flex-wrap items-center justify-between gap-x-3 rounded-xl border border-border px-4 py-1.5">
+      <p className="py-1 text-sm text-muted-foreground">For Telegram or another connected app, set up delivery with your Workspace Manager.</p>
+      <Link href={`/chat?employee=${encodeURIComponent(manager.id)}`} className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open manager chat</Link>
+    </div> : null}
+    <SectionCard title="Schedules">
+      {!workspaceSelectionReady || (loading && !data) ? <p role="status" className="p-4 text-sm text-muted-foreground">Loading automations…</p> : null}
+      {available && workspaceSelectionReady ? <div className="space-y-3 p-3 sm:p-4">
+        {jobs.length > 0 ? <div role="group" aria-label="Filter schedules" className="flex flex-wrap items-center gap-1.5">
+          {jobFilters.map(({ id, label }) => <Button key={id} type="button" variant={filter === id ? "secondary" : "ghost"}
+            className={cn("min-h-11 rounded-lg px-3 text-sm", filter === id && "ring-1 ring-inset ring-border")} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</Button>)}
+        </div> : null}
+        {shownJobs.length > 0 ? <div className="space-y-2">{shownJobs.map((job) => <OperationJobRow key={job.id} job={job}
+          runs={(data?.runs ?? []).filter((run) => run.jobId === job.id)} snapshot={snapshot} surfaceTheme={surfaceTheme}
+          expanded={expanded === job.id} selected={current?.id === job.id} busyAction={busyAction} onToggle={() => {
+            setSelected(job.id);
+            setExpanded((value) => value === job.id ? null : job.id);
+          }} onAction={perform} onEdit={edit} onDelete={() => setDeleteTarget(job)} />)}</div> : <EmptyState
+          title={jobs.length ? "No matching automations" : "No automations yet"}
+          description={jobs.length ? "Choose another filter to see more schedules." : "Ask your Workspace Manager to schedule recurring work, or create a schedule here."} />}
+      </div> : null}
+    </SectionCard>
+    {!scheduled && snapshot.nativeWork ? <details className="rounded-xl border border-border bg-card p-4">
+      <summary className="min-h-8 cursor-pointer text-sm font-medium text-foreground">Suggested work</summary>
+      <div className="mt-3"><SuggestedWorkPanel nativeWork={snapshot.nativeWork} refresh={refresh} /></div>
+    </details> : null}
+    {form ? <AutomationForm snapshot={snapshot} activeWorkspaceId={activeWorkspaceId} job={form === "new" ? null : form}
+      onClose={() => setForm(null)} restoreFocus={() => {
+        const trigger = formOpener.current;
+        if (trigger?.isConnected) trigger.focus();
+        else newButtonRef.current?.focus();
+      }} onSaved={async (jobId) => {
+        setForm(null);
+        if (jobId) { setSelected(jobId); setFilter("all"); }
+        await load();
+      }} /> : null}
     <DeleteOperationDialog job={deleteTarget} busy={Boolean(deleteTarget && busyAction?.jobId === deleteTarget.id)} onClose={() => setDeleteTarget(null)} onConfirm={(job) => perform("delete", job)} />
-  </>} inspector={<InspectorPanelFrame title="Job detail">{current ? <JobDetail job={current} runs={(data?.runs ?? []).filter((run) => run.jobId === current.id)} busy={busyAction?.jobId === current.id} onAction={perform} /> : <p className="text-xs text-muted-foreground">Select a job to inspect its real runtime state.</p>}</InspectorPanelFrame>} />;
+  </>} inspector={current ? <div className="hidden xl:block">
+    <InspectorPanelFrame title="Automation details"><JobDetail job={current} runs={(data?.runs ?? []).filter((run) => run.jobId === current.id)} /></InspectorPanelFrame>
+  </div> : null} />;
 }
 
-function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected, busyAction, onSelect, onToggle, onAction, onDelete }: {
+async function postOperation(body: Record<string, unknown>) {
+  const response = await fetch("/api/operations", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const result = await response.json() as { jobId?: string; error?: string };
+  if (!response.ok || result.error) throw new Error(result.error || "OpenClaw rejected the automation change.");
+  return result;
+}
+
+function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected, busyAction, onToggle, onAction, onEdit, onDelete }: {
   job: OperationJob;
   runs: OperationsSnapshot["runs"];
   snapshot: MissionControlSnapshot;
   surfaceTheme: "dark" | "light";
   expanded: boolean;
   selected: boolean;
-  busyAction: { jobId: string; action: string } | null;
-  onSelect: () => void;
+  busyAction: { jobId: string; action: JobAction } | null;
   onToggle: () => void;
-  onAction: (action: "run" | "pause" | "resume" | "retry" | "disable" | "cancel" | "delete", job: OperationJob) => Promise<void>;
+  onAction: (action: JobAction, job: OperationJob) => Promise<void>;
+  onEdit: (job: OperationJob, trigger: HTMLButtonElement) => void;
   onDelete: () => void;
 }) {
   const agent = snapshot.agents.find((entry) => entry.id === job.agentId) ?? null;
@@ -76,7 +214,7 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
   const tokenValues = runs.map((run) => run.tokens).filter((value): value is number => typeof value === "number");
   const totalTokens = tokenValues.reduce((total, value) => total + value, 0);
   const isBusy = busyAction?.jobId === job.id;
-  const runDisabled = isBusy || !job.capabilities.mutable || Boolean(activeRun);
+  const runDisabled = Boolean(busyAction) || !job.capabilities.mutable || Boolean(activeRun) || job.status === "running";
   const mutableReason = job.capabilities.mutable ? undefined : job.capabilities.reason ?? "OpenClaw cron mutations are unavailable.";
   const pauseTitle = job.enabled
     ? activeRun
@@ -84,54 +222,56 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
       : "Pause future scheduled runs"
     : "Resume this schedule";
 
-  return <article className={cn(
-    "group overflow-hidden rounded-xl border bg-card transition-all duration-200",
+  return <article aria-busy={isBusy} className={cn(
+    "group overflow-hidden rounded-xl border bg-card transition-colors motion-reduce:transition-none",
     selected ? "border-primary/30 shadow-[0_8px_28px_hsl(var(--primary)/0.09)] ring-1 ring-primary/10" : "border-border hover:border-primary/20 hover:shadow-sm"
   )}>
-    <div className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:px-4">
-      <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none" onClick={() => { onSelect(); onToggle(); }} aria-expanded={expanded}>
+    <div className="flex flex-col sm:flex-row sm:items-center sm:pr-2">
+      <button type="button" className="flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-4" onClick={onToggle} aria-expanded={expanded}>
         <span className={cn("relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border", statusIconTone(job.status))}>
           {job.status === "running" ? <Activity className="h-4 w-4" /> : job.enabled ? <CalendarClock className="h-4 w-4" /> : <CirclePause className="h-4 w-4" />}
-          {job.status === "running" ? <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full border-2 border-card bg-[hsl(var(--status-success))]" /> : null}
+          {job.status === "running" ? <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-card bg-[hsl(var(--status-success))] motion-safe:animate-pulse" /> : null}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-semibold text-foreground">{job.name}</span>
+            <span className="break-words text-sm font-semibold text-foreground [overflow-wrap:anywhere]">{job.name}</span>
             <StatusBadge
-              label={job.status}
+              label={job.status === "active" ? "Scheduled" : job.status}
               tone={tone(job.status)}
               className={job.status === "scheduled" ? scheduledJobBadgeClassName(surfaceTheme) : undefined}
             />
+            {job.status !== "failed" && job.lastRunStatus === "error" ? <StatusBadge label="Last run failed" tone="danger" /> : null}
           </span>
-          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span className="truncate">{agent?.name ?? job.agentId ?? "Unbound agent"}</span>
             <span aria-hidden="true">·</span>
             <span className="truncate">{humanSchedule(job)}</span>
             <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span className="hidden truncate sm:inline">{job.nextRunAt ? `Next ${formatDateTime(job.nextRunAt)}` : job.enabled ? "Next run unavailable" : "Schedule paused"}</span>
+            <span className="hidden truncate sm:inline">{job.nextRunAt ? `Next ${formatDateTime(job.nextRunAt)}` : job.status === "paused" ? "Schedule paused" : ""}</span>
           </span>
         </span>
+        <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", expanded && "rotate-180")} />
       </button>
 
       <TooltipProvider delayDuration={140}>
-        <div className="flex w-full shrink-0 items-center justify-end gap-1 border-t border-border/70 pt-2 sm:w-auto sm:border-0 sm:pt-0" onClick={(event) => event.stopPropagation()}>
+        <div className={cn("items-center justify-end gap-1 border-t border-border/70 px-2 py-1 sm:flex sm:shrink-0 sm:border-0 sm:p-0", expanded ? "flex" : "hidden")}>
           <JobActionTooltip label={activeRun ? "Run unavailable" : "Run once now"} detail={activeRun ? "This job already has an active OpenClaw run." : mutableReason ?? "Start one immediate run without changing the schedule."}>
-            <Button type="button" variant="ghost" size="sm" className="h-8 w-8 rounded-lg p-0" disabled={runDisabled} aria-label={`Run ${job.name} once now`} onClick={() => void onAction("run", job)}>{isBusy && busyAction?.action === "run" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}</Button>
+            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0" disabled={runDisabled} aria-label={`Run ${job.name} once now`} onClick={() => void onAction("run", job)}>{isBusy && busyAction?.action === "run" ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Zap className="size-4" />}</Button>
           </JobActionTooltip>
           <JobActionTooltip label={job.enabled ? "Pause schedule" : "Resume schedule"} detail={mutableReason ?? pauseTitle}>
-            <Button type="button" variant="ghost" size="sm" className="h-8 w-8 rounded-lg p-0" disabled={isBusy || !job.capabilities.mutable} aria-label={job.enabled ? `Pause ${job.name}` : `Resume ${job.name}`} onClick={() => void onAction(job.enabled ? "pause" : "resume", job)}>{isBusy && (busyAction?.action === "pause" || busyAction?.action === "resume") ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : job.enabled ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}</Button>
+            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0" disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={job.enabled ? `Pause ${job.name}` : `Resume ${job.name}`} onClick={() => void onAction(job.enabled ? "pause" : "resume", job)}>{isBusy && (busyAction?.action === "pause" || busyAction?.action === "resume") ? <Loader2 className="size-4 motion-safe:animate-spin" /> : job.enabled ? <Pause className="size-4" /> : <Play className="size-4" />}</Button>
+          </JobActionTooltip>
+          <JobActionTooltip label="Edit schedule" detail={mutableReason ?? "Change when this automation runs."}>
+            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0" disabled={Boolean(busyAction) || !job.capabilities.mutable || !job.trigger} aria-label={`Edit schedule for ${job.name}`} onClick={(event) => onEdit(job, event.currentTarget)}><Settings2 className="size-4" /></Button>
           </JobActionTooltip>
           <JobActionTooltip label="Delete job" detail={mutableReason ?? "Permanently remove this job from OpenClaw after confirmation."}>
-            <Button type="button" variant="ghost" size="sm" className="h-8 w-8 rounded-lg p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" disabled={isBusy || !job.capabilities.mutable} aria-label={`Delete ${job.name}`} onClick={onDelete}><Trash2 className="h-3.5 w-3.5" /></Button>
-          </JobActionTooltip>
-          <JobActionTooltip label={expanded ? "Collapse details" : "Expand details"} detail={expanded ? "Hide runtime, workspace, and usage details." : "Show runtime, workspace, next run, and token details."}>
-            <button type="button" className="ml-0.5 flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground" aria-label={expanded ? `Collapse ${job.name}` : `Expand ${job.name}`} aria-expanded={expanded} onClick={() => { onSelect(); onToggle(); }}><ChevronDown className={cn("h-4 w-4 transition-transform duration-200", expanded && "rotate-180")} /></button>
+            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={`Delete ${job.name}`} onClick={onDelete}><Trash2 className="size-4" /></Button>
           </JobActionTooltip>
         </div>
       </TooltipProvider>
     </div>
 
-    <div className={cn("grid transition-[grid-template-rows] duration-200 ease-out", expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
+    {expanded ? <div>
       <div className="min-h-0 overflow-hidden">
         <div className="border-t border-border bg-muted/[0.22] px-3 py-3 sm:px-4">
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -151,7 +291,7 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
           {expanded ? <div className="mt-3 xl:hidden"><JobRunHistory runs={runs} /></div> : null}
         </div>
       </div>
-    </div>
+    </div> : null}
   </article>;
 }
 
@@ -161,11 +301,9 @@ function JobActionTooltip({ label, detail, children }: { label: string; detail: 
 
 function DeleteOperationDialog({ job, busy, onClose, onConfirm }: { job: OperationJob | null; busy: boolean; onClose: () => void; onConfirm: (job: OperationJob) => Promise<void> }) { return <Dialog open={Boolean(job)} onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent className="w-[calc(100vw-24px)] max-w-[440px] gap-0 overflow-hidden rounded-[20px] border-border bg-popover p-0"><div className="border-b border-border px-5 py-4 pr-12"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></span><DialogHeader className="space-y-1"><DialogTitle className="text-base">Delete operation?</DialogTitle><DialogDescription>This permanently removes the job from OpenClaw and clears its AgentOS operation metadata.</DialogDescription></DialogHeader></div></div><div className="px-5 py-4"><p className="text-sm font-semibold text-foreground">{job?.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Historical runtime evidence already held by OpenClaw may remain available through its session history. Future scheduled runs will stop.</p></div><div className="flex justify-end gap-2 border-t border-border bg-muted/25 px-5 py-3.5"><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant="destructive" disabled={!job || busy} onClick={() => { if (job) void onConfirm(job); }}>{busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Trash2 className="mr-1.5 h-3.5 w-3.5" />}{busy ? "Deleting…" : "Delete job"}</Button></div></DialogContent></Dialog>; }
 
-function JobDetail({ job, runs, busy, onAction }: {
+function JobDetail({ job, runs }: {
   job: OperationJob;
   runs: OperationsSnapshot["runs"];
-  busy: boolean;
-  onAction: (action: "run" | "pause" | "resume" | "retry" | "disable" | "cancel" | "delete", job: OperationJob) => Promise<void>;
 }) {
   return (
     <div className="space-y-4">
@@ -179,14 +317,6 @@ function JobDetail({ job, runs, busy, onAction }: {
         <KeyValue label="Last run" value={job.lastRunAt ? formatDateTime(job.lastRunAt) : "No run reported"} />
         <KeyValue label="Next run" value={job.nextRunAt ? formatDateTime(job.nextRunAt) : job.enabled ? "Unavailable" : "Paused"} />
         <KeyValue label="Health" value={job.health.degraded ? "Degraded" : job.health.successRate === null ? "No completed runs" : `${Math.round(job.health.successRate * 100)}% success`} />
-      </div>
-      <div className="grid grid-cols-2 gap-2">
-        <Button size="sm" disabled={busy || !job.capabilities.mutable} onClick={() => void onAction("run", job)}>
-          <Zap className="mr-1 size-3.5" aria-hidden="true" /> Run now
-        </Button>
-        <Button size="sm" variant="secondary" disabled={busy || !job.capabilities.mutable} onClick={() => void onAction(job.enabled ? "pause" : "resume", job)}>
-          {job.enabled ? "Pause" : "Resume"}
-        </Button>
       </div>
       <JobRunHistory runs={runs} />
       <details className="text-xs text-muted-foreground">
@@ -228,120 +358,173 @@ function JobRunHistory({ runs }: { runs: OperationsSnapshot["runs"] }) {
   );
 }
 
-function CreateOperationForm({ snapshot, activeWorkspaceId, onClose, onCreated }: { snapshot: MissionControlSnapshot; activeWorkspaceId: string | null; onClose: () => void; onCreated: () => Promise<void> }) {
-  const agents = snapshot.agents.filter((agent) => !activeWorkspaceId || agent.workspaceId === activeWorkspaceId);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [agentId, setAgentId] = useState(agents[0]?.id ?? "");
-  const selectedAgent = agents.find((agent) => agent.id === agentId) ?? null;
-  const [model, setModel] = useState(selectedAgent?.modelId === "unassigned" ? "" : selectedAgent?.modelId ?? "");
-  const [thinking, setThinking] = useState<"off" | "minimal" | "low" | "medium" | "high" | "xhigh">(DEFAULT_TASK_THINKING);
-  const [expression, setExpression] = useState("0 9 * * 1-5");
-  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
-  const [concurrency, setConcurrency] = useState<"allow" | "forbid" | "replace">("forbid");
-  const [saving, setSaving] = useState(false);
-  const presets = [
-    { label: "Weekdays", detail: "09:00", value: "0 9 * * 1-5" },
-    { label: "Daily", detail: "09:00", value: "0 9 * * *" },
-    { label: "Hourly", detail: "On the hour", value: "0 * * * *" }
-  ];
-  const canSubmit = Boolean(name.trim() && prompt.trim() && selectedAgent && expression.trim() && timezone.trim());
+const frequencyOptions = [
+  ["weekdays", "Weekdays"],
+  ["daily", "Every day"],
+  ["hourly", "Every hour"],
+  ["every", "Fixed interval"],
+  ["at", "Run once"],
+  ["custom", "Custom cron"]
+] as const;
+type Frequency = typeof frequencyOptions[number][0];
 
-  const submit = async (event: React.FormEvent) => {
+function AutomationForm({ snapshot, activeWorkspaceId, job, onClose, restoreFocus, onSaved }: {
+  snapshot: MissionControlSnapshot;
+  activeWorkspaceId: string | null;
+  job: OperationJob | null;
+  onClose: () => void;
+  restoreFocus: () => void;
+  onSaved: (jobId?: string) => Promise<void>;
+}) {
+  const agents = snapshot.agents.filter((agent) => !activeWorkspaceId || agent.workspaceId === activeWorkspaceId);
+  const [agentId, setAgentId] = useState(() => agents.find(isWorkspaceManager)?.id ?? agents[0]?.id ?? "");
+  const [name, setName] = useState("");
+  const [prompt, setPrompt] = useState("");
+  const [model, setModel] = useState("");
+  const [description, setDescription] = useState("");
+  const [paused, setPaused] = useState(false);
+  const existing = job?.trigger;
+  const preset = existing?.kind === "cron" ? existing.expression.match(/^(\d+) (\d+) \* \* (\*|1-5)$/) : null;
+  const [frequency, setFrequency] = useState<Frequency>(() => {
+    if (!existing) return "weekdays";
+    if (existing.kind !== "cron") return existing.kind;
+    if (existing.expression === "0 * * * *") return "hourly";
+    return preset ? preset[3] === "1-5" ? "weekdays" : "daily" : "custom";
+  });
+  const [time, setTime] = useState(() => preset ? `${preset[2].padStart(2, "0")}:${preset[1].padStart(2, "0")}` : "09:00");
+  const [timezone, setTimezone] = useState(() => existing?.kind === "cron"
+    ? existing.timezone ?? ""
+    : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+  const [expression, setExpression] = useState(existing?.kind === "cron" ? existing.expression : "0 9 * * 1-5");
+  const [interval, setInterval] = useState(existing?.kind === "every" ? String(existing.everyMs / 1_000) : "3600");
+  const [runAt, setRunAt] = useState(existing?.kind === "at" ? localDateTimeValue(existing.at) : "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const agent = agents.find((entry) => entry.id === agentId);
-    if (!agent || !canSubmit) return;
+    if (!job && (!agent || !name.trim() || !prompt.trim())) return;
     setSaving(true);
+    setError(null);
     try {
-      const response = await fetch("/api/operations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "create",
-          name: name.trim(),
-          description: description.trim() || null,
-          prompt: prompt.trim(),
-          agentId,
-          workspaceId: agent.workspaceId,
-          model: model.trim() || null,
-          thinking,
-          trigger: { kind: "cron", expression: expression.trim(), timezone: timezone.trim() },
-          safety: { concurrency }
-        })
-      });
-      const result = await response.json() as { error?: string };
-      if (!response.ok || result.error) throw new Error(result.error || "OpenClaw rejected this job.");
-      toast.success("Job created in OpenClaw.");
-      await onCreated();
-    } catch (error) {
-      toast.error("Job was not created.", { description: error instanceof Error ? error.message : "Unknown error." });
+      const trigger = automationTrigger({ frequency, time, timezone, expression, interval, runAt });
+      const result = await postOperation(job
+        ? { action: "update", jobId: job.id, trigger }
+        : {
+            action: "create", name: name.trim(), description: description.trim() || null, prompt: prompt.trim(),
+            workspaceId: agent!.workspaceId, agentId, model: model.trim() || null, enabled: !paused,
+            thinking: DEFAULT_TASK_THINKING, trigger
+          });
+      toast.success(job ? "Schedule updated." : paused ? "Automation created and paused." : "Automation scheduled.");
+      await onSaved(job?.id ?? result.jobId);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save the schedule.");
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  return <>
-    <PikoLoader
-      open={saving}
-      title="Creating operation"
-      description="Saving the schedule and its OpenClaw execution settings."
-    />
-    <Dialog open onOpenChange={(nextOpen) => { if (!nextOpen && !saving) onClose(); }}>
-    <DialogContent className="w-[calc(100vw-24px)] max-w-[720px] gap-0 overflow-hidden rounded-[22px] border-border bg-popover p-0 shadow-2xl">
-      <form onSubmit={submit}>
-        <div className="border-b border-border bg-gradient-to-r from-primary/[0.09] via-primary/[0.035] to-transparent px-6 py-5 pr-14">
+  const showTimezone = frequency !== "at" && frequency !== "every";
+  return <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
+    <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }}
+      className="inset-0 block h-dvh max-h-dvh w-full max-w-none translate-x-0 translate-y-0 overflow-hidden rounded-none border-0 p-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:max-w-[38rem] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border"
+      closeClassName="right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] grid size-11 place-items-center">
+      <form onSubmit={submit} className="flex h-full max-h-[inherit] flex-col">
+        <div className="shrink-0 border-b border-border px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] pr-16 sm:px-6 sm:pt-5 sm:pr-16">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><CalendarClock className="h-4.5 w-4.5" /></div>
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarClock className="size-5" aria-hidden="true" /></span>
             <DialogHeader className="space-y-1">
-              <DialogTitle className="text-lg">New operation</DialogTitle>
-              <DialogDescription>Create a recurring job in OpenClaw with an explicit owner, schedule, and concurrency policy.</DialogDescription>
+              <DialogTitle>{job ? "Edit schedule" : "New automation"}</DialogTitle>
+              <DialogDescription>{job?.name ?? "Choose what an agent should do and when it should run."}</DialogDescription>
             </DialogHeader>
           </div>
         </div>
-
-        <div className="max-h-[calc(100dvh-190px)] space-y-5 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-          {!agents.length ? <div className="rounded-xl border border-[hsl(var(--status-warning)/0.3)] bg-[hsl(var(--status-warning)/0.08)] px-4 py-3 text-sm text-muted-foreground">This workspace has no available agent. Create or attach an agent before scheduling a job.</div> : null}
-
-          <section className="space-y-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-foreground"><Sparkles className="h-3.5 w-3.5 text-primary" />Operation</div>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+          {!job ? <>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Name"><Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Morning operations brief" required /></Field>
-              <Field label="Description" optional><Input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What this operation owns" /></Field>
+              <Field label="Name"><Input className="min-h-11 text-base sm:text-sm" value={name} maxLength={160} onChange={(event) => setName(event.target.value)} placeholder="Morning workspace brief" required /></Field>
+              <Field label="Agent"><select value={agentId} onChange={(event) => setAgentId(event.target.value)} className={selectClassName} required>
+                {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+              </select></Field>
             </div>
-            <Field label="Instructions"><Textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Describe the outcome, constraints, and evidence the agent should return…" className="min-h-[104px] resize-y" required /></Field>
-          </section>
-
-          <section className="space-y-3 border-t border-border pt-5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-foreground"><Bot className="h-3.5 w-3.5 text-primary" />Owner & runtime</div>
+            <Field label="Instructions"><Textarea value={prompt} maxLength={20_000} onChange={(event) => setPrompt(event.target.value)}
+              placeholder="Summarize new project notes and flag open decisions." className="min-h-24 resize-y text-base sm:text-sm" required /></Field>
+          </> : null}
+          <fieldset className="space-y-3 rounded-xl border border-border bg-muted/25 p-3.5">
+            <legend className="px-1.5 text-sm font-semibold text-foreground">Schedule</legend>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Owner agent"><select value={agentId} onChange={(event) => { const nextId = event.target.value; const nextAgent = agents.find((agent) => agent.id === nextId); setAgentId(nextId); setModel(nextAgent?.modelId === "unassigned" ? "" : nextAgent?.modelId ?? ""); }} className={selectClassName} required>{agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}</select></Field>
-              <Field label="Model" optional><Input value={model} onChange={(event) => setModel(event.target.value)} placeholder="Use agent default" /></Field>
-              <Field label="Thinking"><select value={thinking} onChange={(event) => setThinking(event.target.value as typeof thinking)} className={selectClassName}><option value="off">Off</option><option value="minimal">Minimal</option><option value="low">Low</option><option value="medium">Balanced</option><option value="high">High</option><option value="xhigh">Extra high</option></select></Field>
-              <Field label="Concurrency"><select value={concurrency} onChange={(event) => setConcurrency(event.target.value as typeof concurrency)} className={selectClassName}><option value="forbid">Forbid overlap (recommended)</option><option value="replace">Replace current run</option><option value="allow">Allow parallel runs</option></select></Field>
+              <Field label="Frequency"><select value={frequency} className={selectClassName} onChange={(event) => setFrequency(event.target.value as Frequency)}>
+                {frequencyOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select></Field>
+              {frequency === "weekdays" || frequency === "daily" ? <Field label="Time"><Input className="min-h-11 text-base sm:text-sm" type="time" value={time} onChange={(event) => setTime(event.target.value)} required /></Field> : null}
+              {frequency === "custom" ? <Field label="Cron expression"><Input className="min-h-11 font-mono text-base sm:text-sm" value={expression} onChange={(event) => setExpression(event.target.value)} required /></Field> : null}
+              {frequency === "every" ? <Field label="Interval in seconds"><Input className="min-h-11 text-base sm:text-sm" type="number" min={10} step="0.001" value={interval} onChange={(event) => setInterval(event.target.value)} required /></Field> : null}
+              {frequency === "at" ? <Field label="Date and time on this device"><Input className="min-h-11 text-base sm:text-sm" type="datetime-local" step="1" value={runAt} onChange={(event) => setRunAt(event.target.value)} required /></Field> : null}
+              {showTimezone ? <Field label="Time zone"><Input className="min-h-11 text-base sm:text-sm" value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Gateway time zone" /></Field> : null}
             </div>
-          </section>
-
-          <section className="space-y-3 border-t border-border pt-5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-foreground"><Clock3 className="h-3.5 w-3.5 text-primary" />Schedule</div>
-            <div className="grid gap-2 sm:grid-cols-3">{presets.map((preset) => <button key={preset.value} type="button" onClick={() => setExpression(preset.value)} className={`rounded-xl border px-3 py-2.5 text-left transition-colors ${expression === preset.value ? "border-primary/35 bg-primary/10 text-primary" : "border-border bg-card text-foreground hover:bg-accent"}`}><span className="block text-xs font-semibold">{preset.label}</span><span className="mt-0.5 block text-[10px] text-muted-foreground">{preset.detail}</span></button>)}</div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Cron expression"><Input value={expression} onChange={(event) => setExpression(event.target.value)} className="font-mono" required /></Field>
-              <Field label="Timezone"><Input value={timezone} onChange={(event) => setTimezone(event.target.value)} placeholder="Europe/Istanbul" required /></Field>
-            </div>
-            <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/35 px-3.5 py-3 text-xs leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" /><span><strong className="font-medium text-foreground">{describeCron(expression)}</strong> in {timezone || "the selected timezone"}. DST resolution and execution remain authoritative in OpenClaw.</span></div>
-          </section>
+            {frequency === "hourly" ? <p className="text-xs text-muted-foreground">Runs at the start of each hour.</p> : null}
+          </fieldset>
+          {!job ? <>
+            <details className="rounded-xl border border-border px-3.5">
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Advanced options</summary>
+              <div className="grid gap-3 pb-3.5 sm:grid-cols-2">
+                <Field label="Description"><Input className="min-h-11 text-base sm:text-sm" maxLength={2_000} value={description} onChange={(event) => setDescription(event.target.value)} /></Field>
+                <Field label="Model override"><Input className="min-h-11 text-base sm:text-sm" maxLength={200} value={model} onChange={(event) => setModel(event.target.value)} placeholder="Use agent default" /></Field>
+              </div>
+            </details>
+            <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium text-foreground">
+              <input type="checkbox" checked={paused} onChange={(event) => setPaused(event.target.checked)} className="size-4 accent-primary" />
+              Create paused
+            </label>
+          </> : null}
+          {error ? <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</p> : null}
         </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/25 px-6 py-4"><Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button><Button type="submit" disabled={saving || !canSubmit}><ShieldCheck className="mr-1.5 h-3.5 w-3.5" />{saving ? "Creating…" : "Create operation"}</Button></div>
+        <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border bg-popover px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex sm:justify-end sm:px-6">
+          <Button type="button" variant="secondary" className="min-h-11" disabled={saving} onClick={onClose}>Cancel</Button>
+          <Button type="submit" className="min-h-11" disabled={saving || (!job && !agents.length)}>
+            {saving ? <Loader2 className="mr-2 size-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
+            {saving ? "Saving…" : job ? "Save schedule" : "Create automation"}
+          </Button>
+        </div>
       </form>
     </DialogContent>
-    </Dialog>
-  </>;
+  </Dialog>;
 }
 
-const selectClassName = "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground shadow-sm outline-none focus:ring-2 focus:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
-function Field({ label, optional = false, children }: { label: string; optional?: boolean; children: React.ReactNode }) { return <div className="space-y-1.5"><div className="flex items-center justify-between"><Label>{label}</Label>{optional ? <span className="text-[10px] text-muted-foreground">Optional</span> : null}</div>{children}</div>; }
+const selectClassName = "min-h-11 w-full rounded-lg border border-input bg-card px-3 text-base text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:text-sm";
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return <label className="block min-w-0 space-y-1.5"><span className="block text-sm font-medium text-foreground">{label}</span>{children}</label>;
+}
+function localDateTimeValue(iso: string) {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "";
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+}
+function automationTrigger({ frequency, time, timezone, expression, interval, runAt }: {
+  frequency: Frequency; time: string; timezone: string; expression: string; interval: string; runAt: string;
+}): OperationTrigger {
+  if (frequency === "at") {
+    const date = new Date(runAt);
+    if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) throw new Error("Choose a date and time in the future.");
+    return { kind: "at", at: date.toISOString() };
+  }
+  if (frequency === "every") {
+    const everyMs = Math.round(Number(interval) * 1_000);
+    if (!Number.isSafeInteger(everyMs) || everyMs < 10_000) throw new Error("Enter an interval of at least 10 seconds.");
+    return { kind: "every", everyMs };
+  }
+  const zone = timezone.trim() || null;
+  if (zone) {
+    try { new Intl.DateTimeFormat("en", { timeZone: zone }); }
+    catch { throw new Error("Enter a valid time zone such as Europe/Istanbul."); }
+  }
+  if (frequency === "custom") return { kind: "cron", expression: expression.trim(), timezone: zone };
+  if (frequency === "hourly") return { kind: "cron", expression: "0 * * * *", timezone: zone };
+  const [hour, minute] = time.split(":").map(Number);
+  return { kind: "cron", expression: `${minute} ${hour} * * ${frequency === "weekdays" ? "1-5" : "*"}`, timezone: zone };
+}
 function describeCron(expression: string) { const normalized = expression.trim(); if (normalized === "0 9 * * 1-5") return "Every weekday at 09:00"; if (normalized === "0 9 * * *") return "Every day at 09:00"; if (normalized === "0 * * * *") return "Every hour, on the hour"; return normalized ? `Custom schedule (${normalized})` : "Enter a schedule"; }
 function schedule(job: OperationJob) { if (!job.trigger) return "Unknown schedule"; return job.trigger.kind === "cron" ? `${job.trigger.expression} · ${job.trigger.timezone ?? "Gateway local time"}` : job.trigger.kind === "every" ? `Every ${Math.round(job.trigger.everyMs / 60000)} min` : `Once at ${new Date(job.trigger.at).toLocaleString()}`; }
 function humanSchedule(job: OperationJob) { if (!job.trigger) return "Schedule unavailable"; if (job.trigger.kind === "every") return `Every ${formatDuration(job.trigger.everyMs)}`; if (job.trigger.kind === "at") return `Once · ${formatDateTime(job.trigger.at)}`; const description = describeCron(job.trigger.expression); return description.startsWith("Custom schedule") ? `${job.trigger.expression} · ${job.trigger.timezone ?? "Gateway timezone"}` : description; }

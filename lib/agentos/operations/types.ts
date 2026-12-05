@@ -92,7 +92,7 @@ export type OperationAuditEntry = {
 export type OperationsSnapshot = {
   generatedAt: string;
   source: "openclaw.cron" | "unavailable";
-  scheduler: { enabled: boolean | null; nextWakeAt: string | null; state: "available" | "unsupported" | "degraded" };
+  scheduler: { enabled: boolean | null; mutable?: boolean; nextWakeAt: string | null; state: "available" | "unsupported" | "degraded" };
   jobs: OperationJob[];
   runs: OperationRun[];
   audit: OperationAuditEntry[];
@@ -107,6 +107,7 @@ export type OperationJobInput = {
   agentId: string;
   workspaceId: string;
   prompt: string;
+  enabled?: boolean;
   model?: string | null;
   thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | null;
   trigger: OperationTrigger;

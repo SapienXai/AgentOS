@@ -72,7 +72,7 @@ export async function getOperationsSnapshot(): Promise<OperationsSnapshot> {
     });
     return {
       generatedAt: new Date().toISOString(), source: "openclaw.cron",
-      scheduler: { enabled: typeof status.enabled === "boolean" ? status.enabled : null, nextWakeAt: iso(status.nextWakeAtMs), state: "available" },
+      scheduler: { enabled: typeof status.enabled === "boolean" ? status.enabled : null, mutable: cronWrite, nextWakeAt: iso(status.nextWakeAtMs), state: "available" },
       jobs: hydratedJobs, runs, audit: registry.audit,
       notices: [
         ...(cronRead === "unknown" ? [{ severity: "warning" as const, title: "Cron capability unverified", detail: "Showing the live OpenClaw cron projection while Gateway capability discovery is unavailable." }] : []),
@@ -213,7 +213,7 @@ export function buildOpenClawCronAddParams(input: OperationJobInput) {
     : input.trigger.kind === "every" ? { kind: "every", everyMs: input.trigger.everyMs }
     : { kind: "cron", expr: input.trigger.expression, ...(input.trigger.timezone ? { tz: input.trigger.timezone } : {}) };
   const declarationKey = input.idempotencyKey?.trim() ? `agentos:automation:${input.idempotencyKey.trim()}` : undefined;
-  return { name: input.name, description: input.description ?? undefined, declarationKey, agentId: input.agentId, enabled: true, schedule,
+  return { name: input.name, description: input.description ?? undefined, declarationKey, agentId: input.agentId, enabled: input.enabled ?? true, schedule,
     sessionTarget: input.context?.sessionTarget ?? "isolated", wakeMode: "now",
     payload: { kind: "agentTurn", message: input.prompt, model: input.model ?? undefined, thinking: input.thinking ?? undefined, lightContext: input.context?.lightContext ?? false },
     delivery: { mode: "none" }, deleteAfterRun: input.trigger.kind === "at" ? false : undefined };
@@ -221,6 +221,7 @@ export function buildOpenClawCronAddParams(input: OperationJobInput) {
 
 export function normalizeOpenClawOperationJob(value: unknown, sidecar: Registry["jobs"], mutable: boolean, history: boolean): OperationJob {
   const raw = record(value); const id = string(raw.id) ?? string(raw.jobId) ?? "unknown"; const schedule = record(raw.schedule); const state = record(raw.state); const payload = record(raw.payload); const side = sidecar[id];
+  const agentId = string(raw.effectiveAgentId) ?? string(raw.agentId) ?? string(record(raw.owner).agentId);
   const systemOwnedMonitor = resolveSystemOwnedMonitorKind(raw.declarationKey);
   const trigger = schedule.kind === "at" && string(schedule.at) ? { kind: "at" as const, at: string(schedule.at)!, timezone: null } : schedule.kind === "every" && number(schedule.everyMs) ? { kind: "every" as const, everyMs: number(schedule.everyMs)! } : schedule.kind === "cron" && string(schedule.expr) ? { kind: "cron" as const, expression: string(schedule.expr)!, timezone: string(schedule.tz) } : null;
   const enabled = raw.enabled !== false; const rawStatus = string(raw.status) ?? string(state.lastRunStatus);
@@ -228,12 +229,12 @@ export function normalizeOpenClawOperationJob(value: unknown, sidecar: Registry[
     automationId: side?.automationId,
     cronJobId: id === "unknown" ? null : id,
     sessionKey: string(raw.sessionKey) ?? string(record(raw.owner).sessionKey),
-    agentId: string(raw.agentId),
+    agentId,
     workspaceId: side?.workspaceId,
     provenance: id === "unknown" ? "heuristic" : "authoritative",
     sourceOfTruth: id === "unknown" ? "compatibility" : "openclaw.cron.job"
   });
-  return { id, systemOwnedMonitor, automationId: identity.automationId, cronJobId: identity.cronJobId, name: string(raw.name) ?? id, description: string(raw.description), enabled, status: status(rawStatus, enabled, number(state.runningAtMs), trigger), agentId: string(raw.agentId), workspaceId: side?.workspaceId ?? null, prompt: string(payload.message), model: string(payload.model), thinking: string(payload.thinking), trigger, nextRunAt: iso(raw.nextRunAtMs) ?? iso(state.nextRunAtMs), lastRunAt: iso(state.lastRunAtMs), lastRunStatus: rawStatus ?? null, sessionKey: identity.sessionKey, sessionId: string(raw.sessionId), sessionTarget: string(raw.sessionTarget), safety: side?.safety ?? null, health: { consecutiveFailures: number(state.consecutiveErrors) ?? 0, successRate: null, degraded: (number(state.consecutiveErrors) ?? 0) > 0 }, capabilities: { readable: true, mutable, runHistory: history, reason: mutable ? null : "Gateway cron mutations are not advertised." } };
+  return { id, systemOwnedMonitor, automationId: identity.automationId, cronJobId: identity.cronJobId, name: string(raw.name) ?? id, description: string(raw.description), enabled, status: status(rawStatus, enabled, number(state.runningAtMs), trigger), agentId, workspaceId: side?.workspaceId ?? null, prompt: string(payload.message), model: string(payload.model), thinking: string(payload.thinking), trigger, nextRunAt: iso(raw.nextRunAtMs) ?? iso(state.nextRunAtMs), lastRunAt: iso(state.lastRunAtMs), lastRunStatus: rawStatus ?? null, sessionKey: identity.sessionKey, sessionId: string(raw.sessionId), sessionTarget: string(raw.sessionTarget), safety: side?.safety ?? null, health: { consecutiveFailures: number(state.consecutiveErrors) ?? 0, successRate: null, degraded: (number(state.consecutiveErrors) ?? 0) > 0 }, capabilities: { readable: true, mutable, runHistory: history, reason: mutable ? null : "Gateway cron mutations are not advertised." } };
 }
 export function normalizeOpenClawOperationRuns(value: unknown, jobId: string): OperationRun[] {
   const raw = record(value);

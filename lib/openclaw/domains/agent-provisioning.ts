@@ -23,7 +23,7 @@ import { buildAgentPolicyPromptLines, renderSkillMarkdown, withWorkspaceSkillFro
 import { syncWorkspaceAgentsMarkdown } from "@/lib/openclaw/domains/workspace-agents-document-sync";
 import { readWorkspaceProjectManifest, uniqueByChatId } from "@/lib/openclaw/domains/workspace-manifest";
 import { resolveOpenClawStateDir } from "@/lib/openclaw/client/gateway-state";
-import { isWorkspaceManager, workspaceManagerKey } from "@/lib/openclaw/domains/workspace-manager";
+import { isWorkspaceManager, workspaceManagerConnectionTools, workspaceManagerKey } from "@/lib/openclaw/domains/workspace-manager";
 import { executeNativeMutationWithVerification } from "@/lib/openclaw/application/native-mutation-service";
 import type {
   AgentPolicy,
@@ -282,7 +282,7 @@ export async function createBootstrappedWorkspaceAgent(params: {
           allow: [
             "read", "write", "edit", "memory_search", "memory_get",
             "web_fetch", "web_search", "session_status", "agents_list", "sessions_send", "sessions_spawn",
-            "sessions_yield", "subagents", ...(managementAvailable ? ["openclaw"] : [])
+            "sessions_yield", "subagents", ...workspaceManagerConnectionTools, ...(managementAvailable ? ["openclaw"] : [])
           ],
           deny: managementAvailable ? [] : ["openclaw"],
           fs: { workspaceOnly: true },
@@ -355,7 +355,9 @@ const managerOperatingInstructions = [
   "Keep reusable results and approved project knowledge in this workspace. Write useful deliverables and describe their exact paths.",
   "Use native tools for routine work and delegate bounded work only to same-project agents or your own temporary subagents.",
   "Use agents_list to discover eligible teammates. To ask a question or delegate a task, use sessions_spawn with the teammate's agentId and a bounded task that names the expected reply or deliverable. Use sessions_yield to wait for the result. Send follow-up instructions through sessions_send to a live child session you started.",
-  "Request persistent changes through the native openclaw tool with an exact proposal. Wait for the owner's native decision and report the applied result.",
+  "Use conversations_list to resolve an exact external destination available to this agent, then use its conversationRef with conversations_send when the owner authorizes delivery. Ask which destination to use if there are several possible matches.",
+  "Use the native automations tool for recurring work the owner requests. Before starting recurring external delivery, confirm the destination, frequency, time zone, and any stop date with the owner. Report the actual schedule and how to pause it after OpenClaw confirms it.",
+  "Request persistent changes to agent, plugin, or Gateway configuration through the native openclaw tool with an exact proposal. Wait for the owner's native decision and report the applied result.",
   "If an operator-only setup or account connection is required, explain the exact step. Never ask for secrets in chat.",
   "Do not publish, contact customers, spend money, alter external accounts or share private resources without explicit owner authorization."
 ].join("\n");

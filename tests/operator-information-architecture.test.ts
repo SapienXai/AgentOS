@@ -7,7 +7,7 @@ import { isNavigationItemActive, navigationItems } from "@/components/mission-co
 
 test("workforce navigation starts at the canvas and keeps settings secondary", () => {
   assert.deepEqual(navigationItems.filter(item => item.section === "operate").map(item => item.label), [
-    "Mission Control", "Team", "Resources"
+    "Mission Control", "Team", "Resources", "Automations"
   ]);
   assert.deepEqual(navigationItems.filter(item => item.section === "system").map(item => item.label), ["Settings"]);
   assert.deepEqual(navigationItems.flatMap(item => item.mobileLabel ?? []), ["Canvas", "Team", "Resources"]);
@@ -20,7 +20,7 @@ test("canonical and legacy routes map to the same workforce destinations", () =>
     ["/team", "agents"], ["/agents", "agents"], ["/agents/sam", "agents"],
     ["/knowledge", "files"], ["/files", "files"], ["/integrations", "files"],
     ["/channels", "files"], ["/accounts/browser-live", "files"],
-    ["/settings", "settings"], ["/models", "settings"], ["/updates", "settings"], ["/operations", "settings"]
+    ["/settings", "settings"], ["/models", "settings"], ["/updates", "settings"], ["/operations", "automations"]
   ];
   for (const [route, id] of cases) {
     assert.deepEqual(navigationItems.filter(item => isNavigationItemActive(item, route)).map(item => item.id), [id]);

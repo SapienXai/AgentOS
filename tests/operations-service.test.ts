@@ -27,6 +27,23 @@ test("operations keeps a one-shot job visible after success", () => {
   assert.deepEqual(params.schedule, { kind: "at", at: "2026-11-01T14:00:00.000Z" });
 });
 
+test("operations creates a paused automation without an external delivery route", () => {
+  const params = buildOpenClawCronAddParams({
+    name: "Paused brief", agentId: "ops", workspaceId: "workspace-a", prompt: "Report status.", enabled: false,
+    trigger: { kind: "every", everyMs: 3_600_000 }
+  });
+  assert.equal(params.enabled, false);
+  assert.deepEqual(params.delivery, { mode: "none" });
+});
+
+test("operations attributes native conversation jobs to the effective Gateway agent", () => {
+  const job = normalizeOpenClawOperationJob({
+    id: "job-native", agentId: "previous-owner", effectiveAgentId: "actual-manager",
+    owner: { agentId: "conversation-owner" }, schedule: { kind: "every", everyMs: 120_000 }
+  }, {}, true, true);
+  assert.equal(job.agentId, "actual-manager");
+});
+
 test("operations projects runtime job state without becoming a scheduler", () => {
   const job = normalizeOpenClawOperationJob({
     jobId: "job-1", name: "Nightly", enabled: true, status: "running", agentId: "ops",

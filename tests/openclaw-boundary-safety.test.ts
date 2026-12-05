@@ -599,7 +599,8 @@ test("sidebar exposes config-driven mission and admin navigation routes", () => 
   assert.match(navigationSource, /href: "\/", aliases: \["\/mission-control", "\/dashboard"\]/);
   assert.match(navigationSource, /href: "\/team", aliases: \["\/agents"\]/);
   assert.match(navigationSource, /href: "\/knowledge", aliases: \["\/files", "\/integrations", "\/accounts", "\/channels"\]/);
-  assert.match(navigationSource, /href: "\/settings", aliases: \["\/models", "\/operations", "\/updates", "\/operator-access"\]/);
+  assert.match(navigationSource, /label: "Automations", href: "\/operations", icon: CalendarClock, section: "operate"/);
+  assert.match(navigationSource, /href: "\/settings", aliases: \["\/models", "\/updates", "\/operator-access"\]/);
   assert.match(source, /onOpenWorkspaceCreate: \(\) => void;/);
   assert.match(source, /<span className="block truncate text-\[0\.82rem\] font-medium">New workspace<\/span>/);
   assert.match(source, /onOpenWorkspaceCreate\(\);[\s\S]*?setOpen\(false\);/);
