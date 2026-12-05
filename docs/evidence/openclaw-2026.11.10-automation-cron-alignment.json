@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-05T19:15:52.418Z",
+  "generatedAt": "2026-12-05T20:31:18.932Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "",
-    "codeCommitUnderTest": "bb88e9f1137a2c364563bf477737b1ac9b4e182b",
+    "codeCommitUnderTest": "2849f05283926b7a0e0691f6f3261a7bfbdcb745",
     "evidenceCommit": null,
     "openClawPackageVersion": "2026.11.10",
     "openClawSourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -94,18 +94,20 @@
   "automationIdentity": {
     "automationId": "agentos:automation:e2e",
     "declarationKey": "agentos:automation:e2e",
-    "cronJobId": "553132ba-c84d-4eb4-92df-485e91fe06db",
+    "cronJobId": "bb273c92-bc85-4cea-ae20-9adb3b0b0318",
     "cronRunIds": [
-      "cron-request.8e38e526-46c1-4a22-bc9d-195146e33526",
-      "cron-request.4dc6edf4-8ff6-473b-b6a4-a0972ab22877"
+      "cron-request.a9b3a3a2-2744-404d-b3aa-929b0d069cbc",
+      "cron-request.c751de38-524d-4f8f-b894-e34ae6095373",
+      "cron-request.386f992b-7718-4ea2-a77c-518153eb352b",
+      "cron-request.0939f14a-e938-4be4-b848-850e5c68da17"
     ],
     "sessionKeys": [
-      "agent:main:cron:553132ba-c84d-4eb4-92df-485e91fe06db:run:83400689-2060-407c-8dbd-e75e44df9e94",
-      "agent:main:cron:553132ba-c84d-4eb4-92df-485e91fe06db:run:5e37be89-33d7-431b-a55f-87a6a94b89c9"
+      "agent:main:cron:bb273c92-bc85-4cea-ae20-9adb3b0b0318:run:336384ad-470b-4bdf-aa01-b58730c100a5",
+      "agent:main:cron:bb273c92-bc85-4cea-ae20-9adb3b0b0318:run:de20fcef-48ab-4ebc-a40a-281d0f25affc"
     ],
     "sessionIds": [
-      "83400689-2060-407c-8dbd-e75e44df9e94",
-      "5e37be89-33d7-431b-a55f-87a6a94b89c9"
+      "336384ad-470b-4bdf-aa01-b58730c100a5",
+      "de20fcef-48ab-4ebc-a40a-281d0f25affc"
     ],
     "provenance": "authoritative job + run identities; AgentOS key is correlated"
   },
@@ -118,7 +120,8 @@
     "runHistory": "PASS: terminal status observed through cron.runs by exact runId",
     "remove": "PASS",
     "duplicateDeclarationKey": "PASS: same declarationKey converged to one OpenClaw job",
-    "restartContinuity": "PASS: one job and exact run history survived Gateway restart"
+    "restartContinuity": "PASS: one job and exact run history survived Gateway restart",
+    "failureRecovery": "PASS: the same job recorded a failed run and recovered with a distinct successful run"
   },
   "taskIntegration": {
     "taskIds": [],
@@ -128,7 +131,7 @@
   },
   "runChecks": [
     {
-      "runId": "cron-request.8e38e526-46c1-4a22-bc9d-195146e33526",
+      "runId": "cron-request.a9b3a3a2-2744-404d-b3aa-929b0d069cbc",
       "status": "ok",
       "completionStatus": "succeeded",
       "sessionKeyPresent": true,
@@ -136,7 +139,23 @@
       "exactRunFilter": true
     },
     {
-      "runId": "cron-request.4dc6edf4-8ff6-473b-b6a4-a0972ab22877",
+      "runId": "cron-request.c751de38-524d-4f8f-b894-e34ae6095373",
+      "status": "ok",
+      "completionStatus": "succeeded",
+      "sessionKeyPresent": true,
+      "sessionIdPresent": true,
+      "exactRunFilter": true
+    },
+    {
+      "runId": "cron-request.386f992b-7718-4ea2-a77c-518153eb352b",
+      "status": "error",
+      "completionStatus": "failed",
+      "sessionKeyPresent": true,
+      "sessionIdPresent": true,
+      "exactRunFilter": true
+    },
+    {
+      "runId": "cron-request.0939f14a-e938-4be4-b848-850e5c68da17",
       "status": "ok",
       "completionStatus": "succeeded",
       "sessionKeyPresent": true,
