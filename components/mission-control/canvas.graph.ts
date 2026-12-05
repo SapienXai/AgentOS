@@ -120,7 +120,8 @@ export function buildCanvasGraph(
   onBackgroundActivityChange?: (workspaceId: string, show: boolean) => void,
   onManagerSetup?: (event: ManagerSetupRequest) => void,
   compactManagerCanvas = false,
-  secureBrowserAccounts: readonly SecureBrowserAccountView[] = []
+  secureBrowserAccounts: readonly SecureBrowserAccountView[] = [],
+  chromeRelayConnected = false
 ) {
   const safeHiddenRuntimeIds = Array.isArray(hiddenRuntimeIds) ? hiddenRuntimeIds : [];
   const safeHiddenTaskKeys = Array.isArray(hiddenTaskKeys) ? hiddenTaskKeys : [];
@@ -354,7 +355,9 @@ export function buildCanvasGraph(
 
       const showConnectAction = isWorkspaceManager(agent) && snapshot.mode === "live" && !isPendingCreation && Boolean(onOpenWorkspaceChannels);
       const compactApps = compact && isManager;
-      const surfaceOffset = showConnectAction ? 1 : 0;
+      const showChromeRelay = chromeRelayConnected && snapshot.mode === "live" && workspace.id === activeWorkspaceId &&
+        !isPendingCreation && Boolean(onOpenWorkspaceChannels) && (isWorkspaceManager(agent) || agent.tools.includes("browser"));
+      const surfaceOffset = Number(showConnectAction) + Number(showChromeRelay);
       if (showConnectAction) {
         surfaceModuleNodes.push({
           id: toSurfaceActionNodeId(agent),
@@ -377,6 +380,26 @@ export function buildCanvasGraph(
             roleLabel: "Connect apps",
             roleTone: "primary",
             onClick: () => onOpenWorkspaceChannels?.(workspace.id, agent.id)
+          }
+        });
+      }
+
+      if (showChromeRelay) {
+        const anchorIndex = Number(showConnectAction);
+        surfaceModuleNodes.push({
+          id: toSurfaceTetherNodeId(agent, "chrome-extension"),
+          type: "surface-module",
+          draggable: false,
+          selectable: false,
+          focusable: false,
+          position: resolveSurfaceModuleAnchorPosition(agentPosition, anchorIndex, undefined, compactApps),
+          zIndex: 18,
+          data: {
+            agent, surfaceTheme, emphasis: true, variant: "account", label: "Chrome", anchorIndex,
+            compact: compactApps, surfaceCount: 1, surfaceNames: [],
+            roleLabel: "Manage Chrome extension access", roleTone: "delegate",
+            accountServiceId: "chrome", accountServiceName: "Chrome", connectionState: "host-connected",
+            onClick: () => onOpenWorkspaceChannels?.(workspace.id, agent.id, "chrome")
           }
         });
       }

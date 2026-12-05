@@ -111,6 +111,7 @@ export function MissionCanvas({
   accountTargets,
   accountAccessRules,
   secureBrowserAccounts,
+  chromeRelayConnected,
   sidebarOpen,
   activeWorkspaceId,
   selectedNodeId,
@@ -159,6 +160,7 @@ export function MissionCanvas({
   agentCreationWarnings?: Record<string, string>;
   accountTargets: AccountLoginTargetView[];
   secureBrowserAccounts?: readonly SecureBrowserAccountView[];
+  chromeRelayConnected?: boolean;
   accountAccessRules: AccountAccessRuleView[];
   sidebarOpen: boolean;
   activeWorkspaceId: string | null;
@@ -346,7 +348,8 @@ export function MissionCanvas({
     handleBackgroundActivityChange,
     onManagerSetup,
     compactManagerCanvas,
-    secureBrowserAccounts
+    secureBrowserAccounts,
+    chromeRelayConnected
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
@@ -412,7 +415,8 @@ export function MissionCanvas({
       handleBackgroundActivityChange,
       onManagerSetup,
       compactManagerCanvas,
-      secureBrowserAccounts
+      secureBrowserAccounts,
+      chromeRelayConnected
     );
     const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
     lastCanvasScopeKeyRef.current = canvasScopeKey;
@@ -431,6 +435,7 @@ export function MissionCanvas({
     accountTargets,
     accountAccessRules,
     secureBrowserAccounts,
+    chromeRelayConnected,
     activeWorkspaceId,
     focusedAgentId,
     recentCreatedAgentId,

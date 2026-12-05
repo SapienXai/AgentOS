@@ -17,7 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useWorkerEffectiveCapabilities } from "@/hooks/use-worker-effective-capabilities";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
-import type { OpenClawBrowserProfileView } from "@/lib/openclaw/browser-profile-types";
+import { findChromeExtensionProfile, type OpenClawBrowserProfileStatus } from "@/lib/openclaw/browser-profile-types";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
 import {
   buildConnectorCatalog,
@@ -33,6 +33,8 @@ type AgentConnectionsDialogProps = {
   snapshot: MissionControlSnapshot;
   initialProviderId?: string | null;
   browserAccounts?: SecureBrowserAccountView[];
+  chromeRelayConnected?: boolean;
+  onChromeRelayStatus?: (connected: boolean) => void;
   canConnectBrowserAccount?: boolean;
   onOpenBrowserAccount?: (agentId: string, website?: string) => void;
   onOpenEmployeeTools?: (agentId: string) => void;
@@ -58,7 +60,7 @@ export function AgentConnectionsDialog(props: AgentConnectionsDialogProps) {
 
 function AgentConnectionsContent({
   agent, workspace, initialProviderId, onOpenChange, onRefresh, surfaceTheme = "dark",
-  browserAccounts = [], canConnectBrowserAccount, onOpenBrowserAccount, onOpenEmployeeTools, snapshot
+  browserAccounts = [], chromeRelayConnected, onChromeRelayStatus, canConnectBrowserAccount, onOpenBrowserAccount, onOpenEmployeeTools, snapshot
 }: AgentConnectionsDialogProps & {
   agent: MissionControlSnapshot["agents"][number];
   workspace: MissionControlSnapshot["workspaces"][number];
@@ -98,7 +100,7 @@ function AgentConnectionsContent({
   }, [catalogReady, inventoryKey, revision]);
 
   const apps = buildConnectorCatalog({ snapshot, agentId: agent.id, channels: catalog?.channels,
-    browserAccounts, browserDispatchSupported: canConnectBrowserAccount });
+    browserAccounts, browserDispatchSupported: canConnectBrowserAccount, chromeRelayConnected });
   const selected = apps.find((app) => app.id === view);
   const accounts = browserAccounts.filter((account) => account.workspaceId === workspace.id && account.connectionStatus !== "revoked" &&
     account.primaryDomain === (presentation?.hostname ?? accountGroup));
@@ -146,7 +148,11 @@ function AgentConnectionsContent({
             <ArrowLeft className="mr-1.5 size-4" /> All apps
           </Button>
           {chrome ? (
-            <ChromeConnection agentId={agent.id} canConnectBrowserAccount={canConnectBrowserAccount} onOpenBrowserAccount={() => openBrowser()} />
+            <ChromeConnection agentId={agent.id} canConnectBrowserAccount={canConnectBrowserAccount} onOpenBrowserAccount={() => openBrowser()}
+              onChromeRelayStatus={onChromeRelayStatus} onOpenTools={onOpenEmployeeTools ? () => {
+                onOpenChange(false);
+                onOpenEmployeeTools(agent.id);
+              } : undefined} />
           ) : google || accountGroup || view === "website" ? (
             <>
               {accounts.map((account) => (
@@ -252,7 +258,7 @@ function GoogleWorkspaceEligibility({ agentId }: { agentId: string }) {
 }
 
 type ChromeStatus = {
-  profiles: OpenClawBrowserProfileView[];
+  profiles: OpenClawBrowserProfileStatus[];
   extension: {
     phase: string;
     reason: string | null;
@@ -264,14 +270,17 @@ type ChromeStatus = {
   canPrepareOnHost: boolean;
 };
 
-function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAccount }: {
+function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAccount, onChromeRelayStatus, onOpenTools }: {
   agentId: string;
   canConnectBrowserAccount?: boolean;
   onOpenBrowserAccount: () => void;
+  onChromeRelayStatus?: (connected: boolean) => void;
+  onOpenTools?: () => void;
 }) {
   const [status, setStatus] = useState<ChromeStatus | null>(null);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [checkingChrome, setCheckingChrome] = useState(true);
   const [error, setError] = useState("");
   const { data: effectiveCapabilities, loading: checkingTools, refresh: refreshTools } = useWorkerEffectiveCapabilities({ agentId });
   useEffect(() => {
@@ -280,15 +289,19 @@ function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAcco
     const suffix = revision > 0 ? "&verify=1" : "";
     void fetch(`/api/accounts/browser-profiles?view=chrome-extension${suffix}`, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
-        const result = await response.json();
+        const result = await response.json() as ChromeStatus & { error?: string };
         if (!response.ok) throw new Error(result.error || "OpenClaw could not check Chrome.");
-        if (!controller.signal.aborted) setStatus(result);
+        if (!controller.signal.aborted) {
+          setStatus(result);
+          onChromeRelayStatus?.(findChromeExtensionProfile(result.profiles)?.running === true);
+        }
       })
       .catch((cause: unknown) => {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Chrome status unavailable.");
-      });
+      })
+      .finally(() => { if (!controller.signal.aborted) setCheckingChrome(false); });
     return () => controller.abort();
-  }, [revision]);
+  }, [revision, onChromeRelayStatus]);
 
   const prepareChrome = async () => {
     setBusy(true);
@@ -299,6 +312,7 @@ function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAcco
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "OpenClaw could not prepare Chrome.");
+      setCheckingChrome(true);
       setRevision((value) => value + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Chrome could not be prepared.");
@@ -308,17 +322,20 @@ function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAcco
   };
 
   const extension = status?.extension;
-  const extensionProfile = status?.profiles.find(({ name, driver }) => name === "chrome" && driver === "extension");
-  const browserTool = effectiveCapabilities?.capabilities.find(({ id }) => id === "browser" || id === "tool:browser");
+  const extensionProfile = status && findChromeExtensionProfile(status.profiles);
+  const browserTool = effectiveCapabilities?.capabilities.find(({ evidence }) =>
+    evidence.tool?.id === "browser" || evidence.tool?.toolIds?.includes("browser"));
   const toolStatus = checkingTools ? "Checking employee browser access…" :
-    browserTool?.effective === true ? "OpenClaw reports the browser tool available to this employee." :
-      browserTool?.effective === false ? "The browser tool is unavailable to this employee. Review Tools on the agent card." :
-        "OpenClaw has not verified browser tool access for this employee.";
-  const extensionDetail = !extension
-    ? "OpenClaw extension setup is unavailable on this host."
+    browserTool?.effective === true ? "The browser tool is available. Ask the agent to use the Chrome extension profile (chrome) for shared tabs." :
+      browserTool?.effective === false ? "The browser tool is unavailable in this agent’s current session." :
+        "OpenClaw has not verified the browser tool for this agent.";
+  const extensionDetail = extensionProfile?.running
+    ? extensionProfile.tabCount
+      ? `Connected · ${extensionProfile.tabCount} shared ${extensionProfile.tabCount === 1 ? "tab" : "tabs"}`
+      : "Connected · Share a work tab through the extension."
+    : !extension ? "Chrome relay is offline. Check the OpenClaw extension on the computer running Chrome."
     : extension.awaitingApproval ? "Complete the permission prompt in Chrome, then check again."
     : !extension.hostRegistered ? "The OpenClaw native host needs to be installed on this computer."
-    : extensionProfile?.running && extensionProfile.tabCount ? "Chrome has shared tabs. Shared tabs are owner-trusted access."
     : "Open the OpenClaw extension and share the work tabs you want to use.";
 
   return (
@@ -328,12 +345,14 @@ function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAcco
       {status ? <div className="space-y-3">
         <div className="rounded-xl border border-border p-3">
           <p className="text-sm font-medium">OpenClaw Chrome extension</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{extensionDetail}</p>
+          <p role="status" className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {checkingChrome ? "Checking Chrome through OpenClaw…" : error ? "Chrome status could not be refreshed." : extensionDetail}
+          </p>
           {extension?.automaticBootstrapSupported && !extension.hostRegistered ? (
             <Button className="mt-3" type="button" size="sm" disabled={!status.canPrepareOnHost || busy} onClick={() => void prepareChrome()}>Prepare on this computer</Button>
           ) : null}
           {!status.canPrepareOnHost && extension && !extension.hostRegistered ? <p className="mt-2 text-xs text-muted-foreground">Open AgentOS on the computer running Chrome to prepare it.</p> : null}
-          {extension?.hostRegistered ? (
+          {extension?.hostRegistered && !extensionProfile?.running ? (
             <Button asChild variant="secondary" size="sm" className="mt-3">
               <a href="https://chromewebstore.google.com/detail/openclaw/kcdjddhmeafeomebliikmbpblkmkfoig" target="_blank" rel="noopener noreferrer">Open Chrome Web Store</a>
             </Button>
@@ -349,9 +368,16 @@ function ChromeConnection({ agentId, canConnectBrowserAccount, onOpenBrowserAcco
           </div>
         ))}
       </div> : null}
-      <p role="status" className="text-xs text-muted-foreground">{toolStatus}</p>
+      <div className="rounded-xl border border-border p-3">
+        <p className="text-sm font-medium">Agent browser access</p>
+        <p role="status" className="mt-1 text-xs text-muted-foreground">{toolStatus}</p>
+        {onOpenTools && !checkingTools && browserTool?.effective !== true ? (
+          <Button type="button" size="sm" variant="secondary" className="mt-3" onClick={onOpenTools}>Review browser tool</Button>
+        ) : null}
+      </div>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => {
+        <Button type="button" variant="secondary" size="sm" disabled={busy || checkingChrome || checkingTools} onClick={() => {
+          setCheckingChrome(true);
           setRevision((value) => value + 1);
           void refreshTools();
         }}><RefreshCw className="mr-1.5 size-4" /> Check connection</Button>

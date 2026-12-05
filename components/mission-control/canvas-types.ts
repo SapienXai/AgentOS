@@ -44,7 +44,7 @@ export type WorkspaceMenuState = {
 };
 
 export type AgentDetailFocus = "skills" | "tools" | "sessions";
-export type AppConnectionState = "ready" | "checking" | "attention";
+export type AppConnectionState = "ready" | "checking" | "attention" | "host-connected";
 
 export type AgentSurfaceBadge = {
   provider: MissionControlSurfaceProvider;

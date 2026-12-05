@@ -13,6 +13,7 @@ type SurfaceTetherFlowNode = FlowNode<SurfaceTetherNodeData, "surface-module">;
 export function SurfaceTetherNode({ data }: NodeProps<SurfaceTetherFlowNode>) {
   const isAdd = data.variant === "add";
   const stateLabel = data.active ? "In use" : data.connectionState === "ready" ? "Ready" :
+    data.connectionState === "host-connected" ? "Host connected" :
     data.connectionState === "attention" ? "Needs attention" : "Checking access";
   const iconClass = "size-full border-0 bg-transparent shadow-none";
 

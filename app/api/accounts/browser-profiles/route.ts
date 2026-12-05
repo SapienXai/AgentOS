@@ -8,6 +8,7 @@ import {
   startOpenClawBrowserProfile
 } from "@/lib/openclaw/application/browser-profile-service";
 import { resolveAgentOsDeploymentCapabilities } from "@/lib/agentos/deployment-capabilities";
+import { findChromeExtensionProfile } from "@/lib/openclaw/browser-profile-types";
 import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
 import { browserAccountResponseHeaders, requireBrowserAccountActor } from "@/lib/security/browser-account-route";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
@@ -40,18 +41,28 @@ function supportsLocalChromeSetup() {
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const inspectExtension = params.get("view") === "chrome-extension";
-  const authorization = await requireBrowserAccountActor(request, inspectExtension ? "gateway.manage" : "runtime.use");
+  const chromeStatus = params.get("view") === "chrome-status";
+  const authorization = await requireBrowserAccountActor(request, inspectExtension || chromeStatus ? "gateway.manage" : "runtime.use");
   if ("response" in authorization) return authorization.response;
 
   try {
+    if (chromeStatus) {
+      const { profiles } = await listOpenClawBrowserProfiles();
+      return NextResponse.json({
+        connected: findChromeExtensionProfile(profiles)?.running === true
+      }, { headers: browserAccountResponseHeaders() });
+    }
     if (inspectExtension) {
       const canUseHost = supportsLocalChromeSetup();
-      if (!canUseHost) return NextResponse.json({ ok: false, error: "Chrome setup must run on the OpenClaw host." }, { status: 409, headers: browserAccountResponseHeaders() });
-      const [profiles, extension] = await Promise.all([
+      const [browser, extension] = await Promise.all([
         listOpenClawBrowserProfiles(),
-        runOpenClawChromeSetup(params.get("verify") === "1" ? "verify" : "inspect").catch(() => null)
+        canUseHost
+          ? runOpenClawChromeSetup(params.get("verify") === "1" ? "verify" : "inspect").catch(() => null)
+          : null
       ]);
-      return NextResponse.json(redactSecrets({ ...profiles, extension, canPrepareOnHost: isLocalAccessRequest(request) }), {
+      const profiles = browser.profiles.map(({ name, driver, driverLabel, running, tabCount }) =>
+        ({ name, driver, driverLabel, running, tabCount }));
+      return NextResponse.json(redactSecrets({ profiles, extension, canPrepareOnHost: canUseHost && isLocalAccessRequest(request) }), {
         headers: browserAccountResponseHeaders()
       });
     }

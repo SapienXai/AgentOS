@@ -74,6 +74,7 @@ export function buildConnectorCatalog(input: {
   channels?: NativeChannelListing[];
   browserAccounts?: readonly { primaryDomain: string; allowedAgentIds: string[]; workspaceId: string; connectionStatus: string; verificationSource: string }[];
   browserDispatchSupported?: boolean;
+  chromeRelayConnected?: boolean;
 }): ConnectorEntry[] {
   const { snapshot, agentId } = input;
   const workspaceId = snapshot.agents.find((agent) => agent.id === agentId)?.workspaceId;
@@ -112,7 +113,8 @@ export function buildConnectorCatalog(input: {
       account.connectionStatus === "connected" && account.allowedAgentIds.includes(agentId));
     return {
       ...app, featured: featuredConnectorIds.includes(app.id),
-      status: ready ? "Ready" : accounts?.length ? "Check access" : app.kind === "reference" ? "Review setup" : "Setup needed"
+      status: ready ? "Ready" : accounts?.length || (app.id === "chrome" && input.chromeRelayConnected) ? "Check access" :
+        app.kind === "reference" ? "Review setup" : "Setup needed"
     };
   });
   const builtIn: ConnectorEntry = { id: "webchat", name: "WebChat", category: "Communication", kind: "built-in", status: "Built in", featured: false };

@@ -996,6 +996,40 @@ export function MissionControlShell({
     openWorkspaceOnCanvas
   });
 
+  const checkChromeRelay = snapshot.mode === "live" && Boolean(activeWorkspaceId);
+  const [chromeRelayConnected, setChromeRelayConnected] = useState(false);
+  useEffect(() => {
+    if (!checkChromeRelay) {
+      setChromeRelayConnected(false);
+      return;
+    }
+    const controller = new AbortController();
+    let busy = false;
+    const refreshChrome = async () => {
+      if (busy || document.visibilityState !== "visible") return;
+      busy = true;
+      try {
+        const response = await fetch("/api/accounts/browser-profiles?view=chrome-status", {
+          cache: "no-store", signal: controller.signal
+        });
+        const connected = response.ok && (await response.json()).connected === true;
+        if (!controller.signal.aborted) setChromeRelayConnected(connected);
+      } catch {
+        if (!controller.signal.aborted) setChromeRelayConnected(false);
+      } finally {
+        busy = false;
+      }
+    };
+    void refreshChrome();
+    const interval = window.setInterval(() => void refreshChrome(), 30_000);
+    document.addEventListener("visibilitychange", refreshChrome);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshChrome);
+    };
+  }, [checkChromeRelay]);
+
   const browserWorkKey = uiSnapshot.runtimes
     .filter((entry) => entry.workspaceId === activeWorkspaceForDialogs?.id && entry.status === "running" &&
       entry.metadata.dispatchId && entry.toolNames?.includes("browser"))
@@ -4617,6 +4651,7 @@ export function MissionControlShell({
             accountAccessRules={accountAccessRules}
             secureBrowserAccounts={secureBrowserAccountsWorkspaceId === activeWorkspaceId &&
               accountSecureBrowserCapabilities?.typedTaskDispatch === "supported" ? secureBrowserAccounts : undefined}
+            chromeRelayConnected={checkChromeRelay && chromeRelayConnected}
             sidebarOpen={isSidebarOpen}
             activeWorkspaceId={activeWorkspaceId}
             selectedNodeId={selectedNodeId}
@@ -5208,6 +5243,8 @@ export function MissionControlShell({
           initialProviderId={agentConnectionsInitialProviderId}
           snapshot={uiSnapshot}
           browserAccounts={secureBrowserAccounts}
+          chromeRelayConnected={checkChromeRelay && chromeRelayConnected}
+          onChromeRelayStatus={setChromeRelayConnected}
           canConnectBrowserAccount={secureBrowserAccountsWorkspaceId === activeWorkspaceForDialogs?.id &&
             accountSecureBrowserCapabilities?.typedTaskDispatch === "supported" &&
             accountSecureBrowserCapabilities.liveView === "supported" && accountSecureBrowserCapabilities.humanTakeover === "supported"}

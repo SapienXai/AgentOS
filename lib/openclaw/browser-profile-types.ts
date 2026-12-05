@@ -28,6 +28,13 @@ export type OpenClawBrowserProfileView = {
   reconcileReason: string | null;
 };
 
+export type OpenClawBrowserProfileStatus = Pick<OpenClawBrowserProfileView,
+  "name" | "driver" | "driverLabel" | "running" | "tabCount">;
+
+export function findChromeExtensionProfile(profiles: readonly OpenClawBrowserProfileStatus[]) {
+  return profiles.find(({ name, driver }) => name === "chrome" && driver === "extension");
+}
+
 export type OpenClawBrowserTabView = {
   tabId: string | null;
   targetId: string | null;

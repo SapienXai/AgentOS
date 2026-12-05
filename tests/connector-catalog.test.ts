@@ -18,6 +18,10 @@ test("native discovery adds an unfamiliar provider without inventing employee ac
   assert.equal(apps.find(({ id }) => id === "webchat")?.status, "Built in");
   assert.equal(apps.find(({ id }) => id === "github")?.status, "Review setup");
   assert.equal(connectorViewForIntegration("email", "email"), "email-automation");
+  assert.equal(apps.find(({ id }) => id === "chrome")?.status, "Setup needed");
+  const chrome = buildConnectorCatalog({ snapshot, agentId: "manager", chromeRelayConnected: true })
+    .find(({ id }) => id === "chrome");
+  assert.equal(chrome?.status, "Check access");
 });
 
 test("account and browser readiness are scoped to the exact employee and live connection", () => {
