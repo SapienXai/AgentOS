@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronDown, ChevronRight, Clock3, LoaderCircle, Search, X } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
+import { parseTelegramGroupReference } from "@/lib/openclaw/domains/telegram-route";
 import { cn } from "@/lib/utils";
 import { TelegramGroupPermissionsDialog } from "@/components/operations/agents/telegram-group-permissions-dialog";
 
@@ -98,8 +99,12 @@ export function TelegramKnownGroupsPanel({
   const [observation, setObservation] = useState<KnownGroupsResponse["observation"] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [manualGroupId, setManualGroupId] = useState("");
+  const [manualOpen, setManualOpen] = useState(false);
+  const [groupReference, setGroupReference] = useState("");
+  const [invalidGroupReference, setInvalidGroupReference] = useState(false);
+  const [groupQuery, setGroupQuery] = useState("");
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const manualGroupInputId = useId();
   const [actionKey, setActionKey] = useState<string | null>(null);
   const [findOpen, setFindOpen] = useState(false);
   const [finding, setFinding] = useState(false);
@@ -224,7 +229,7 @@ export function TelegramKnownGroupsPanel({
 
     const key = `${group.accountId}:${nextGroupId}`;
     setActionKey(key);
-    setError(null);
+    setConnectionError(null);
     try {
       const response = await fetch("/api/openclaw/channels/telegram-groups", {
         method: "POST",
@@ -235,16 +240,14 @@ export function TelegramKnownGroupsPanel({
       if (!response.ok || payload.error) throw new Error(payload.error ?? "The Telegram group could not be connected.");
 
       await Promise.all([loadGroups(), onConnected?.()]);
-      setManualGroupId("");
-      setAdvancedOpen(false);
+      setGroupReference("");
+      setManualOpen(false);
       setCandidates((current) => current.filter((candidate) => candidate.chatId !== nextGroupId));
       toast.success("Telegram group connected.", {
-        description: `OpenClaw confirmed the group for ${agentName(targetAgentId, agents, targetAgentId === agentId ? agentLabel : targetAgentId)}.`
+        description: `OpenClaw confirmed the route to ${agentName(targetAgentId, agents, targetAgentId === agentId ? agentLabel : targetAgentId)}. Review Permissions to see who can trigger it.`
       });
     } catch (nextError) {
-      toast.error("Telegram group connection failed.", {
-        description: nextError instanceof Error ? nextError.message : "OpenClaw could not confirm the group connection."
-      });
+      setConnectionError(nextError instanceof Error ? nextError.message : "OpenClaw could not confirm the group connection.");
     } finally {
       setActionKey(null);
     }
@@ -355,6 +358,7 @@ export function TelegramKnownGroupsPanel({
     setFinding(true);
     setFindError(null);
     setCandidates([]);
+    setGroupQuery("");
 
     void (async () => {
       const deadline = Date.now() + DETECTION_TIMEOUT_MS;
@@ -381,7 +385,7 @@ export function TelegramKnownGroupsPanel({
 
         if (!controller.signal.aborted) {
           setFinding(false);
-          setFindError("No new Telegram group activity was observed. Keep this panel open and try again, or use Advanced.");
+          setFindError("No new group session was observed. Paste a private group message link to add a new group, then review Permissions.");
         }
       } catch (nextError) {
         if (!isAbortError(nextError)) {
@@ -394,22 +398,17 @@ export function TelegramKnownGroupsPanel({
     })();
   }, [accountDetail, accountState, groups, readKnownGroups]);
 
-  const manualConnect = () => {
-    if (!manualGroupId.trim()) return;
-    void connectGroup({ accountId, chatId: manualGroupId });
-  };
-
   const online = accountState === "ONLINE";
-  const visibleGroups = findOpen && candidates.length > 0 ? candidates : groups;
+  const displayedGroups = findOpen && candidates.length > 0 ? candidates : groups;
+  const query = groupQuery.trim().toLocaleLowerCase();
+  const visibleGroups = displayedGroups.filter((group) => group.title.toLocaleLowerCase().includes(query) || group.chatId.includes(query));
+  const showManualForm = manualOpen || (!loading && groups.length === 0);
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">Groups</p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">Each group has one inbound OpenClaw route. See the effective agent, then assign, reassign, or remove that route here.</p>
-        </div>
-        <Badge variant="muted" className="h-5 shrink-0 rounded-full px-2 text-[9px]">One agent per group</Badge>
+      <div>
+        <p className="text-sm font-medium">Groups</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">Route group messages and manage who can trigger this agent.</p>
       </div>
 
       {!loading && !error && visibleGroups.length > 0 ? <div className="rounded-lg border border-primary/15 bg-primary/[0.04] px-3 py-2.5 text-[11px] leading-5 text-muted-foreground">
@@ -419,15 +418,13 @@ export function TelegramKnownGroupsPanel({
       {loading ? <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-3 text-xs text-muted-foreground" role="status"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Reading OpenClaw group state…</div> : null}
       {error ? <div className="flex items-start gap-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-5 text-amber-800 dark:text-amber-100" role="alert"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</div> : null}
 
-      {!loading && !error && visibleGroups.length === 0 ? (
-        <div className={cn("rounded-lg border border-dashed px-3 py-4", isLight ? "border-border bg-background" : "border-border bg-muted/10")}>
-          <p className="text-sm font-medium">No groups yet</p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">Send a message in the Telegram group you want to connect.</p>
-          <Button type="button" size="sm" className="mt-3 h-8 rounded-lg px-3 text-xs" onClick={startDetection} disabled={!online || finding}>
-            <Search className="mr-1.5 h-3.5 w-3.5" />Find group
-          </Button>
-        </div>
+      {!loading && (displayedGroups.length > 1 || (displayedGroups.length > 0 && query)) ? (
+        <label className="block space-y-1.5 text-sm font-medium">
+          <span>Search known groups</span>
+          <Input type="search" className="min-h-11 text-base sm:text-sm" value={groupQuery} onChange={(event) => setGroupQuery(event.target.value)} placeholder="Group name" />
+        </label>
       ) : null}
+      {!loading && displayedGroups.length > 0 && visibleGroups.length === 0 ? <p role="status" className="text-xs leading-5 text-muted-foreground">No known groups match this search.</p> : null}
 
       {!loading && visibleGroups.length > 0 ? (
         <div className="divide-y divide-border rounded-lg border border-border">
@@ -454,28 +451,52 @@ export function TelegramKnownGroupsPanel({
 
       {finding ? (
         <div className="flex items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/5 px-3 py-3" role="status" aria-live="polite">
-          <div className="flex min-w-0 items-center gap-2"><Clock3 className="h-3.5 w-3.5 shrink-0 text-primary" /><span className="text-xs text-foreground">Waiting for activity…</span></div>
-          <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg px-2 text-[11px]" onClick={cancelDetection}><X className="mr-1 h-3 w-3" />Cancel</Button>
+          <div className="flex min-w-0 items-center gap-2"><Clock3 className="h-3.5 w-3.5 shrink-0 text-primary" /><span className="text-xs text-foreground">Mention the bot in an allowed group to check for an OpenClaw session.</span></div>
+          <Button type="button" variant="ghost" size="sm" className="min-h-10 rounded-lg px-2 text-xs" onClick={cancelDetection}><X className="mr-1 h-3 w-3" />Cancel</Button>
         </div>
       ) : null}
-      {findError ? <div className="flex items-start justify-between gap-3 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-5 text-amber-800 dark:text-amber-100"><span>{findError}</span><Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 rounded-lg px-2 text-[11px] text-amber-900 dark:text-amber-100" onClick={startDetection} disabled={!online}>Retry</Button></div> : null}
+      {findError ? <p role="status" className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-5 text-amber-800 dark:text-amber-100">{findError}</p> : null}
+      {connectionError ? <p role="alert" className="rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-5 text-amber-800 dark:text-amber-100">{connectionError}</p> : null}
 
-      {visibleGroups.length > 0 && !findOpen ? <Button type="button" variant="secondary" size="sm" className="h-8 rounded-lg px-3 text-xs" onClick={startDetection} disabled={!online || finding}><Search className="mr-1.5 h-3.5 w-3.5" />Find another group</Button> : null}
-
-      {observation && !observation.available && !loading && !error ? <p className="text-[11px] leading-4 text-muted-foreground">OpenClaw activity detection is unavailable right now. Use Advanced if the group is not already known.</p> : null}
-
-      <div className="border-t border-border pt-3">
-        <Button type="button" variant="ghost" size="sm" className="h-7 rounded-lg px-2 text-xs text-muted-foreground" onClick={() => setAdvancedOpen((current) => !current)} aria-expanded={advancedOpen}>
-          <ChevronDown className={cn("mr-1.5 h-3.5 w-3.5 transition-transform", advancedOpen && "rotate-180")} />Advanced
-        </Button>
-        {advancedOpen ? (
-          <div className="mt-2 rounded-lg border border-border bg-muted/10 p-3">
-            <label className="block space-y-1.5 text-xs font-medium" htmlFor="telegram-group-id"><span>Enter group ID manually</span><Input id="telegram-group-id" value={manualGroupId} onChange={(event) => setManualGroupId(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") manualConnect(); }} placeholder="-1001234567890" inputMode="numeric" autoComplete="off" disabled={Boolean(actionKey)} /></label>
-            <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">Open the group, mention the bot once, then check OpenClaw activity.</p>
-            <Button type="button" size="sm" className="mt-3 h-8 rounded-lg px-3 text-xs" onClick={manualConnect} disabled={!manualGroupId.trim() || Boolean(actionKey) || !online}><Check className="mr-1.5 h-3.5 w-3.5" />{actionKey ? "Connecting…" : "Add & connect"}</Button>
+      {showManualForm ? (
+        <form id={`${manualGroupInputId}-form`} method="post" className={cn("rounded-lg border border-border p-3", isLight ? "bg-background" : "bg-muted/10")} onSubmit={(event) => {
+          event.preventDefault();
+          if (!online || actionKey) return;
+          const chatId = parseTelegramGroupReference(groupReference);
+          if (!chatId) {
+            setInvalidGroupReference(true);
+            const input = event.currentTarget.elements.namedItem("groupReference");
+            if (input instanceof HTMLInputElement) input.focus();
+            return;
+          }
+          void connectGroup({ accountId, chatId });
+        }}>
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium" htmlFor={manualGroupInputId}>Group message link or ID</label>
+            <p id={`${manualGroupInputId}-help`} className="text-xs leading-5 text-muted-foreground">Add the bot to the group. In Telegram, press and hold a message and choose Copy Message Link.</p>
+            <Input id={manualGroupInputId} name="groupReference" value={groupReference} onChange={(event) => {
+              setGroupReference(event.target.value);
+              setInvalidGroupReference(false);
+              setConnectionError(null);
+            }} className="min-h-12 text-base sm:text-sm" placeholder="https://t.me/c/1234567890/42" required autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              enterKeyHint="go" aria-invalid={invalidGroupReference} aria-describedby={`${manualGroupInputId}-help${invalidGroupReference ? ` ${manualGroupInputId}-error` : ""}`} disabled={Boolean(actionKey)} />
           </div>
-        ) : null}
+          {invalidGroupReference ? <p id={`${manualGroupInputId}-error`} role="alert" className="mt-2 text-xs leading-5 text-destructive">Paste a private message link starting with t.me/c/ or enter the numeric group ID.</p> : null}
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button type="submit" size="sm" className="min-h-12 rounded-lg px-3 text-xs" disabled={!online || Boolean(actionKey)}><Check className="mr-1.5 h-3.5 w-3.5" />{actionKey ? "Connecting…" : "Add & connect"}</Button>
+            <a href="https://docs.openclaw.ai/channels/telegram/access-control#group-policy-and-allowlists" target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center text-xs text-foreground underline underline-offset-4">How to find the group ID</a>
+          </div>
+        </form>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        {groups.length > 0 ? <Button type="button" variant="secondary" size="sm" className="min-h-11 rounded-lg px-3 text-xs" onClick={() => setManualOpen((current) => !current)}
+          aria-expanded={manualOpen} aria-controls={`${manualGroupInputId}-form`}><ChevronDown className={cn("mr-1.5 h-3.5 w-3.5", manualOpen && "rotate-180")} />Add another group</Button> : null}
+        {observation?.available && !finding && candidates.length === 0 ? <Button type="button" variant="ghost" size="sm" className="min-h-11 rounded-lg px-3 text-xs" onClick={startDetection} disabled={!online}>
+          <Search className="mr-1.5 h-3.5 w-3.5" />Find group with recent activity
+        </Button> : null}
       </div>
+      {observation?.available && !finding && groups.length === 0 ? <p className="text-xs leading-5 text-muted-foreground">Activity search shows groups with an accepted message in OpenClaw.</p> : null}
 
       <TelegramGroupPermissionsDialog
         open={Boolean(permissionsGroup)}

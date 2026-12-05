@@ -527,7 +527,8 @@ test("Agent card connections use the Agent-scoped channel flow and verify native
   assert.match(agentChannelsSource, /TelegramKnownGroupsPanel/);
   assert.match(telegramKnownGroupsSource, /KnownGroupsResponse|Known Telegram groups/);
   assert.match(telegramKnownGroupsSource, /Find group/);
-  assert.match(telegramKnownGroupsSource, /Enter group ID manually/);
+  assert.match(telegramKnownGroupsSource, /Group message link or ID/);
+  assert.match(telegramKnownGroupsSource, /parseTelegramGroupReference\(groupReference\)/);
   assert.match(telegramKnownGroupsSource, /sources\.includes\("openclaw-session"\)/);
   assert.doesNotMatch(telegramKnownGroupsSource, /getUpdates|botToken|api\.telegram\.org/);
   assert.match(telegramKnownGroupsApiSource, /runtime\.use/);

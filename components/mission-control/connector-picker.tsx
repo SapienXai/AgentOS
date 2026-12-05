@@ -39,7 +39,7 @@ export function ConnectorPicker({ apps, loading, catalogError, onRetry, onSelect
         {connectorCategories.map((item) => (
           <button key={item} type="button" aria-pressed={category === item} onClick={() => setCategory(item)}
             className={cn("min-h-11 rounded-lg px-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-primary sm:min-h-8 sm:px-2.5",
-              category === item ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")}>{item}</button>
+              category === item ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-muted")}>{item}</button>
         ))}
       </div>
       {displayed.length ? (
@@ -47,10 +47,10 @@ export function ConnectorPicker({ apps, loading, catalogError, onRetry, onSelect
           {displayed.map((app) => (
             <li key={app.id} className="min-w-0">
               <button type="button" aria-label={`Open ${app.name}`} aria-describedby={`${pickerId}-${app.id}`} onClick={() => onSelect(app.id)}
-                className="flex h-full min-h-[82px] w-full flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background/45 px-1.5 py-1.5 text-center hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-[88px]">
+                className="flex h-full min-h-[82px] w-full flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background px-1.5 py-1.5 text-center text-foreground hover:border-primary/40 hover:bg-accent focus-visible:outline-2 focus-visible:outline-primary sm:min-h-[88px]">
                 {app.kind === "channel" || app.kind === "built-in" ? <SurfaceIcon provider={app.id} className="size-9 bg-transparent shadow-none" /> :
                   <AccountIcon localOnly serviceId={app.id} serviceName={app.name} className="size-9 bg-transparent shadow-none" />}
-                <span className="text-xs font-semibold leading-tight sm:text-sm">{app.name}</span>
+                <span className="max-w-full break-words text-xs font-semibold leading-tight sm:text-sm">{app.name}</span>
                 <span id={`${pickerId}-${app.id}`} className={cn("text-[10px] leading-tight text-muted-foreground", app.status === "Ready" && "text-emerald-700 dark:text-emerald-300")}>{app.status}</span>
               </button>
             </li>

@@ -133,8 +133,10 @@ function AgentConnectionsContent({
       icon={Cable}
       title={<span tabIndex={-1} ref={titleRef} className="outline-none">{title}</span>}
       description={`${workspace.name} · ${agentName}`}
-      contentClassName="!inset-x-0 !bottom-0 !top-auto !m-0 !h-auto !max-h-[85dvh] !w-full !translate-x-0 !translate-y-0 rounded-t-2xl border-t sm:!bottom-auto sm:!left-1/2 sm:!right-auto sm:!top-1/2 sm:!max-h-[min(85dvh,740px)] sm:!w-[min(520px,calc(100vw-2rem))] sm:!-translate-x-1/2 sm:!-translate-y-1/2 sm:rounded-2xl"
-      bodyClassName="space-y-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5"
+      overlayClassName="backdrop-filter-none sm:backdrop-blur-lg"
+      contentClassName="!inset-x-0 !bottom-0 !top-auto !m-0 !h-auto !max-h-[85dvh] !w-full !transform-none overflow-visible rounded-t-2xl border-t backdrop-filter-none sm:!bottom-auto sm:!left-1/2 sm:!right-auto sm:!top-1/2 sm:!max-h-[min(85dvh,740px)] sm:!w-[min(520px,calc(100vw-2rem))] sm:!-translate-x-1/2 sm:!-translate-y-1/2 sm:!transform sm:overflow-hidden sm:rounded-2xl"
+      bodyKey={view}
+      bodyClassName="space-y-3 overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:pb-5"
     >
       {!view ? (
         <ConnectorPicker apps={apps} loading={!catalog && !catalogError} catalogError={catalogError}

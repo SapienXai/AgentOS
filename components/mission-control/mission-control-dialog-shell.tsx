@@ -27,7 +27,9 @@ type MissionControlDialogShellProps = {
   headerActions?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
+  bodyKey?: string;
   bodyClassName?: string;
+  overlayClassName?: string;
   contentClassName?: string;
   headerClassName?: string;
   footerClassName?: string;
@@ -52,7 +54,9 @@ export function MissionControlDialogShell({
   headerActions,
   footer,
   children,
+  bodyKey,
   bodyClassName,
+  overlayClassName,
   contentClassName,
   headerClassName,
   footerClassName,
@@ -77,7 +81,7 @@ export function MissionControlDialogShell({
         onInteractOutside={onOutsideInteraction ? (event) => event.preventDefault() : disableOutsideDismiss ? (event) => event.preventDefault() : undefined}
         onPointerDownOutside={onOutsideInteraction ? (event) => { event.preventDefault(); onOutsideInteraction(); } : disableOutsideDismiss ? (event) => event.preventDefault() : undefined}
         closeLabel={closeLabel}
-        overlayClassName={isLight ? "bg-[rgba(26,22,18,0.26)] backdrop-blur-lg" : "bg-black/78 backdrop-blur-lg"}
+        overlayClassName={cn(isLight ? "bg-[rgba(26,22,18,0.26)] backdrop-blur-lg" : "bg-black/78 backdrop-blur-lg", overlayClassName)}
         closeClassName={cn(
           "right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] h-9 w-9 sm:right-3 sm:top-3 sm:h-7 sm:w-7",
           isLight
@@ -144,7 +148,7 @@ export function MissionControlDialogShell({
           </div>
         </DialogHeader>
 
-        <div className={cn("min-h-0 overflow-y-auto px-4 py-3", isWorkerProfile && "bg-[linear-gradient(180deg,rgba(255,255,255,0.018),transparent_24%)]", bodyClassName)}>{children}</div>
+        <div key={bodyKey} className={cn("min-h-0 overflow-y-auto px-4 py-3", isWorkerProfile && "bg-[linear-gradient(180deg,rgba(255,255,255,0.018),transparent_24%)]", bodyClassName)}>{children}</div>
 
         {footer ? (
           <DialogFooter className={cn("gap-0 border-t px-4 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5 sm:py-1.5", isWorkerProfile && "px-5 sm:px-7 sm:py-2", isLight ? "border-[#e7dfd4]" : "border-white/[0.07]", footerClassName)}>

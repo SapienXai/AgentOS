@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import { setConfigPathValue } from "@/lib/openclaw/client/native-ws-gateway-utils";
+import { parseTelegramGroupReference } from "@/lib/openclaw/domains/telegram-route";
 import {
   registerAndConnectTelegramGroup,
   registerTelegramGroup,
@@ -14,6 +15,28 @@ import {
 } from "@/lib/openclaw/adapter/openclaw-adapter";
 
 afterEach(() => setOpenClawAdapterForTesting(null));
+
+test("normalizes private Telegram message and topic links to the same Bot API group ID", () => {
+  assert.equal(parseTelegramGroupReference("https://t.me/c/1234567890/42"), "-1001234567890");
+  assert.equal(parseTelegramGroupReference("t.me/c/1234567890/15/42?single#ignored"), "-1001234567890");
+  assert.equal(parseTelegramGroupReference("https://telegram.me/c/42/3"), "-1000000000042");
+  assert.equal(parseTelegramGroupReference(" -1001234567890 "), "-1001234567890");
+});
+
+test("rejects Telegram links without a private group ID and links from other hosts", () => {
+  for (const reference of [
+    "https://t.me/+abcdefgh",
+    "https://t.me/public_group/42",
+    "https://t.me/c/0/42",
+    "https://t.me/c/997852516353/42",
+    "https://t.me/c/1234567890",
+    "https://t.me.evil.example/c/1234567890/42",
+    "https://t.me@evil.example/c/1234567890/42",
+    "https://name@t.me/c/1234567890/42",
+    "ftp://t.me/c/1234567890/42",
+    "Example private group"
+  ]) assert.equal(parseTelegramGroupReference(reference), null, reference);
+});
 
 function createConfigAdapter(initial: Record<string, unknown>, options: { persistWrites?: boolean } = {}) {
   const config = structuredClone(initial);
