@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-05T16:53:02.568Z",
+  "generatedAt": "2026-12-05T19:15:52.418Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "branch": "main",
-    "codeCommitUnderTest": "e158f44ce1411af814916889ddb525c773bb1ee2",
+    "branch": "",
+    "codeCommitUnderTest": "bb88e9f1137a2c364563bf477737b1ac9b4e182b",
     "evidenceCommit": null,
     "openClawPackageVersion": "2026.11.10",
     "openClawSourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -94,18 +94,18 @@
   "automationIdentity": {
     "automationId": "agentos:automation:e2e",
     "declarationKey": "agentos:automation:e2e",
-    "cronJobId": "91ceab36-7c84-4cf8-ada7-e33c26b2d466",
+    "cronJobId": "553132ba-c84d-4eb4-92df-485e91fe06db",
     "cronRunIds": [
-      "cron-request.5048aed7-9589-4c8c-92eb-f3f0f9737816",
-      "cron-request.07d5cfaf-df19-42e6-a133-710e4477a208"
+      "cron-request.8e38e526-46c1-4a22-bc9d-195146e33526",
+      "cron-request.4dc6edf4-8ff6-473b-b6a4-a0972ab22877"
     ],
     "sessionKeys": [
-      "agent:main:cron:91ceab36-7c84-4cf8-ada7-e33c26b2d466:run:f01dac6f-f200-426b-ac1f-3311c533bcdf",
-      "agent:main:cron:91ceab36-7c84-4cf8-ada7-e33c26b2d466:run:e0c347e8-00bb-4beb-8bb9-b8eac5e27ca7"
+      "agent:main:cron:553132ba-c84d-4eb4-92df-485e91fe06db:run:83400689-2060-407c-8dbd-e75e44df9e94",
+      "agent:main:cron:553132ba-c84d-4eb4-92df-485e91fe06db:run:5e37be89-33d7-431b-a55f-87a6a94b89c9"
     ],
     "sessionIds": [
-      "f01dac6f-f200-426b-ac1f-3311c533bcdf",
-      "e0c347e8-00bb-4beb-8bb9-b8eac5e27ca7"
+      "83400689-2060-407c-8dbd-e75e44df9e94",
+      "5e37be89-33d7-431b-a55f-87a6a94b89c9"
     ],
     "provenance": "authoritative job + run identities; AgentOS key is correlated"
   },
@@ -128,7 +128,7 @@
   },
   "runChecks": [
     {
-      "runId": "cron-request.5048aed7-9589-4c8c-92eb-f3f0f9737816",
+      "runId": "cron-request.8e38e526-46c1-4a22-bc9d-195146e33526",
       "status": "ok",
       "completionStatus": "succeeded",
       "sessionKeyPresent": true,
@@ -136,7 +136,7 @@
       "exactRunFilter": true
     },
     {
-      "runId": "cron-request.07d5cfaf-df19-42e6-a133-710e4477a208",
+      "runId": "cron-request.4dc6edf4-8ff6-473b-b6a4-a0972ab22877",
       "status": "ok",
       "completionStatus": "succeeded",
       "sessionKeyPresent": true,
