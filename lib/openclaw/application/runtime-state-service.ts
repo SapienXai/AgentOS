@@ -2,7 +2,6 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import type {
   OpenClawGatewayEventFrame,
   OpenClawRuntimeSnapshotPayload
@@ -28,32 +27,6 @@ export type RuntimeSnapshotMappingContext = {
   agentsList: RuntimeAgentInput;
   resolveWorkspaceId?: (workspacePath: string) => string;
 };
-
-export async function settleRuntimeSnapshotPayloadFromOpenClaw(
-  timeoutMs = 10_000
-): Promise<PromiseSettledResult<OpenClawRuntimeSnapshotPayload>> {
-  try {
-    const value = await getOpenClawAdapter().getRuntimeSnapshot(
-      {
-        includeSessions: true,
-        includeTasks: true,
-        includeArtifacts: true,
-        limit: 500
-      },
-      { timeoutMs }
-    );
-
-    return {
-      status: "fulfilled",
-      value
-    };
-  } catch (reason) {
-    return {
-      status: "rejected",
-      reason
-    };
-  }
-}
 
 export function mapOpenClawRuntimeSnapshotToRuntimes(
   payload: OpenClawRuntimeSnapshotPayload | null | undefined,

@@ -33,9 +33,6 @@ import {
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { loadNativeWorkSnapshot } from "@/lib/openclaw/application/mission-control/native-work-snapshot";
 import {
-  settleRuntimeSnapshotPayloadFromOpenClaw
-} from "@/lib/openclaw/application/runtime-state-service";
-import {
   mergeModelStatusWithAgentConfigDefaults
 } from "@/lib/openclaw/adapter/model-adapter";
 import {
@@ -58,7 +55,6 @@ import {
   type ModelsPayload,
   type ModelsStatusPayload,
   type OpenClawDeviceListPayload,
-  type OpenClawRuntimeSnapshotPayload,
   type OpenClawTaskListPayload,
   type PresencePayload,
   type StatusPayload
@@ -67,9 +63,6 @@ import { buildTaskRecords } from "@/lib/openclaw/domains/task-records";
 import { mergeOperationTaskProjections } from "@/lib/openclaw/domains/operation-task-projection";
 import { getOperationsSnapshot } from "@/lib/agentos/application/operations-service";
 import { buildAgentInboxItems } from "@/lib/openclaw/domains/agent-inbox";
-import {
-  type SessionsPayload
-} from "@/lib/openclaw/domains/session-catalog";
 import {
   normalizeConfiguredWorkspaceRootValue,
   readMissionControlSettings
@@ -93,9 +86,11 @@ import {
 } from "@/lib/openclaw/application/mission-control/diagnostics";
 import {
   normalizeGatewayRemoteUrlConfigValue,
+  projectMissionControlRuntimeInventory,
   readGatewayRemoteUrlConfig,
   settleAgentPayloadFromOpenClaw,
-  settleSessionsPayloadFromOpenClaw
+  settleSessionsPayloadFromOpenClaw,
+  type MissionControlSessionsPayload
 } from "@/lib/openclaw/application/mission-control/payload-loader";
 import {
   clearMissionControlRuntimeHistoryStore,
@@ -124,8 +119,7 @@ function createMissionControlPayloadCaches() {
     agentConfig: null as CachedPayload<AgentConfigPayload> | null,
     models: null as CachedPayload<ModelsPayload> | null,
     modelsStatus: null as CachedPayload<ModelsStatusPayload> | null,
-    sessions: null as CachedPayload<SessionsPayload> | null,
-    runtimeSnapshot: null as CachedPayload<OpenClawRuntimeSnapshotPayload> | null,
+    sessions: null as CachedPayload<MissionControlSessionsPayload> | null,
     taskList: null as CachedPayload<OpenClawTaskListPayload> | null,
     presence: null as CachedPayload<PresencePayload> | null
   };
@@ -382,12 +376,9 @@ async function loadMissionControlSnapshots({
       runtimeSnapshotMode !== "degraded" &&
       runtimeSnapshotMode !== "disabled" &&
       runtimeSnapshotMode !== "cli-fallback";
-    const [agentPayload, sessionsResult, runtimeSnapshotResult, tasksPayload] = await Promise.all([
+    const [agentPayload, sessionsResult, tasksPayload] = await Promise.all([
       isDeferredPayloadResult(agentsResult) ? settleAgentPayloadFromOpenClaw(agentConfig) : agentsResult,
       settleSessionsPayloadFromOpenClaw(agentConfig),
-      shouldHydrateRuntimeSnapshot
-        ? settleRuntimeSnapshotPayloadFromOpenClaw(profile === "interactive" ? 8_000 : 15_000)
-        : createDeferredPayloadResult<OpenClawRuntimeSnapshotPayload>(),
       settleTaskListPayloadFromOpenClaw(profile === "interactive" ? 8_000 : 15_000)
     ]);
     agentsResult = agentPayload;
@@ -404,12 +395,14 @@ async function loadMissionControlSnapshots({
     const resolvedSessions = resolveCachedPayload(sessionsResult, loadPayloadCaches.sessions, (entry) => {
       loadPayloadCaches.sessions = entry;
     });
-    const resolvedRuntimeSnapshot = resolveCachedPayload(runtimeSnapshotResult, loadPayloadCaches.runtimeSnapshot, (entry) => {
-      loadPayloadCaches.runtimeSnapshot = entry;
-    });
     const resolvedTaskList = resolveCachedPayload(taskListResult, loadPayloadCaches.taskList, (entry) => {
       loadPayloadCaches.taskList = entry;
     });
+    // The unscoped Gateway snapshot reads these same lists and cannot list
+    // artifacts without a scope. Reuse the inventory and retain its native provenance.
+    const runtimeSnapshot = shouldHydrateRuntimeSnapshot
+      ? projectMissionControlRuntimeInventory(resolvedSessions.value, resolvedTaskList.value)
+      : undefined;
     const resolvedPresence = resolveCachedPayload(presenceResult, loadPayloadCaches.presence, (entry) => {
       loadPayloadCaches.presence = entry;
     });
@@ -446,7 +439,6 @@ async function loadMissionControlSnapshots({
       modelsResult.status === "fulfilled" ||
       modelStatusResult.status === "fulfilled" ||
       sessionsResult.status === "fulfilled" ||
-      runtimeSnapshotResult.status === "fulfilled" ||
       taskListResult.status === "fulfilled" ||
       updateStatusResult.status === "fulfilled" ||
       deviceAccessResult.status === "fulfilled" ||
@@ -477,7 +469,7 @@ async function loadMissionControlSnapshots({
       sessions,
       agentConfig,
       agentsList,
-      runtimeSnapshot: resolvedRuntimeSnapshot.value,
+      runtimeSnapshot,
       taskList: resolvedTaskList.value,
       systemProfile,
       dispatchRecords,

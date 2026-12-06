@@ -5,8 +5,12 @@ import path from "node:path";
 import { afterEach, test } from "node:test";
 
 import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { settleTaskListPayloadFromOpenClaw } from "@/lib/openclaw/adapter/gateway-payloads";
 import { mapOpenClawRuntimeSnapshotToRuntimes } from "@/lib/openclaw/application/runtime-state-service";
-import { settleSessionsPayloadFromOpenClaw } from "@/lib/openclaw/application/mission-control/payload-loader";
+import {
+  projectMissionControlRuntimeInventory,
+  settleSessionsPayloadFromOpenClaw
+} from "@/lib/openclaw/application/mission-control/payload-loader";
 import {
   clearMissionControlRuntimeHistoryStore,
   createMissionControlRuntimeHistoryStore,
@@ -58,6 +62,7 @@ test("Gateway sessions.list failure falls back to local session catalogs", async
   ]);
 
   assert.equal(result.status, "fulfilled");
+  assert.equal(result.value.source, undefined);
   const fallbackSession = result.value.sessions.find((session) => session.sessionId === "session-1");
   assert.ok(fallbackSession);
   assert.equal(fallbackSession.agentId, "agent-1");
@@ -72,7 +77,48 @@ test("Gateway session keys contribute to their owning agent session count", asyn
 
   const result = await settleSessionsPayloadFromOpenClaw([]);
   assert.equal(result.status, "fulfilled");
+  assert.equal(result.value.source, "gateway");
   assert.equal(result.value.sessions[0]?.agentId, "agent-1");
+});
+
+test("the shared inventory keeps native task identity and session fallback provenance", async () => {
+  const sessionKey = "agent:agent-1:main";
+  const sessionId = "native-session-1";
+  const calls: string[] = [];
+  setOpenClawAdapterForTesting({
+    async listSessions() {
+      calls.push("sessions.list");
+      return { sessions: [{ key: sessionKey, sessionId, title: "Deployment investigation" }] };
+    },
+    async listTasks() {
+      calls.push("tasks.list");
+      return { tasks: [{ id: "task-1", agentId: "agent-1", sessionKey, status: "completed" }] };
+    }
+  } as unknown as OpenClawAdapter);
+
+  const [sessions, tasks] = await Promise.all([
+    settleSessionsPayloadFromOpenClaw([]),
+    settleTaskListPayloadFromOpenClaw()
+  ]);
+  assert.equal(sessions.status, "fulfilled");
+  assert.equal(tasks.status, "fulfilled");
+  const context = { agentConfig: [], agentsList: [] };
+  const native = mapOpenClawRuntimeSnapshotToRuntimes(
+    projectMissionControlRuntimeInventory(sessions.value, tasks.value),
+    context
+  );
+  assert.deepEqual(calls, ["sessions.list", "tasks.list"]);
+  assert.equal(native.find((runtime) => runtime.source === "turn")?.sessionId, sessionId);
+  assert.equal(native.find((runtime) => runtime.source === "turn")?.status, "completed");
+  assert.equal(native.find((runtime) => runtime.metadata.gatewayObjectKind === "session")?.title, "Deployment investigation");
+
+  const localFallback = mapOpenClawRuntimeSnapshotToRuntimes(
+    projectMissionControlRuntimeInventory({ sessions: sessions.value.sessions }, tasks.value),
+    context
+  );
+  assert.equal(localFallback.length, 1);
+  assert.equal(localFallback[0]?.taskId, "task-1");
+  assert.equal(localFallback[0]?.sessionId, undefined);
 });
 
 test("runtime history merge preserves ordering, dedupes, and can be cleared", () => {

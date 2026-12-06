@@ -201,6 +201,9 @@ async function startEventBridge(generation: number) {
       },
       {
         onEvent: (frame) => {
+          // The official Gateway client has already accounted for this
+          // transport heartbeat. Its timestamp cannot change a projection.
+          if (frame.event === "tick") return;
           if (isHumanControlAttentionEvent(frame)) {
             attentionRevision += 1;
           }

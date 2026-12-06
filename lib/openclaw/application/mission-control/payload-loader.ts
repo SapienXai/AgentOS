@@ -7,7 +7,9 @@ import { buildAgentPayloadsFromGatewayList } from "@/lib/openclaw/adapter/agent-
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import type {
   AgentConfigPayload,
-  AgentPayload
+  AgentPayload,
+  OpenClawRuntimeSnapshotPayload,
+  OpenClawTaskListPayload
 } from "@/lib/openclaw/client/gateway-client";
 import { normalizeOptionalValue } from "@/lib/openclaw/domains/control-plane-normalization";
 import {
@@ -17,6 +19,20 @@ import {
 import { getOpenClawStateRootPath } from "@/lib/openclaw/state/paths";
 
 const gatewayRemoteUrlConfigKey = "gateway.remote.url";
+
+export type MissionControlSessionsPayload = SessionsPayload & {
+  source?: "gateway";
+};
+
+export function projectMissionControlRuntimeInventory(
+  sessions?: MissionControlSessionsPayload,
+  tasks?: OpenClawTaskListPayload
+): OpenClawRuntimeSnapshotPayload {
+  return {
+    sessions: sessions?.source === "gateway" ? sessions.sessions : [],
+    tasks: tasks?.tasks
+  };
+}
 
 export async function readGatewayRemoteUrlConfig(): Promise<PromiseSettledResult<unknown>> {
   try {
@@ -65,7 +81,7 @@ export async function settleAgentPayloadFromOpenClaw(
 
 export async function settleSessionsPayloadFromOpenClaw(
   agentConfig: AgentConfigPayload
-): Promise<PromiseSettledResult<SessionsPayload>> {
+): Promise<PromiseSettledResult<MissionControlSessionsPayload>> {
   try {
     const payload = await getOpenClawAdapter().listSessions({
       limit: 500,
@@ -80,6 +96,7 @@ export async function settleSessionsPayloadFromOpenClaw(
     return {
       status: "fulfilled",
       value: {
+        source: "gateway",
         sessions: (payload.sessions as SessionsPayload["sessions"]).map(annotateGatewaySessionAgent)
       }
     };

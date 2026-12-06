@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-human-control-inbox-certification",
-  "generatedAt": "2026-12-05T20:34:36.179Z",
-  "certifiedCodeHead": "2849f05283926b7a0e0691f6f3261a7bfbdcb745",
+  "generatedAt": "2026-12-06T23:14:54.516Z",
+  "certifiedCodeHead": "2c5de995cbb32c93f7a63905ebbae0b3cf90f77d",
   "openClaw": {
     "release": "2026.11.10",
     "source": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -104,7 +104,8 @@
   "events": {
     "observed": [
       "question.requested",
-      "question.resolved"
+      "question.resolved",
+      "plugins.changed"
     ],
     "cacheInvalidation": "existing event bridge",
     "reconnectReconciliation": "native inventories"

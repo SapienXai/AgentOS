@@ -2,16 +2,16 @@
   "schemaVersion": 2,
   "artifactType": "openclaw-2026.11.10-pre-merge-final-certification",
   "phase": "pre-merge-final-certification",
-  "generatedAt": "2026-12-05T20:35:23.213Z",
-  "certifiedAt": "2026-12-05T20:35:23.213Z",
-  "agentosHead": "2849f05283926b7a0e0691f6f3261a7bfbdcb745",
+  "generatedAt": "2026-12-06T23:17:45.949Z",
+  "certifiedAt": "2026-12-06T23:17:45.949Z",
+  "agentosHead": "2c5de995cbb32c93f7a63905ebbae0b3cf90f77d",
   "openclawVersion": "2026.11.10",
   "openclawSourceSha": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
   "upstreamEvidenceHashes": {},
   "contractAudit": null,
   "compatibility": {
     "report": {
-      "generatedAt": "2026-12-05T20:27:24.675Z",
+      "generatedAt": "2026-12-06T23:17:30.888Z",
       "target": {
         "name": "simulated-stable",
         "kind": "simulated",
@@ -3801,9 +3801,9 @@
   ],
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "certifiedCodeHead": "2849f05283926b7a0e0691f6f3261a7bfbdcb745",
-    "evidenceCommit": "2f66f809b08643ebd8e4567cc962d4f90390243f",
-    "branch": "main",
+    "certifiedCodeHead": "2c5de995cbb32c93f7a63905ebbae0b3cf90f77d",
+    "evidenceCommit": "c2bee13c162c939bdda6ac075e6eed4f06905cf5",
+    "branch": "codex/reuse-gateway-snapshot-inventory",
     "node": "v24.22.1",
     "openClaw": {
       "version": "2026.11.10",
@@ -4009,7 +4009,7 @@
       "skills": {
         "path": "docs/evidence/openclaw-2026.11.10-skills-effective-capabilities.json",
         "status": "PASS",
-        "skips": 0,
+        "skips": 1,
         "environmentLimited": 0,
         "expectedDenials": 0
       },
@@ -4043,7 +4043,7 @@
       }
     }
   },
-  "skips": 84,
+  "skips": 85,
   "expectedAuthorizationDenials": 69,
   "production": {
     "status": "not-tested",
@@ -4151,7 +4151,7 @@
     "skills": {
       "path": "docs/evidence/openclaw-2026.11.10-skills-effective-capabilities.json",
       "status": "PASS",
-      "skips": 0,
+      "skips": 1,
       "environmentLimited": 0,
       "expectedDenials": 0
     },
@@ -4187,7 +4187,7 @@
   "classification": {
     "pass": 18,
     "fail": 0,
-    "skipped": 84,
+    "skipped": 85,
     "environmentLimited": 0,
     "expectedAuthorizationDenials": 69,
     "productionGatewayTouched": false,
