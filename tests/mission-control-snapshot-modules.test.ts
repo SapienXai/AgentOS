@@ -58,6 +58,7 @@ test("Gateway sessions.list failure falls back to local session catalogs", async
   ]);
 
   assert.equal(result.status, "fulfilled");
+  assert.equal(result.value.source, undefined);
   const fallbackSession = result.value.sessions.find((session) => session.sessionId === "session-1");
   assert.ok(fallbackSession);
   assert.equal(fallbackSession.agentId, "agent-1");
@@ -72,6 +73,7 @@ test("Gateway session keys contribute to their owning agent session count", asyn
 
   const result = await settleSessionsPayloadFromOpenClaw([]);
   assert.equal(result.status, "fulfilled");
+  assert.equal(result.value.source, "gateway");
   assert.equal(result.value.sessions[0]?.agentId, "agent-1");
 });
 

@@ -271,7 +271,7 @@ test("local Gateway port probes do not claim authenticated RPC readiness", () =>
   assert.match(systemReadinessSource, /const gatewayStatusResult = await settleGatewayStatusPayloadFromOpenClaw\(3_000\);/);
 });
 
-test("runtime state uses Gateway snapshot and adapter event subscriptions", () => {
+test("runtime state reuses the Gateway inventory and uses adapter event subscriptions", () => {
   const snapshotLoaderSource = readFileSync(
     path.join(rootDir, "lib/openclaw/application/mission-control/snapshot-loader.ts"),
     "utf8"
@@ -284,16 +284,14 @@ test("runtime state uses Gateway snapshot and adapter event subscriptions", () =
     path.join(rootDir, "lib/openclaw/application/event-bridge-service.ts"),
     "utf8"
   );
-  const runtimeStateSource = readFileSync(
-    path.join(rootDir, "lib/openclaw/application/runtime-state-service.ts"),
-    "utf8"
-  );
-
-  assert.match(snapshotLoaderSource, /settleRuntimeSnapshotPayloadFromOpenClaw/);
+  assert.match(snapshotLoaderSource, /settleSessionsPayloadFromOpenClaw\(agentConfig\)/);
+  assert.match(snapshotLoaderSource, /settleTaskListPayloadFromOpenClaw\(/);
+  assert.match(snapshotLoaderSource, /sessions: resolvedSessions\.value\?\.source === "gateway"/);
+  assert.match(snapshotLoaderSource, /tasks: resolvedTaskList\.value\?\.tasks/);
+  assert.doesNotMatch(snapshotLoaderSource, /getRuntimeSnapshot|settleRuntimeSnapshotPayloadFromOpenClaw/);
   assert.match(runtimeReconciliationSource, /mapOpenClawRuntimeSnapshotToRuntimes/);
   assert.match(eventBridgeSource, /getOpenClawAdapter\(\)\.subscribeRuntimeEvents/);
   assert.doesNotMatch(eventBridgeSource, /new NativeWsOpenClawGatewayClient/);
-  assert.match(runtimeStateSource, /getOpenClawAdapter\(\)\.getRuntimeSnapshot/);
 });
 
 test("model auth repair and planner runtime turns stay behind the OpenClaw adapter", () => {
