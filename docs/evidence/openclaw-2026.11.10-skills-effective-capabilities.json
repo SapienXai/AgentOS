@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "artifactType": "openclaw-capability-truthfulness-skills-runtime-certification",
-  "generatedAt": "2026-12-05T20:33:39.948Z",
+  "artifactType": "openclaw-skills-effective-capabilities-certification",
+  "generatedAt": "2026-12-06T23:14:19.983Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "",
-    "certifiedCodeHead": "2849f05283926b7a0e0691f6f3261a7bfbdcb745",
+    "certifiedCodeHead": "2c5de995cbb32c93f7a63905ebbae0b3cf90f77d",
     "openClaw": {
       "release": "2026.11.10",
       "source": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -64,27 +64,30 @@
       }
     ],
     "list": "PASS",
-    "read": "PASS",
-    "save": "PASS",
+    "read": "SKIPPED",
+    "save": "SKIPPED",
     "upload": "SKIPPED",
-    "activate": "PASS",
-    "ownership": "PASS",
-    "revisionIdentity": "PASS",
+    "activate": "SKIPPED",
+    "ownership": "SKIPPED",
+    "revisionIdentity": "SKIPPED",
     "sessionSelectionShape": "PASS",
-    "skipReasons": [],
+    "skipReasons": [
+      "skills.library.list returned an empty disposable library.",
+      "No entry was available for the exact read, revision, ownership, or activation contract calls."
+    ],
     "certificationFixture": {
-      "enabled": true,
-      "seedMethod": "skills.library.save",
-      "seed": "PASS",
-      "skillId": "1d5b9882-231e-40be-8226-00173938ed19",
-      "revision": "caa23bc1754c04f9298bf007b9d92eba5344f0f2688c08c1f6541de54817d257",
-      "read": "PASS",
-      "revisionIdentity": "PASS",
-      "activateAttach": "PASS",
+      "enabled": false,
+      "seedMethod": null,
+      "seed": "SKIPPED",
+      "skillId": null,
+      "revision": null,
+      "read": "SKIPPED",
+      "revisionIdentity": "SKIPPED",
+      "activateAttach": "SKIPPED",
       "nextTurn": "SKIPPED",
-      "sessionSelection": "PASS",
-      "detach": "PASS",
-      "skillCleanup": "PASS",
+      "sessionSelection": "SKIPPED",
+      "detach": "SKIPPED",
+      "skillCleanup": "SKIPPED",
       "skipReason": null
     }
   },
@@ -129,8 +132,8 @@
     "source": "deterministic application-service contract tests"
   },
   "sessionRevision": {
-    "status": "PASS",
-    "reason": "OpenClaw returned the exact selected skillId and revision in skills.library.list(sessionKey)."
+    "status": "SKIPPED",
+    "reason": "The disposable exact runtime contained no library entry or session selection to compare."
   },
   "authorization": {
     "staticScopes": {
@@ -151,7 +154,7 @@
       ]
     },
     "readScopeReads": "PASS",
-    "writeScopeActivation": "EXPECTED-DENIAL",
+    "writeScopeActivation": "SKIPPED",
     "gatewayFinalAuthority": true
   },
   "events": {
@@ -179,17 +182,13 @@
   "performance": {
     "capabilityServiceGraph": "one agent read + one bounded session read + parallel catalog/effective/library/account reads",
     "nativeCertificationRpcCounts": {
-      "skills.library.save": 1,
-      "skills.library.list": 3,
-      "skills.library.read": 1,
-      "skills.library.activate": 2,
+      "skills.library.list": 1,
       "tools.catalog": 1,
-      "tools.effective": 1,
-      "skills.library.mutate": 1
+      "tools.effective": 1
     },
     "oneRpcPerTool": false,
     "rootDashboardFullResolution": false,
-    "observedTimingMs": 386
+    "observedTimingMs": 46
   },
   "security": {
     "credentialsExposed": false,
@@ -203,20 +202,20 @@
     "exactPackage": true,
     "nativeTransport": true,
     "skillsListContract": true,
-    "skillsActivationContract": "PASS",
+    "skillsActivationContract": "SKIPPED",
     "toolsCatalogContract": true,
     "toolsEffectiveContract": true,
     "catalogNotAvailability": "PASS",
     "availableFixture": "PASS",
     "sessionSelectionShape": true,
-    "disposableSkillSeed": "PASS",
-    "disposableSkillRead": "PASS",
-    "disposableSkillActivation": "PASS",
-    "disposableSkillSessionSelection": "PASS",
-    "disposableSkillDetach": "PASS",
-    "disposableSkillCleanup": "PASS",
+    "disposableSkillSeed": "SKIPPED",
+    "disposableSkillRead": "SKIPPED",
+    "disposableSkillActivation": "SKIPPED",
+    "disposableSkillSessionSelection": "SKIPPED",
+    "disposableSkillDetach": "SKIPPED",
+    "disposableSkillCleanup": "SKIPPED",
     "exactScopes": true,
-    "insufficientScopeDenied": "EXPECTED-DENIAL",
+    "insufficientScopeDenied": "SKIPPED",
     "noCliFallback": true,
     "cleanup": true
   },
@@ -231,8 +230,9 @@
     "fullSuite": "run separately"
   },
   "skips": [
+    "No disposable library entry was created because skills.library.save/mutate are certification-only methods and are not product-integrated.",
     "Approval, account-missing, explicit-policy-block, and runtime-missing fixtures are covered by deterministic tests; the exact disposable runtime did not naturally expose each state.",
-    "The Gateway confirmed next-turn selection; actual model use of the skill was not exercised."
+    "Exact session revision comparison was skipped because no disposable skill was available."
   ],
   "gate": "OPENCLAW 2026.11.10 SKILLS + EFFECTIVE CAPABILITIES GATE: PASS",
   "success": true
