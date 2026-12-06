@@ -103,6 +103,38 @@ test("official-backed event bridge coalesces sequence gaps into bounded reconcil
   }
 });
 
+test("native keepalives leave the projection cached while task events refresh it", { concurrency: false }, async () => {
+  activeHarness = await createHarness();
+  activeClient = createOfficialBackedOpenClawGatewayClient({ url: activeHarness.url, token: "keepalive-token" });
+  setOpenClawGatewayClientForTesting(activeClient);
+  await getOpenClawCapabilityMatrix({ force: true });
+
+  let loads = 0;
+  const snapshot = new MissionControlCacheService<number>({
+    ttlMs: 30_000,
+    load: async () => {
+      const version = ++loads;
+      return { visible: version, full: version };
+    }
+  });
+  registerMissionControlSnapshotInvalidator(() => snapshot.clear());
+  const observed: Array<Promise<number>> = [];
+  const unsubscribe = subscribeOpenClawEventBridgeEvents(() => observed.push(snapshot.getSnapshot()));
+  try {
+    await waitFor(() => countRequests("sessions.subscribe") === 1);
+    assert.equal(await snapshot.getSnapshot(), 1);
+    activeHarness.emitEvent("tick", { ts: Date.now() }, 1);
+    activeHarness.emitEvent("tick", { ts: Date.now() }, 2);
+    activeHarness.emitEvent("task", { task: { id: "snapshot-task", status: "completed" } }, 3);
+    await waitFor(() => observed.length > 0);
+    assert.deepEqual(await Promise.all(observed), [2]);
+    assert.equal(getOpenClawEventBridgeStatus().sequenceGapCount, 0);
+    assert.equal(loads, 2);
+  } finally {
+    unsubscribe();
+  }
+});
+
 test("a complete Gateway inventory without tasks.list keeps session reconciliation healthy", { concurrency: false }, async () => {
   activeHarness = await createHarness({ methods: ["sessions.subscribe", "sessions.list"] });
   activeClient = createOfficialBackedOpenClawGatewayClient({ url: activeHarness.url, token: "no-task-list-token" });

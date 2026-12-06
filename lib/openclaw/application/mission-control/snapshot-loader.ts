@@ -86,6 +86,7 @@ import {
 } from "@/lib/openclaw/application/mission-control/diagnostics";
 import {
   normalizeGatewayRemoteUrlConfigValue,
+  projectMissionControlRuntimeInventory,
   readGatewayRemoteUrlConfig,
   settleAgentPayloadFromOpenClaw,
   settleSessionsPayloadFromOpenClaw,
@@ -399,10 +400,9 @@ async function loadMissionControlSnapshots({
     });
     // The unscoped Gateway snapshot reads these same lists and cannot list
     // artifacts without a scope. Reuse the inventory and retain its native provenance.
-    const runtimeSnapshot = shouldHydrateRuntimeSnapshot ? {
-      sessions: resolvedSessions.value?.source === "gateway" ? resolvedSessions.value.sessions : [],
-      tasks: resolvedTaskList.value?.tasks
-    } : undefined;
+    const runtimeSnapshot = shouldHydrateRuntimeSnapshot
+      ? projectMissionControlRuntimeInventory(resolvedSessions.value, resolvedTaskList.value)
+      : undefined;
     const resolvedPresence = resolveCachedPayload(presenceResult, loadPayloadCaches.presence, (entry) => {
       loadPayloadCaches.presence = entry;
     });

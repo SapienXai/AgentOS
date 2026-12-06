@@ -286,8 +286,7 @@ test("runtime state reuses the Gateway inventory and uses adapter event subscrip
   );
   assert.match(snapshotLoaderSource, /settleSessionsPayloadFromOpenClaw\(agentConfig\)/);
   assert.match(snapshotLoaderSource, /settleTaskListPayloadFromOpenClaw\(/);
-  assert.match(snapshotLoaderSource, /sessions: resolvedSessions\.value\?\.source === "gateway"/);
-  assert.match(snapshotLoaderSource, /tasks: resolvedTaskList\.value\?\.tasks/);
+  assert.match(snapshotLoaderSource, /projectMissionControlRuntimeInventory\(resolvedSessions\.value, resolvedTaskList\.value\)/);
   assert.doesNotMatch(snapshotLoaderSource, /getRuntimeSnapshot|settleRuntimeSnapshotPayloadFromOpenClaw/);
   assert.match(runtimeReconciliationSource, /mapOpenClawRuntimeSnapshotToRuntimes/);
   assert.match(eventBridgeSource, /getOpenClawAdapter\(\)\.subscribeRuntimeEvents/);
