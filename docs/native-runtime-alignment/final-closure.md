@@ -15,6 +15,8 @@ node -r ./tests/register-paths.cjs -r jiti/register.js \
 
 ## Benchmark protocol
 
+The production-build performance closure, reusable benchmark, and archived comparison are available in the [performance audit](performance/README.md).
+
 Start with a clean production build. Each run creates new OpenClaw state and a new AgentOS sidecar. The extended sample records cold and warm browser DOM timings, method counts during both cold loading and the mutation window, Gateway CPU, and RSS before and after seeding native sessions. The 20 DOM samples each cover a native rename, its accompanying session change, and the visible update in both browser contexts. Use `AGENTOS_BENCH_NO_RAW_SSE=1` to remove the two additional raw SSE subscribers.
 
 ```sh

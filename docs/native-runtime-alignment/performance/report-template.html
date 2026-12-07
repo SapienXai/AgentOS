@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+try {
+  const savedTheme = localStorage.getItem('agentos-audit-theme');
+  if (savedTheme === 'dark' || savedTheme === 'light') document.querySelector('[name="color-scheme"]').content = savedTheme;
+} catch {}
+</script>
+<title>AgentOS · Performance Audit</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper:#eef2f8; --surface:#fff; --ink:#172438; --muted:#4c5c73; --border:#cdd7e5;
+  --blue:#235acd; --violet:#7349d7; --lime:#116b59; --ember:#8b5207; --hero:#122652; --hero-text:#f3f7ff; --line:#dce6f1;
+  --shadow:0 8px 26px #182a4010;
+}
+@media (prefers-color-scheme:dark) {
+  :root:not([data-theme="light"]) {
+    --paper:#0e1521; --surface:#151f30; --ink:#ebf2ff; --muted:#a7b7cf; --border:#2c3d57;
+    --blue:#87aeff; --violet:#c1a8ff; --lime:#79deba; --ember:#f5c274; --hero:#182c58; --hero-text:#f3f7ff; --line:#25364f;
+    --shadow:0 8px 26px #0003;
+  }
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper:#0e1521; --surface:#151f30; --ink:#ebf2ff; --muted:#a7b7cf; --border:#2c3d57;
+  --blue:#87aeff; --violet:#c1a8ff; --lime:#79deba; --ember:#f5c274; --hero:#182c58; --hero-text:#f3f7ff; --line:#25364f;
+  --shadow:0 8px 26px #0003;
+}
+@supports selector(:has(*)) {
+  :root:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
+  :root:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
+}
+* { box-sizing:border-box; }
+body { margin:0; color:var(--ink); background:var(--paper); font: 15px/1.55 system-ui, -apple-system, BlinkMacSystemFont, sans-serif; }
+a { color:var(--blue); text-underline-offset:3px; }
+a, button, select, input, summary { touch-action:manipulation; }
+:focus-visible { outline:3px solid var(--blue); outline-offset:3px; }
+header, main, footer { width:min(1250px, calc(100% - 38px)); margin-inline:auto; }
+header { padding-top:22px; }
+.top { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.brand { display:flex; gap:10px; align-items:center; font-weight:720; }
+.brand-dot { width:13px; height:13px; background:var(--blue); border-radius:3px; rotate:12deg; display:inline-block; }
+.hero { color:var(--hero-text); padding:clamp(22px,5vw,58px); background:var(--hero); border-radius:16px; }
+.hero h1 { margin:.05em 0 .2em; max-width:900px; font-size:clamp(2.35rem, 6vw, 4.7rem); line-height:1; letter-spacing:-.065em; }
+.hero p { margin:13px 0 0; max-width:870px; opacity:.92; }
+.hero .build { display:flex; flex-wrap:wrap; gap:10px 18px; margin-top:23px; font: .82rem/1.5 ui-monospace, monospace; }
+nav { display:flex; gap:16px; flex-wrap:wrap; margin:19px 0 8px; }
+nav a { display:inline-flex; align-items:center; min-height:38px; color:var(--ink); font-weight:610; font-size:.88rem; }
+section { margin:28px 0 34px; scroll-margin-top:16px; }
+h2 { margin:0 0 12px; font-size:clamp(1.4rem, 2.5vw, 2rem); letter-spacing:-.04em; line-height:1.1; }
+h3 { margin:0 0 5px; line-height:1.2; font-size:1.02rem; }
+p { margin:6px 0 14px; }
+.small, small { color:var(--muted); font-size:.87rem; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px), 1fr)); gap:12px; }
+.card, .panel { min-width:0; background:var(--surface); border:1px solid var(--border); border-radius:13px; box-shadow:var(--shadow); }
+.card { padding:16px; }
+.card strong { display:block; color:var(--ink); font-size:clamp(1.35rem,2vw,2.2rem); margin:2px 0; font-variant-numeric:tabular-nums; letter-spacing:-.04em; }
+.card .label { font-size:.88rem; color:var(--muted); }
+.panel { padding:16px 17px; margin-top:12px; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.chart { margin:9px 0 2px; width:100%; display:block; }
+.chart text { font: 11px system-ui, sans-serif; fill:var(--muted); }
+.chart .grid-line { stroke:var(--line); stroke-width:1; }
+.chart .blue { fill:var(--blue); stroke:var(--blue); }
+.chart .violet { fill:var(--violet); stroke:var(--violet); }
+.chart .lime { fill:var(--lime); stroke:var(--lime); }
+.chart .graph-line { fill:none; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
+.legend { display:flex; flex-wrap:wrap; gap:15px; margin:9px 0 0; font-size:.85rem; }
+.mark { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; background:var(--blue); }
+.mark.violet { background:var(--violet); }
+.mark.lime { background:var(--lime); }
+label { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:.87rem; margin:4px 8px 4px 0; }
+select, input, button { font:inherit; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--ink); min-height:40px; padding:6px 10px; }
+input[type="file"] { max-width:100%; }
+.table-wrap { overflow-x:auto; overscroll-behavior-x:contain; }
+table { border-collapse:collapse; width:100%; text-align:left; font-size:.88rem; font-variant-numeric:tabular-nums; }
+caption { text-align:left; color:var(--muted); padding:8px 0; }
+th, td { padding:8px 11px; border-bottom:1px solid var(--line); }
+thead th { color:var(--muted); white-space:nowrap; }
+tbody th { font-weight:570; min-width:160px; }
+td.num, th.num { text-align:right; white-space:nowrap; }
+tr:last-child td, tr:last-child th { border-bottom:0; }
+.status { color:var(--ember); }
+.details-list { display:grid; gap:6px; margin-top:12px; }
+details { border-top:1px solid var(--line); padding:8px 0; }
+summary { cursor:pointer; padding:5px 2px; min-height:35px; font-weight:640; }
+details p { max-width:85ch; }
+.controls { display:flex; align-items:center; gap:7px; flex-wrap:wrap; margin-bottom:9px; }
+footer { border-top:1px solid var(--border); padding:14px 0 25px; }
+@media(max-width:760px) {
+  .two { grid-template-columns:1fr; gap:0; }
+  .hero { border-radius:12px; }
+  nav { gap:2px 16px; }
+  label select, label input { min-height:44px; max-width:100%; }
+  .table-wrap { margin-inline:-5px; }
+}
+@media print { :root { color-scheme:light; } nav, .controls, .theme-controls { display:none; } section { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="brand"><span class="brand-dot" aria-hidden="true"></span>AgentOS Engineering</div>
+    <label class="theme-controls">Theme <select id="theme" aria-label="Theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </div>
+  <div class="hero">
+    <h1>Performance audit</h1>
+    <p>Production-build baseline for AgentOS and its OpenClaw runtime. Fixture and real local-model results are reported separately.</p>
+    <div class="build" id="build"></div>
+  </div>
+  <nav aria-label="Report sections">
+    <a href="#overview">Overview</a><a href="#workload">Scaling</a><a href="#resources">Resources</a><a href="#frontend">Desktop &amp; mobile</a><a href="#findings">Bottlenecks</a><a href="#benchmarks">Benchmarks</a><a href="#compare">Compare</a>
+  </nav>
+</header>
+<main>
+  <noscript><p class="panel">The charts and filters require JavaScript. See the performance documentation for the static summary.</p></noscript>
+  <section id="overview"><h2>Baseline at a glance</h2><div class="cards" id="kpi"></div></section>
+  <section id="workload">
+    <h2>Concurrency and latency</h2>
+    <div class="two">
+      <article class="panel"><h3>Verified completion latency</h3><p class="small">Deterministic provider, matched successful turns</p><div id="scaling"></div></article>
+      <article class="panel"><h3>Latency distribution</h3><label>Workload <select id="workload-select"></select></label><div id="distribution"></div></article>
+    </div>
+  </section>
+  <section id="resources">
+    <h2>Resource usage</h2>
+    <div class="two">
+      <article class="panel"><h3 id="resource-title">Sustained resident memory</h3><label>Measure <select id="resource-select" aria-label="Measure"><option value="rssMiB">Resident memory</option><option value="cpuPct">CPU</option></select></label><div id="resource-chart"></div></article>
+      <article class="panel"><h3>Idle and sustained footprint</h3><div id="resource-table"></div></article>
+    </div>
+  </section>
+  <section id="frontend">
+    <h2>Desktop and mobile</h2>
+    <p class="small">Mobile profiles use emulated devices on the same host. The browser results do not represent hardware measurements on a phone.</p>
+    <div class="two"><article class="panel"><h3>Canvas readiness</h3><div id="browser-chart"></div></article><article class="panel"><h3>Browser measurements</h3><div id="browser-table"></div></article></div>
+  </section>
+  <section id="findings"><h2>Bottleneck ranking</h2><div class="panel details-list" id="ranking"></div></section>
+  <section id="scores"><h2>Performance scorecard</h2><div class="cards" id="scorecards"></div><div class="panel"><details><summary>Scoring criteria and coverage</summary><p id="score-method"></p><div id="score-table"></div></details></div></section>
+  <section id="benchmarks">
+    <h2>Benchmark tables</h2>
+    <div class="panel">
+      <div class="controls"><label>Area <select id="metric-group"><option value="">All areas</option></select></label>
+        <label>Filter metrics <input id="metric-filter" type="search" placeholder="Search names"></label></div>
+      <div id="metrics-table"></div>
+    </div>
+  </section>
+  <section id="compare">
+    <h2>Before and after</h2>
+    <div class="panel">
+      <label>Later baseline JSON <input type="file" accept="application/json,.json" id="comparison-file"></label>
+      <p class="small" id="comparison-status" role="status">Load another AgentOS performance baseline to compare matching measured metrics.</p>
+      <div id="comparison-table"></div>
+    </div>
+  </section>
+</main>
+<footer class="small">Performance Audit v1.0 · Standalone report · Repository baselines contain aggregate benchmark data.</footer>
+<script type="application/json" id="baseline-data">__PERFORMANCE_DATA__</script>
+<script>
+'use strict';
+const baseline = JSON.parse(document.querySelector('#baseline-data').textContent);
+const { summary } = baseline;
+const metrics = summary.stats;
+const labels = summary.metricLabels;
+const $ = id => document.getElementById(id);
+const fmt = (v, places=1) => Number.isFinite(v) ? new Intl.NumberFormat('en-US', {maximumFractionDigits:places}).format(v) : '—';
+const withUnit = (v, unit) => Number.isFinite(v) ? fmt(v) + ' ' + unit : '—';
+const nOf = key => metrics[key]?.n ?? 0;
+const value = (key, statistic) => metrics[key]?.[statistic];
+function node(tag, text, properties={}) {
+  const element = document.createElement(tag);
+  if (text !== undefined && text !== null) element.textContent = text;
+  for (const [name, val] of Object.entries(properties)) element.setAttribute(name, val);
+  return element;
+}
+const meta = baseline.environment.sustained ?? Object.values(baseline.environment)[0];
+for (const text of [baseline.scope.targetCommit.slice(0,12), meta?.hardware, 'OpenClaw ' + (meta?.openclaw ?? '—'), meta?.startedUtc?.slice(0,10)]) if (text) $('build').append(node('span', text));
+function setTheme(mode) {
+  const valid = ['light','dark'].includes(mode);
+  document.querySelector('[name="color-scheme"]').content = valid ? mode : 'light dark';
+  if (valid) document.documentElement.dataset.theme = mode;
+  else delete document.documentElement.dataset.theme;
+  $('theme').value = mode;
+}
+setTheme(document.querySelector('[name="color-scheme"]').content === 'light dark' ? 'system' : document.querySelector('[name="color-scheme"]').content);
+$('theme').addEventListener('change', event => {
+  setTheme(event.target.value);
+  try {
+    if (event.target.value === 'system') localStorage.removeItem('agentos-audit-theme');
+    else localStorage.setItem('agentos-audit-theme', event.target.value);
+  } catch {}
+});
+function card(label, amount, note) {
+  const element = node('article', null, {class:'card'});
+  element.append(node('span', label, {class:'label'}), node('strong', amount), node('small', note));
+  return element;
+}
+const stability = summary.stability;
+const windowMinutes = stability.window?.elapsedMs / 60000;
+$('kpi').append(
+  card('Sustained workload', withUnit(windowMinutes, 'min'), fmt(stability.verified, 0) + ' verified turns'),
+  card('Idle tree RSS', withUnit(value('resources.idle.totalRss','p50'), 'MiB'), 'AgentOS and OpenClaw'),
+  card('Desktop canvas', withUnit(value('ui.desktop.usable','p50'), 'ms'), 'Chromium median, fresh storage'),
+  card('Execution at 20 concurrent', withUnit(value('concurrency.twenty.completion','p95'), 'ms'), 'Verified fixture completion p95'),
+  card('Overall baseline', Number.isFinite(summary.scorecard.overall) ? fmt(summary.scorecard.overall, 0) + '/100' : 'Unscored', summary.scorecard.coverage.scoredCategories + ' of 7 areas scored')
+);
+const ns = 'http://www.w3.org/2000/svg';
+const svgNode = (type, attributes={}, text) => {
+  const item = document.createElementNS(ns,type);
+  for (const [key,val] of Object.entries(attributes)) item.setAttribute(key,val);
+  if (text !== undefined) item.textContent = text;
+  return item;
+};
+function legend(container, names) {
+  const line = node('div',null,{class:'legend'});
+  names.forEach(([caption,color])=>{
+    const part = node('span');
+    part.append(node('span', null, {class:'mark ' + color}), document.createTextNode(caption));
+    line.append(part);
+  });
+  container.append(line);
+}
+function chartBase(title, ceiling, timeLabel=false) {
+  const svg=svgNode('svg',{viewBox:'0 0 560 251',class:'chart',role:'img','aria-label':title,preserveAspectRatio:'xMidYMid meet'});
+  svg.append(svgNode('title',{},title));
+  const left=52,right=542,top=17,bottom=211;
+  for(let i=0;i<=4;i++){
+    const t=bottom-(bottom-top)*i/4;
+    svg.append(svgNode('line',{x1:left,y1:t,x2:right,y2:t,class:'grid-line'}),svgNode('text',{x:left-6,y:t+3,'text-anchor':'end'},fmt(ceiling*i/4,0)));
+  }
+  if(timeLabel) svg.append(svgNode('text',{x:left,y:238},'Start'),svgNode('text',{x:right,y:238,'text-anchor':'end'},'End'));
+  return {svg,left,right,top,bottom};
+}
+function buildBars(container, rows, title, names) {
+  container.replaceChildren();
+  if (!rows.some(row=>row.values.some(Number.isFinite))) {
+    container.append(node('p','No usable observations for this view.',{class:'status'}));
+    return;
+  }
+  const ceiling=Math.max(1, ...rows.flatMap(row=>row.values.filter(Number.isFinite))) * 1.12;
+  const {svg,left,right,top,bottom}=chartBase(title,ceiling);
+  const width=(right-left)/rows.length;
+  const available=Math.min(width*.72,90);
+  const each=available/Math.max(...rows.map(row=>row.values.length));
+  rows.forEach((row,i)=>{
+    const center=left+(i+.5)*width;
+    row.values.forEach((v,j)=>{
+      if(!Number.isFinite(v)) return;
+      const h=v*(bottom-top)/ceiling;
+      const box=svgNode('rect',{x:center-available/2+j*each,y:bottom-h,width:Math.max(2,each-4),height:Math.max(1,h),rx:3,class:names[j]?.[1]??'blue'});
+      box.append(svgNode('title',{},row.label+' · '+(names[j]?.[0]??'')+' '+fmt(v)));
+      svg.append(box);
+    });
+    svg.append(svgNode('text',{x:center,y:235,'text-anchor':'middle'},row.label));
+  });
+  container.append(svg);
+  legend(container,names);
+}
+const scaling = summary.concurrency.filter(row => ['one','five','ten-one-workspace','twenty','multiworkspace'].includes(row.workload));
+const scenarioNames = {one:'1',five:'5','ten-one-workspace':'10',twenty:'20',multiworkspace:'4 workspaces',sustained:'Sustained'};
+buildBars($('scaling'), scaling.map(row=>({label:scenarioNames[row.workload],values:[row.metrics.completionMs.p50,row.metrics.completionMs.p95]})),
+  'Verified completion by concurrency in milliseconds',[['P50','blue'],['P95','violet']]);
+for (const row of summary.concurrency.filter(row=>row.attempts>0)) {
+  $('workload-select').append(node('option', scenarioNames[row.workload] ?? row.workload, {value:row.workload}));
+}
+if ([...$('workload-select').options].some(option=>option.value === 'sustained')) $('workload-select').value = 'sustained';
+function renderDistribution() {
+  const row = summary.concurrency.find(item=>item.workload === $('workload-select').value);
+  if (!row) return;
+  const cuts=['p50','p95','p99','max'];
+  buildBars($('distribution'), cuts.map(cut=>({label:cut.toUpperCase(),values:[row.metrics.completionMs[cut],row.metrics.providerProcessingMs[cut]]})),
+    'AgentOS completion and provider processing distributions in milliseconds',[['End to end','blue'],['Provider interval','lime']]);
+  $('distribution').append(node('p',row.verified + ' matched outcomes. The provider interval is part of end-to-end time.',{class:'small'}));
+}
+$('workload-select').addEventListener('change', renderDistribution);
+renderDistribution();
+function renderResources() {
+  const key=$('resource-select').value;
+  const unit=key==='rssMiB'?'MiB':'% of one core';
+  $('resource-title').textContent=key==='rssMiB'?'Sustained resident memory':'Sustained CPU';
+  const days=summary.resourceTimeline.filter(row=>row.phase==='sustained');
+  const container=$('resource-chart');
+  container.replaceChildren();
+  const groups=[['AgentOS','blue', r=>r.services.agentos?.[key]],['OpenClaw','violet', r=>r.services.openclaw?.[key]],['Combined','lime', r=>r.combined?.[key]]];
+  const all=days.flatMap(row=>groups.map(([, ,get])=>get(row)).filter(Number.isFinite));
+  if (!all.length) { container.append(node('p','No sustained process samples.',{class:'status'})); return; }
+  const ceiling=Math.max(1,...all)*1.06;
+  const {svg,left,right,top,bottom}=chartBase($('resource-title').textContent+' over the observed time window ('+unit+')',ceiling,true);
+  const started=days[0].time;
+  const length=Math.max(1,days.at(-1).time-started);
+  for(const [label,color,get] of groups){
+    const coords=days.filter(row=>Number.isFinite(get(row))).map(row=>[left+(right-left)*(row.time-started)/length,bottom-(bottom-top)*get(row)/ceiling]);
+    if(coords.length<2)continue;
+    svg.append(svgNode('polyline',{points:coords.map(pair=>pair.join(',')).join(' '),class:'graph-line '+color},undefined));
+    const dot=coords.at(-1);
+    const last=svgNode('circle',{cx:dot[0],cy:dot[1],r:3,class:color});
+    last.append(svgNode('title',{},label+' '+withUnit(get(days.at(-1)),unit)));
+    svg.append(last);
+  }
+  container.append(svg);
+  legend(container,groups);
+}
+$('resource-select').addEventListener('change',renderResources);
+renderResources();
+function table(target, header, rows, explanation) {
+  const outer=node('div',null,{class:'table-wrap',tabindex:'0',role:'region','aria-label':explanation||header[0]});
+  const t=node('table');
+  if(explanation)t.append(node('caption',explanation));
+  const thr=node('tr'), head=node('thead');
+  header.forEach(title=>thr.append(node('th',title,{scope:'col'})));
+  head.append(thr);t.append(head);
+  const body=node('tbody');
+  for(const row of rows){
+    const tr=node('tr');
+    for(const [index,item] of row.entries()) tr.append(node(index?'td':'th',item,index?{}:{scope:'row'}));
+    body.append(tr);
+  }
+  if(!rows.length){
+    const tr=node('tr');tr.append(node('td','No measured rows match this view.',{colspan:header.length}));body.append(tr);
+  }
+  t.append(body);outer.append(t);target.replaceChildren(outer);
+}
+table($('resource-table'),['Phase · service','RSS median','Peak sampled RSS','CPU median','Disk writes'],summary.resourceSummary.filter(row=>row.rss&&['idle','sustained'].includes(row.phase))
+  .map(row=>[row.phase+' · '+row.group,withUnit(row.rss.p50,'MiB'),withUnit(row.rss.max,'MiB'),withUnit(row.cpu.p50,'% core'),withUnit(row.diskWriteBytes/1048576,'MiB')]));
+const browserRows = summary.frontend.toSorted ? summary.frontend.toSorted((a,b)=>a.profile.localeCompare(b.profile)) : [...summary.frontend];
+buildBars($('browser-chart'),browserRows.map(row=>({label:row.profile.replace('desktop-chromium','Desktop').replace('mobile-',''),values:[row.measured.usable?.p50,row.measured.warmUsable?.p50]})),
+  'Browser canvas readiness median in milliseconds',[['Fresh storage','blue'],['Warm document','violet']]);
+table($('browser-table'),['Profile','Usable median','Samples','JS decoded median','Workspace switch','Open chat','Connect Apps'],browserRows.map(row=>[row.profile,withUnit(row.measured.usable?.p50,'ms'),
+  fmt(row.measured.usable?.n,0),withUnit(row.measured['usable.jsDecodedBytes']?.p50/1024,'KiB'),
+  ...['workspace-toggle','open-chat','connector-panel'].map(operation=>withUnit(row.measured[operation]?.p50,'ms'))]));
+for (const finding of summary.findings) {
+  const detail=node('details',null,finding.rank===1?{open:''}:{});
+  detail.append(node('summary',finding.rank+'. '+finding.title),node('p',finding.evidence),node('p',finding.proposed,{class:'small'}));
+  if(finding.source)detail.append(node('small',finding.source));
+  $('ranking').append(detail);
+}
+if(!summary.findings.length)$('ranking').append(node('p','A ranking is unavailable for these samples.',{class:'status'}));
+for (const score of summary.scorecard.categories) {
+  $('scorecards').append(card(score.category,Number.isFinite(score.score)?fmt(score.score,0)+'/100':'Unscored',
+    score.used+' of '+score.eligibleSlots+' criteria measured'));
+}
+$('score-method').textContent=summary.scorecard.method;
+table($('score-table'),['Criterion','Value','N','100-point goal','Zero-point bound','Score'],summary.scorecard.categories.flatMap(card=>card.criteria.map(row=>
+  [row.description,fmt(row.value,2),fmt(row.n,0),fmt(row.goal,2),fmt(row.unacceptable,2),fmt(row.score,0)])));
+const groups=[...new Set(Object.values(labels).map(label=>label.group))].sort();
+for (const group of groups) $('metric-group').append(node('option',group,{value:group}));
+function loadMetrics() {
+  const group=$('metric-group').value;
+  const search=$('metric-filter').value.trim().toLowerCase();
+  const rows=Object.entries(metrics).filter(([key, dist]) => dist.n>0 && (!group || labels[key].group===group)
+    && (!search || (labels[key].label+' '+key).toLowerCase().includes(search)));
+  table($('metrics-table'),['Measurement','n','P50','P95','P99','Max','Unit','Sampling note'],rows.map(([key,dist])=>
+    [labels[key].label,fmt(dist.n,0),fmt(dist.p50,3),fmt(dist.p95,3),fmt(dist.p99,3),fmt(dist.max,3),labels[key].unit,dist.limitations??'—']),
+    rows.length+' measured distributions');
+}
+$('metric-group').addEventListener('change',loadMetrics);
+$('metric-filter').addEventListener('input',loadMetrics);
+loadMetrics();
+$('comparison-file').addEventListener('change',async event=>{
+  $('comparison-table').replaceChildren();
+  const file=event.target.files[0];
+  if(!file)return;
+  if(file.size>220000000){$('comparison-status').textContent='This file exceeds the 220 MB local comparison limit.';return;}
+  try{
+    const candidate=JSON.parse(await file.text());
+    if(candidate.kind!==baseline.kind||candidate.schemaVersion!==baseline.schemaVersion||!candidate.summary?.stats)throw Error('Choose a matching AgentOS performance baseline JSON.');
+    const newMeta=candidate.environment?.sustained;
+    const equivalent=Boolean(meta&&newMeta&&['hardware','logicalCpu','platform','runtime','node','openclaw','next','model','provider'].every(key=>meta[key]===newMeta[key]));
+    $('comparison-status').textContent=equivalent?'Hardware and runtime metadata match. Check workload settings before attributing a change.':
+      'Test metadata differs or is incomplete. Treat these deltas as descriptive.';
+    const matched=Object.entries(metrics).filter(([key, dist])=>dist.n>0&&candidate.summary.stats[key]?.n>0&&candidate.summary.metricLabels?.[key]?.unit===labels[key].unit);
+    table($('comparison-table'),['Metric','Baseline P50','Later P50','Delta','Baseline n','Later n'],matched.map(([key,old])=>{
+      const later=candidate.summary.stats[key];
+      return [labels[key].label,withUnit(old.p50,labels[key].unit),withUnit(later.p50,labels[key].unit),
+        old.p50!==0?withUnit((later.p50-old.p50)/Math.abs(old.p50)*100,'%'):'—',fmt(old.n,0),fmt(later.n,0)];
+    }), 'Matched measurements only');
+  }catch(error){$('comparison-status').textContent=error.message;}
+});
+</script>
+</body>
+</html>

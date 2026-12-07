@@ -1,0 +1,49 @@
+<section id="memory-followup" aria-labelledby="memory-followup-title">
+  <h2 id="memory-followup-title">Memory attribution</h2>
+  <p class="small">The AgentOS performance work is closed. Long-running OpenClaw memory behavior remains an upstream observation.</p>
+  <div id="follow-up-cards" class="cards"></div>
+  <div class="two">
+    <article class="panel">
+      <h3>Gateway under load and after work</h3>
+      <label>Measure
+        <select id="memory-measure">
+          <option value="mainFootprintMiB">Gateway physical footprint</option>
+          <option value="rssMiB">Gateway process-tree RSS</option>
+          <option value="workerJSHeapUsedMiB">Worker V8 heap used</option>
+          <option value="mainJSHeapUsedMiB">Main V8 heap used</option>
+          <option value="mallocResidentMiB">Malloc regions resident</option>
+          <option value="workers">Native Worker count</option>
+          <option value="childFootprintMiB">Gateway subprocess physical footprint</option>
+        </select>
+      </label>
+      <div id="memory-chart"></div>
+      <p class="small">Each bar is the median across available repetitions. The table gives the range and sample count.</p>
+    </article>
+    <article class="panel">
+      <h3>What the earlier RSS increase contained</h3>
+      <div id="memory-historical"></div>
+      <p class="small">The largest Gateway process was tracked separately from its children. The earlier runs had process-level RSS but lacked physical footprint and equivalent per-isolate telemetry.</p>
+      <div id="memory-historical-rpc"></div>
+      <h3>Matched Canvas idle workload</h3>
+      <div id="memory-ab"></div>
+    </article>
+  </div>
+  <div class="panel">
+    <h3>Measured memory by scenario</h3>
+    <div id="memory-checkpoints"></div>
+    <div id="memory-active-peaks"></div>
+    <details>
+      <summary>Process and memory attribution</summary>
+      <p class="small">Physical footprint is macOS’s per-process charge. RSS includes shared resident pages. The process trees group children once. Read host-wide RAM separately from summed process charges.</p>
+      <p class="small">Worker V8 heap is a near-checkpoint isolate diagnostic and can include isolates that exit within its sampling window. Worker RSS cannot be separated from the Gateway process through ordinary PID sampling. External bytes and ArrayBuffers overlap. Allocator and virtual-memory categories overlap logical V8 figures, so read these metrics independently.</p>
+      <div id="memory-components"></div>
+    </details>
+    <details>
+      <summary>Trial context and native work proof</summary>
+      <div id="memory-coverage"></div>
+      <p class="small" id="real-provider-proof"></p>
+    </details>
+    <p class="small">Direct native turns use a deterministic loopback provider, with 3 batches per concurrency and a shared 30-minute recovery after the last workload. Startup order is reversed in the second block. Recovery intervals overlap between scenarios on the same machine. All runs use fresh disposable state.</p>
+    <p class="small"><a href="memory-checkpoints.json">Attribution JSON</a> · <a href="README.md">Methods and findings</a></p>
+  </div>
+</section>

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "method": "Each measured metric is clamped to a linear 0–100 scale between the reference budget and the unacceptable bound. Score category = weighted mean of available eligible metrics. Unavailable submetrics are displayed as unscored and lower coverage. Overall requires at least 5 calibrated categories and weights categories equally. This is a local audit score, not an industry rating or release SLO.",
+  "thresholds": [
+    {"category":"Startup performance","metric":"startup.cliReady.p50Ms","description":"Packaged CLI ready, process-cold median","goal":500,"unacceptable":6000,"weight":1,"minSamples":5},
+    {"category":"Startup performance","metric":"startup.gateway.p50Ms","description":"Gateway authenticated RPC ready, process-cold median","goal":1000,"unacceptable":12000,"weight":1,"minSamples":5},
+    {"category":"Resource efficiency","metric":"resources.idle.totalRss.p50MiB","description":"Combined idle RSS, one connected delta client","goal":500,"unacceptable":2800,"weight":1,"minSamples":10},
+    {"category":"Resource efficiency","metric":"resources.idle.totalCpu.p50Pct","description":"Combined idle CPU, 100% = one logical CPU","goal":2,"unacceptable":25,"weight":1,"minSamples":10},
+    {"category":"Runtime performance","metric":"resources.sustained.agentosLoopWindowP95.p95Ms","description":"p95 across 10-second interval p95s, 10 ms sampling floor","goal":13,"unacceptable":80,"weight":1,"minSamples":20},
+    {"category":"Runtime performance","metric":"http.snapshotWarm.p95Ms","description":"Repeated production snapshot GET p95","goal":120,"unacceptable":1400,"weight":1,"minSamples":10},
+    {"category":"UI responsiveness","metric":"ui.desktop.usable.p50Ms","description":"Desktop workspace canvas usable in 20-employee inventory, median","goal":1000,"unacceptable":6000,"weight":1,"minSamples":5},
+    {"category":"UI responsiveness","metric":"ui.mobile.usable.p50Ms","description":"Mobile workspace canvas usable in 20-employee inventory, median","goal":1300,"unacceptable":6500,"weight":1,"minSamples":5},
+    {"category":"Agent orchestration","metric":"concurrency.one.firstAssistantAfterProvider.p50Ms","description":"First provider token to first AgentOS assistant event for one employee, median","goal":100,"unacceptable":3000,"weight":1,"minSamples":5},
+    {"category":"Agent orchestration","metric":"concurrency.five.admission.p95Ms","description":"Dispatch HTTP start to acknowledged native run, five simultaneous employees","goal":250,"unacceptable":5000,"weight":1,"minSamples":20},
+    {"category":"Scalability","metric":"concurrency.twenty.successPct","description":"Verified fixture turns at 20 concurrent employees across workspaces","goal":100,"unacceptable":85,"weight":1,"minSamples":40},
+    {"category":"Scalability","metric":"concurrency.twenty.completionP95OverFive","description":"Same-host 20-worker / 5-worker p95 verified completion ratio","goal":1.5,"unacceptable":6,"weight":1,"minSamples":20},
+    {"category":"Stability","metric":"sustained.successPct","description":"Verified fixture responses across the full sustained interval","goal":100,"unacceptable":95,"weight":1,"minSamples":100},
+    {"category":"Stability","metric":"sustained.crashes","description":"Unexpected service exits during the full sustained interval","goal":0,"unacceptable":2,"weight":1,"minSamples":1}
+  ]
+}
