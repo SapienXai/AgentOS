@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-06T23:11:48.251Z",
+  "generatedAt": "2026-12-07T06:51:54.314Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "",
-    "codeCommitUnderTest": "2c5de995cbb32c93f7a63905ebbae0b3cf90f77d",
+    "codeCommitUnderTest": "bddb6d9be00bed9585cdfda36adc56a057f35144",
     "evidenceCommit": null,
     "openClawPackageVersion": "2026.11.10",
     "openClawSourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
@@ -94,20 +94,20 @@
   "automationIdentity": {
     "automationId": "agentos:automation:e2e",
     "declarationKey": "agentos:automation:e2e",
-    "cronJobId": "1c3fa53d-e9d9-4e7f-9a06-ca58cb492a3f",
+    "cronJobId": "ddbfc2a3-74d0-4da5-aeda-34df179c4a00",
     "cronRunIds": [
-      "cron-request.83a1259a-8b0c-487c-8f3e-ade8571b77cd",
-      "cron-request.85411bfa-340d-48ac-aa41-2f6dcb60659c",
-      "cron-request.cbc8f2a2-502d-47a2-89f5-4acc898e9b61",
-      "cron-request.24252470-edd0-4f4c-af4f-746f3d64b21b"
+      "cron-request.6a424728-3bf0-4dcf-8e7d-51368ff5c238",
+      "cron-request.e16d0779-78fd-4657-a093-9c17a11967d8",
+      "cron-request.c22d5b78-2611-412f-9ae9-044d9514588a",
+      "cron-request.04cc8e9f-831c-4b90-80af-b2517fe4683f"
     ],
     "sessionKeys": [
-      "agent:main:cron:1c3fa53d-e9d9-4e7f-9a06-ca58cb492a3f:run:afb788ee-5df1-442c-959c-4127e205ba99",
-      "agent:main:cron:1c3fa53d-e9d9-4e7f-9a06-ca58cb492a3f:run:bb970f48-b9b1-4d7e-9170-05de0f167e4c"
+      "agent:main:cron:ddbfc2a3-74d0-4da5-aeda-34df179c4a00:run:1deb8831-e253-4764-9d9e-5c876029262a",
+      "agent:main:cron:ddbfc2a3-74d0-4da5-aeda-34df179c4a00:run:973fe498-c34f-4fbf-a4ed-f040e63414f5"
     ],
     "sessionIds": [
-      "afb788ee-5df1-442c-959c-4127e205ba99",
-      "bb970f48-b9b1-4d7e-9170-05de0f167e4c"
+      "1deb8831-e253-4764-9d9e-5c876029262a",
+      "973fe498-c34f-4fbf-a4ed-f040e63414f5"
     ],
     "provenance": "authoritative job + run identities; AgentOS key is correlated"
   },
@@ -131,7 +131,7 @@
   },
   "runChecks": [
     {
-      "runId": "cron-request.83a1259a-8b0c-487c-8f3e-ade8571b77cd",
+      "runId": "cron-request.6a424728-3bf0-4dcf-8e7d-51368ff5c238",
       "status": "ok",
       "completionStatus": "succeeded",
       "sessionKeyPresent": true,
@@ -139,7 +139,7 @@
       "exactRunFilter": true
     },
     {
-      "runId": "cron-request.85411bfa-340d-48ac-aa41-2f6dcb60659c",
+      "runId": "cron-request.e16d0779-78fd-4657-a093-9c17a11967d8",
       "status": "ok",
       "completionStatus": "succeeded",
       "sessionKeyPresent": true,
@@ -147,7 +147,7 @@
       "exactRunFilter": true
     },
     {
-      "runId": "cron-request.cbc8f2a2-502d-47a2-89f5-4acc898e9b61",
+      "runId": "cron-request.c22d5b78-2611-412f-9ae9-044d9514588a",
       "status": "error",
       "completionStatus": "failed",
       "sessionKeyPresent": true,
@@ -155,7 +155,7 @@
       "exactRunFilter": true
     },
     {
-      "runId": "cron-request.24252470-edd0-4f4c-af4f-746f3d64b21b",
+      "runId": "cron-request.04cc8e9f-831c-4b90-80af-b2517fe4683f",
       "status": "ok",
       "completionStatus": "succeeded",
       "sessionKeyPresent": true,

@@ -4,7 +4,7 @@
     "version": "2026.11.10",
     "sourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
     "protocol": 4,
-    "gatewayUrl": "ws://127.0.0.1:54460/"
+    "gatewayUrl": "ws://127.0.0.1:51599/"
   },
   "identity": {
     "clientName": "gateway-client",
@@ -13,7 +13,7 @@
   },
   "handshake": {
     "serverVersion": "2026.11.10",
-    "connectionId": "dd50b8b6-2ee4-4b7b-bcb4-26989f7dde66",
+    "connectionId": "85d377ac-507e-4bc2-8513-ccd36e86f454",
     "grantedRole": "operator",
     "grantedScopes": [
       "operator.admin",
@@ -73,8 +73,8 @@
     "kind": "scope-limited",
     "message": "missing scope: operator.admin"
   },
-  "eventCount": 4,
+  "eventCount": 2,
   "sequenceGaps": [],
-  "startedAt": "2026-12-06T23:16:09.902Z",
-  "completedAt": "2026-12-06T23:16:10.207Z"
+  "startedAt": "2026-12-07T06:50:14.649Z",
+  "completedAt": "2026-12-07T06:50:15.118Z"
 }
