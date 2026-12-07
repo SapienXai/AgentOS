@@ -8,7 +8,7 @@ import {
   startOpenClawBrowserProfile
 } from "@/lib/openclaw/application/browser-profile-service";
 import { resolveAgentOsDeploymentCapabilities } from "@/lib/agentos/deployment-capabilities";
-import { findChromeExtensionProfile } from "@/lib/openclaw/browser-profile-types";
+import { readChromeConnectionStatus } from "@/lib/openclaw/browser-profile-types";
 import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
 import { browserAccountResponseHeaders, requireBrowserAccountActor } from "@/lib/security/browser-account-route";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
@@ -48,9 +48,7 @@ export async function GET(request: Request) {
   try {
     if (chromeStatus) {
       const { profiles } = await listOpenClawBrowserProfiles();
-      return NextResponse.json({
-        connected: findChromeExtensionProfile(profiles)?.running === true
-      }, { headers: browserAccountResponseHeaders() });
+      return NextResponse.json(readChromeConnectionStatus(profiles), { headers: browserAccountResponseHeaders() });
     }
     if (inspectExtension) {
       const canUseHost = supportsLocalChromeSetup();
@@ -60,8 +58,8 @@ export async function GET(request: Request) {
           ? runOpenClawChromeSetup(params.get("verify") === "1" ? "verify" : "inspect").catch(() => null)
           : null
       ]);
-      const profiles = browser.profiles.map(({ name, driver, driverLabel, running, tabCount }) =>
-        ({ name, driver, driverLabel, running, tabCount }));
+      const profiles = browser.profiles.map(({ name, driver, driverLabel, running, tabCount, isRemote, missingFromConfig }) =>
+        ({ name, driver, driverLabel, running, tabCount, isRemote, missingFromConfig }));
       return NextResponse.json(redactSecrets({ profiles, extension, canPrepareOnHost: canUseHost && isLocalAccessRequest(request) }), {
         headers: browserAccountResponseHeaders()
       });

@@ -78,6 +78,8 @@ export type AgentToolAssignmentUpdate = {
   remove: string[];
   profile?: AgentToolProfile | null;
   deny?: string[];
+  denyAdd?: string[];
+  denyRemove?: string[];
 };
 
 export type AgentSandboxMode = "off" | "non-main" | "all";
@@ -1313,7 +1315,7 @@ export type WorkerEffectiveCapabilitiesPayload = {
     profile: string | null;
   };
   capabilities: EffectiveCapability[];
-  mcpTools?: Array<{ id: string; available: boolean }> | null;
+  mcpTools?: Array<{ id: string; available: boolean; serverName?: string }> | null;
   skills: SkillLibraryItem[];
   skillLibrary: {
     supported: boolean;

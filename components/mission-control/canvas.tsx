@@ -50,6 +50,7 @@ import type {
   WorkspaceTaskCardFilter
 } from "@/components/mission-control/canvas-types";
 import type { PendingAgentProjection } from "@/components/mission-control/pending-agent-projection";
+import type { ChromeConnectionStatus } from "@/lib/openclaw/browser-profile-types";
 import { resolveRelativeTimeReferenceMs } from "@/lib/openclaw/presenters";
 import { isSystemOwnedMonitorTask } from "@/lib/openclaw/domains/operation-task-projection";
 import type { MissionControlSnapshot, WorkItemRecord } from "@/lib/agentos/contracts";
@@ -119,7 +120,7 @@ export function MissionCanvas({
   accountTargets,
   accountAccessRules,
   secureBrowserAccounts,
-  chromeRelayConnected,
+  chromeStatus,
   sidebarOpen,
   activeWorkspaceId,
   selectedNodeId,
@@ -168,7 +169,7 @@ export function MissionCanvas({
   agentCreationWarnings?: Record<string, string>;
   accountTargets: AccountLoginTargetView[];
   secureBrowserAccounts?: readonly SecureBrowserAccountView[];
-  chromeRelayConnected?: boolean;
+  chromeStatus?: ChromeConnectionStatus | null;
   accountAccessRules: AccountAccessRuleView[];
   sidebarOpen: boolean;
   activeWorkspaceId: string | null;
@@ -365,7 +366,7 @@ export function MissionCanvas({
     onManagerSetup,
     compactManagerCanvas,
     secureBrowserAccounts,
-    chromeRelayConnected,
+    chromeStatus,
     openAutomation
   );
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initialGraph.nodes);
@@ -433,7 +434,7 @@ export function MissionCanvas({
       onManagerSetup,
       compactManagerCanvas,
       secureBrowserAccounts,
-      chromeRelayConnected,
+      chromeStatus,
       openAutomation
     );
     const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
@@ -453,7 +454,7 @@ export function MissionCanvas({
     accountTargets,
     accountAccessRules,
     secureBrowserAccounts,
-    chromeRelayConnected,
+    chromeStatus,
     openAutomation,
     activeWorkspaceId,
     focusedAgentId,

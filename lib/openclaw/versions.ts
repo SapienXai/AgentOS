@@ -1,8 +1,9 @@
-// The release candidate targets OpenClaw 2026.11.10 and retains the 2026.11.5 compatibility floor.
+// Keep the certified compatibility and update policies independent of clean installs.
 export const OPENCLAW_SUPPORTED_BASELINE_VERSION: string = "2026.11.5";
 export const OPENCLAW_RECOMMENDED_VERSION: string = "2026.11.5";
 export const OPENCLAW_NATIVE_CONTRACT_VERSION: string = "2026.11.10";
-export const OPENCLAW_INSTALL_TARGET_VERSION: string = OPENCLAW_NATIVE_CONTRACT_VERSION;
+// Pin the latest stable release that passed the clean Gateway baseline.
+export const OPENCLAW_INSTALL_TARGET_VERSION: string = "2026.12.4";
 export const OPENCLAW_FINAL_CERTIFICATION_PHASE = "pre-merge-final-certification" as const;
 
 export function getOpenClawFinalCertificationArtifactType(version: string) {

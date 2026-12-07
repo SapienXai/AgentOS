@@ -7,7 +7,6 @@ import { getOpenClawInstallCommand } from "@/lib/openclaw/install";
 import { LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST, resolveOpenClawUpdateDecision } from "@/lib/openclaw/update-compatibility";
 import {
   OPENCLAW_INSTALL_TARGET_VERSION,
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
   OPENCLAW_RECOMMENDED_VERSION,
   OPENCLAW_SUPPORTED_BASELINE_VERSION
 } from "@/lib/openclaw/versions";
@@ -22,8 +21,8 @@ test("the release candidate preserves the certified OpenClaw update baseline", (
   ]);
 });
 
-test("fresh installer contract targets the production baseline directly", () => {
-  assert.equal(OPENCLAW_INSTALL_TARGET_VERSION, OPENCLAW_NATIVE_CONTRACT_VERSION);
+test("fresh installer pins the validated clean-install version directly", () => {
+  assert.equal(OPENCLAW_INSTALL_TARGET_VERSION, "2026.12.4");
   const command = getOpenClawInstallCommand();
   assert.match(command, new RegExp(`(?:--version|-Tag)\\s+${OPENCLAW_INSTALL_TARGET_VERSION}`));
   assert.doesNotMatch(command, /update\s+--tag/);

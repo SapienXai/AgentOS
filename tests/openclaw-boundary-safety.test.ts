@@ -990,16 +990,23 @@ test("system setup verifies the installed CLI before advancing to Gateway setup"
   assert.match(source, /await delay\(cliPostInstallResolveIntervalMs\);/);
 });
 
-test("Gateway preparation disables browser and web tools by default", () => {
+test("Gateway preparation defaults to the managed browser and preserves explicit browser settings", () => {
   const source = readFileSync(path.join(rootDir, "app/api/onboarding/route.ts"), "utf8");
   const configWriterStart = source.indexOf("async function writeLocalGatewayBootstrapConfig");
   const configWriterEnd = source.indexOf("function asRecord", configWriterStart);
   const configWriter = source.slice(configWriterStart, configWriterEnd);
 
   assert.match(configWriter, /const browser = asRecord\(config\.browser\);/);
-  assert.match(configWriter, /config\.browser = \{[\s\S]*enabled: false/);
+  assert.match(configWriter, /enabled: typeof browser\.enabled === "boolean" \? browser\.enabled : true/);
+  assert.match(configWriter, /defaultProfile: typeof browser\.defaultProfile === "string" \? browser\.defaultProfile : "openclaw"/);
+  assert.match(configWriter, /ssrfPolicy: asRecord\(browser\.ssrfPolicy\)/);
   assert.match(configWriter, /config\.tools = \{[\s\S]*fetch: \{[\s\S]*enabled: false/);
   assert.match(configWriter, /config\.tools = \{[\s\S]*search: \{[\s\S]*enabled: false/);
+});
+
+test("Workspace Manager provisioning includes browser in its native tool allowlist", () => {
+  const source = readFileSync(path.join(rootDir, "lib/openclaw/domains/agent-provisioning.ts"), "utf8");
+  assert.match(source, /tools: manager\s*\? \{\s*allow: \[[^\]]*"browser"/);
 });
 
 test("system setup restarts a stopped Gateway service before readiness polling", () => {
@@ -1052,9 +1059,9 @@ test("system setup shows Piko while runtime verification is running", () => {
 
   assert.match(source, /import \{ PikoLoader \} from "@\/components\/ui\/piko-loader"/);
   assert.match(source, /const isRuntimeVerification = activeStep\?\.id === "runtime"/);
-  assert.match(source, /<PikoLoader\s+open=\{isSetupRunning\}/);
+  assert.match(source, /<PikoLoader\s+open=\{isSetupRunning && !reduced\}\s+inline/);
   assert.match(source, /title=\{isRuntimeVerification \? "Verifying OpenClaw runtime" : "Setting up OpenClaw"\}/);
-  assert.match(source, /<div className="mx-auto max-w-\[720px\]">/);
+  assert.match(source, /<div className="mx-auto max-w-lg">/);
   assert.doesNotMatch(source, />System Setup<\/h2>/);
   assert.doesNotMatch(source, />Step 1 of 3</);
   assert.match(source, /overflow-y-auto overflow-x-hidden overscroll-contain/);

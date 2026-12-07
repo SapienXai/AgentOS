@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { GitBranch, LoaderCircle, MessageCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { GitBranch, LoaderCircle, MessageCircle, Plus, RefreshCw } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -524,7 +524,7 @@ export function AgentChannelsSection({
       const response = await fetch("/api/openclaw/channels/route-binding", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...route, agentId: nextAgentId })
+        body: JSON.stringify({ ...route, agentId: nextAgentId, ...(nextAgentId === null ? { expectedAgentId: agentId } : {}) })
       });
       const payload = await response.json() as {
         error?: string;
@@ -540,9 +540,11 @@ export function AgentChannelsSection({
       const nextSummary = await loadSummary();
       const verified = payload.verification?.verified === true;
       const pending = payload.pending || payload.applyMode === "pending";
-      if (verified) {
+      if (verified && nextAgentId === null && payload.verification?.effectiveAgentId === agentId) {
+        toast.info("Direct connection removed.", { description: "The channel still reaches this agent through its inherited route." });
+      } else if (verified) {
         toast.success(successMessage, {
-          description: "OpenClaw confirmed the native route for this agent."
+          description: nextAgentId ? "OpenClaw confirmed the route for this agent." : "OpenClaw confirmed the route was removed."
         });
       } else if (pending) {
         toast.warning(nextAgentId ? "Connection pending verification." : "Route removal pending verification.", {
@@ -731,7 +733,7 @@ function RouteCard({ route, mutationKey, onRemove, onOverride }: { route: AgentR
         <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-primary/15 bg-primary/10 text-primary"><MessageCircle className="h-3.5 w-3.5" /></span>
         <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-1.5"><p className="truncate text-xs font-semibold">{route.title}</p><Badge variant="muted" className="h-5 rounded-full px-2 text-[9px]">{displayMatchLabel(route.displayMatch)}</Badge></div><p className="mt-1 text-[11px] leading-4 text-muted-foreground">{route.subtitle}</p>{route.inheritedFrom ? <p className="mt-1 text-[10px] text-muted-foreground">Parent route inheritance is active.</p> : null}{route.editingAmbiguity ? <p className="mt-1 text-[10px] text-amber-700 dark:text-amber-200">Multiple native matches are present; editing is blocked until the ambiguity is resolved in OpenClaw.</p> : null}</div>
       </div>
-      {route.displayMatch === "explicit" && route.scope === "route" ? <Button type="button" variant="ghost" size="sm" className="mt-2 h-7 rounded-lg px-2 text-[10px] text-destructive" onClick={onRemove} disabled={!canAct || Boolean(mutationKey)}><Trash2 className="mr-1 h-3 w-3" />Remove override</Button> : route.displayMatch === "inherited" ? <Button type="button" variant="secondary" size="sm" className="mt-2 h-7 rounded-lg px-2 text-[10px]" onClick={onOverride} disabled={!canAct || Boolean(mutationKey)}><GitBranch className="mr-1 h-3 w-3" />Override for this agent</Button> : null}
+      {route.displayMatch === "explicit" && route.scope === "route" ? <Button type="button" variant="secondary" size="sm" className="mt-2" onClick={onRemove} disabled={!canAct || Boolean(mutationKey)}>Disconnect</Button> : route.displayMatch === "inherited" ? <Button type="button" variant="secondary" size="sm" className="mt-2 h-7 rounded-lg px-2 text-[10px]" onClick={onOverride} disabled={!canAct || Boolean(mutationKey)}><GitBranch className="mr-1 h-3 w-3" />Override for this agent</Button> : null}
     </div>
   );
 }

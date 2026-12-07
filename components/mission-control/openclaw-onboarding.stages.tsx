@@ -598,7 +598,7 @@ function ConnectAiStage({
         chatGptBrowserAuth ? "min-h-[220px] py-5 sm:min-h-[250px] sm:py-6" : "min-h-[320px] py-8"
       )}
     >
-      <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+      <h2 className="onboarding-step-title">
         {showModelSelection ? connectedTitle : chatGptBrowserAuth ? "Sign in to continue" : "Connect your AI"}
       </h2>
       <p className={cn("mt-2 max-w-[420px] text-sm leading-6", surfaceTheme === "light" ? "text-[#705b4d]" : "text-slate-400")}>
@@ -1023,6 +1023,9 @@ export function LaunchpadStage({
 
   return (
     <>
+      <h2 className="onboarding-step-title">
+        {workspaceSetupReady ? "Your workspace is ready" : "Set up your workspace"}
+      </h2>
       <div
         className={cn(
           "mt-3 rounded-[14px] border px-3 py-3",
@@ -1043,14 +1046,14 @@ export function LaunchpadStage({
             <Check className="h-3.5 w-3.5" />
           </span>
           <div className="min-w-0">
-            <h2
+            <p
               className={cn(
                 "text-[16px] font-semibold leading-5 tracking-[-0.01em]",
                 surfaceTheme === "light" ? "text-[#2d2118]" : "text-white"
               )}
             >
               OpenClaw is ready.
-            </h2>
+            </p>
           </div>
         </div>
 

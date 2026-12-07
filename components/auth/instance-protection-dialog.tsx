@@ -228,35 +228,38 @@ export function OnboardingOwnerForm({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <form ref={form} onSubmit={submit} noValidate className="space-y-5">
+    <form ref={form} onSubmit={submit} method="post" noValidate aria-labelledby="onboarding-owner-title" className="space-y-3.5">
       <Field label="Username" htmlFor="onboarding-owner-username" error={errors.username} spacious>
         <Input id="onboarding-owner-username" name="username" autoComplete="username" required
+          autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next"
           value={username} onChange={(event) => setUsername(event.target.value)}
           aria-invalid={Boolean(errors.username)} aria-describedby={errors.username ? "onboarding-owner-username-error" : undefined}
-          className="h-11 text-base" />
+          className={ownerInputClass} />
       </Field>
-      <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
-        <Field label="Password" htmlFor="onboarding-owner-password" error={errors.password} spacious>
-          <PasswordInput id="onboarding-owner-password" name="password" value={password} onChange={setPassword} visible={visible}
-            onToggle={() => setVisible(!visible)} autoComplete="new-password" error={errors.password} spacious />
-        </Field>
-        <Field label="Confirm password" htmlFor="onboarding-owner-confirm" error={errors.confirmPassword} spacious>
-          <PasswordInput id="onboarding-owner-confirm" name="confirmPassword" value={confirmPassword} onChange={setConfirmPassword}
-            visible={visible} autoComplete="new-password" error={errors.confirmPassword} spacious />
-        </Field>
+      <Field label="Password" htmlFor="onboarding-owner-password" error={errors.password} spacious>
+        <PasswordInput id="onboarding-owner-password" name="password" value={password} onChange={setPassword} visible={visible}
+          onToggle={() => setVisible(!visible)} autoComplete="new-password" error={errors.password} spacious />
+        <p id="onboarding-owner-password-hint" className="text-xs text-muted-foreground">Use at least 8 characters.</p>
+      </Field>
+      <Field label="Confirm password" htmlFor="onboarding-owner-confirm" error={errors.confirmPassword} spacious>
+        <PasswordInput id="onboarding-owner-confirm" name="confirmPassword" value={confirmPassword} onChange={setConfirmPassword}
+          visible={visible} autoComplete="new-password" error={errors.confirmPassword} spacious />
+      </Field>
+      {error && <p role="alert" className="rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">{error}</p>}
+      <div className="flex flex-col items-center gap-1 pt-2">
+        <Button type="submit" disabled={submitting} className="onboarding-primary-action">
+          {submitting && <Loader2 aria-hidden className="mr-2 size-4 motion-safe:animate-spin" />}
+          {submitting ? "Creating owner account…" : "Create owner account"}
+        </Button>
+        <Button type="button" variant="ghost" className="min-h-11 px-3 text-muted-foreground" onClick={onBack} disabled={submitting}>
+          <ArrowLeft aria-hidden className="mr-1.5 size-4" /> OpenClaw setup
+        </Button>
       </div>
-      <p id="onboarding-owner-password-hint" className="text-sm text-muted-foreground">Use at least 8 characters.</p>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" disabled={submitting} className="h-12 w-full bg-[color:color-mix(in_srgb,hsl(var(--primary)),black_12%)] hover:bg-[color:color-mix(in_srgb,hsl(var(--primary)),black_16%)]">
-        {submitting && <Loader2 aria-hidden className="mr-2 size-4 motion-safe:animate-spin" />}
-        {submitting ? "Creating owner account…" : "Create owner account"}
-      </Button>
-      <Button type="button" variant="ghost" className="min-h-11 px-2 text-muted-foreground" onClick={onBack} disabled={submitting}>
-        <ArrowLeft aria-hidden className="mr-1.5 size-4" /> OpenClaw setup
-      </Button>
     </form>
   );
 }
+
+const ownerInputClass = "h-12 rounded-xl border-muted-foreground/65 bg-muted/35 px-3.5 text-base shadow-none focus-visible:bg-background aria-invalid:border-destructive";
 
 function PasswordInput({ id, name, value, onChange, visible, onToggle, autoComplete, error, spacious }: {
   id: string; name?: string; value: string; onChange: (value: string) => void; visible: boolean;
@@ -267,10 +270,11 @@ function PasswordInput({ id, name, value, onChange, visible, onToggle, autoCompl
     <div className="relative">
       <CompactInput id={id} name={name} type={visible ? "text" : "password"} autoComplete={autoComplete} value={value}
         onChange={(event) => onChange(event.target.value)} required={spacious}
+        enterKeyHint={spacious ? (onToggle ? "next" : "done") : undefined}
         aria-invalid={spacious ? Boolean(error) : undefined} aria-describedby={describedBy || undefined}
-        className={cn(onToggle && "pr-11", spacious && "h-11 text-base")} />
+        className={cn(spacious && ownerInputClass, onToggle && (spacious ? "pr-12" : "pr-11"))} />
       {onToggle && <button type="button" onClick={onToggle} aria-label={visible ? "Hide passwords" : "Show passwords"}
-        className={cn("absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50", spacious && "inset-y-0 right-0 h-full w-11")}>
+        className={cn("absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50", spacious && "inset-y-0 right-0 h-full w-12 rounded-xl")}>
         {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       </button>}
     </div>

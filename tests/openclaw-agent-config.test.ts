@@ -76,13 +76,17 @@ test("tool editor updates the native grant without replacing unrelated restricti
     workspace: "/workspace",
     tools: { allow: ["read", "write"], deny: ["exec"], fs: { workspaceOnly: true }, openclaw: { autoApproveChanges: false } }
   };
-  const entries = { "agent-1": agent };
+  const otherAgent = { workspace: "/workspace", tools: { allow: ["browser"], deny: ["write"] } };
+  const entries = { "agent-1": agent, "agent-2": otherAgent };
   setOpenClawAdapterForTesting({
     async getConfigSnapshot() { return { hash: "config-1", config: { agents: { entries } } }; },
     async getConfig() { return entries; },
-    async setConfig(pathName: string, value: typeof agent.tools, options: { baseHash?: string }) {
+    async setConfig(pathName: string, value: typeof agent.tools, options: { baseHash?: string; replacePaths?: string[] }) {
       assert.equal(pathName, "agents.entries.agent-1.tools");
       assert.equal(options.baseHash, "config-1");
+      if (agent.tools.deny.some((tool) => !value.deny.includes(tool))) {
+        assert.ok(options.replacePaths?.includes("agents.entries.agent-1.tools.deny"));
+      }
       agent.tools = value;
       return { stdout: "", stderr: "" };
     }
@@ -90,6 +94,12 @@ test("tool editor updates the native grant without replacing unrelated restricti
 
   await updateAgentToolAssignments("agent-1", { add: ["browser"], remove: ["write"] });
   assert.deepEqual(agent.tools, { allow: ["read", "browser"], deny: ["exec"], fs: { workspaceOnly: true }, openclaw: { autoApproveChanges: false } });
+  await updateAgentToolAssignments("agent-1", { add: [], remove: [], denyAdd: ["browser", "docs__*"] });
+  await updateAgentToolAssignments("agent-1", { add: [], remove: [], denyAdd: ["browser"] });
+  assert.deepEqual(agent.tools.deny, ["exec", "browser", "docs__*"]);
+  await updateAgentToolAssignments("agent-1", { add: [], remove: [], denyRemove: ["browser", "docs__*"] });
+  assert.deepEqual(agent.tools.deny, ["exec"]);
+  assert.deepEqual(otherAgent.tools, { allow: ["browser"], deny: ["write"] });
   await assert.rejects(updateAgentToolAssignments("agent-1", { add: [], remove: ["read", "browser"] }), /inherit tool access/);
   await updateAgentToolAssignments("agent-1", { add: [], remove: ["read", "browser"], profile: "coding", deny: ["*"] });
   assert.deepEqual(agent.tools, { allow: [], profile: "coding", deny: ["*"], fs: { workspaceOnly: true }, openclaw: { autoApproveChanges: false } });

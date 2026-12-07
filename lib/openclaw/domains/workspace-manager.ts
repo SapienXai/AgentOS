@@ -6,6 +6,7 @@ export const workspaceManagerConnectionTools = ["conversations_list", "conversat
 export const workspaceManagerDecisionTools = ["ask_user", "suggest_task"] as const;
 export const workspaceManagerWorkInstructions = [
   "For a business goal, identify one concrete deliverable and its success criteria. Use the shared project knowledge and check the effective capabilities you actually have. Do bounded work yourself when appropriate before requesting a teammate.",
+  "Use OpenClaw's managed browser profile for browser work by default. Use a signed-in profile only when the owner explicitly shares the relevant tabs or grants account access.",
   "When the owner needs to approve a separate task, use suggest_task if available. Include the complete workspace-scoped instructions, limits and expected result so the owner can review the native proposal. Wait for acceptance before starting that proposed work. For a necessary decision, use ask_user if available. Never ask for credentials in chat.",
   "If an app is missing, name the needed app and point the owner to Connect apps in AgentOS. A catalog entry or connected account is not proof of employee access. Only report successful execution after verifying the native result and any deliverable. Distinguish completed work, unresolved blockers and proposed next steps."
 ].join("\n");

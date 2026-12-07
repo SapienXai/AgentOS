@@ -24,7 +24,8 @@ const routeSchema = z.object({
   kind: z.enum(["dm", "group", "channel", "thread", "topic", "role", "peer"]),
   routeId: z.string().trim().min(1).max(256),
   parentRouteId: z.string().trim().min(1).max(256).nullable().optional(),
-  agentId: z.string().trim().min(1).max(128).nullable()
+  agentId: z.string().trim().min(1).max(128).nullable(),
+  expectedAgentId: z.string().trim().min(1).max(128).optional()
 });
 
 const migrationSchema = z.object({
@@ -51,7 +52,7 @@ export async function PATCH(request: Request) {
     if ("response" in authorization) return authorization.response;
 
     const result = input.agentId === null
-      ? await clearChannelRouteBinding({ route })
+      ? await clearChannelRouteBinding({ route, expectedAgentId: input.expectedAgentId })
       : await setChannelRouteBinding({ route, agentId: input.agentId });
     const verification = await verifyRouteBinding(route, input.agentId);
 

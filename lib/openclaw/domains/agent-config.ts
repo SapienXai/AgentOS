@@ -251,14 +251,22 @@ export async function updateAgentToolAssignments(
   }
   if (assignments.profile === null) delete nextTools.profile;
   else if (assignments.profile !== undefined) nextTools.profile = assignments.profile;
-  if (assignments.deny !== undefined) nextTools.deny = uniqueStrings(assignments.deny);
+  if (assignments.deny !== undefined || assignments.denyAdd?.length || assignments.denyRemove?.length) {
+    const cleared = new Set(assignments.denyRemove?.map((id) => id.toLowerCase()));
+    const deny = (assignments.deny ?? tools.deny ?? []).filter((id) => !cleared.has(id.toLowerCase()));
+    const existingDeny = new Set(deny.map((id) => id.toLowerCase()));
+    nextTools.deny = uniqueStrings([...deny, ...(assignments.denyAdd ?? []).filter((id) => !existingDeny.has(id.toLowerCase()))]);
+  }
   if (jsonValuesEqual(tools, nextTools)) return { pending: false };
 
   if (field === "allow" && next.length === 0 && !nextTools.deny?.includes("*")) {
     throw new Error("An empty OpenClaw allowlist would inherit tool access. To block all tools, enter * under Denied tools.");
   }
+  const changedArrays = (["allow", "alsoAllow", "deny"] as const)
+    .filter((key) => !jsonValuesEqual(tools[key], nextTools[key]));
   return persistAgentCapabilityConfig(target, "tools", nextTools, options, (agent) =>
-    [field, "profile", "deny"].every((key) => jsonValuesEqual(agent.tools?.[key], nextTools[key]))
+    [field, "profile", "deny"].every((key) => jsonValuesEqual(agent.tools?.[key], nextTools[key])),
+    changedArrays
   );
 }
 
@@ -293,13 +301,16 @@ async function persistAgentCapabilityConfig(
   field: "skills" | "tools",
   value: string[] | MutableAgentToolsConfig,
   options: OpenClawCommandOptions,
-  matches: (agent: MutableAgentConfigEntry) => boolean
+  matches: (agent: MutableAgentConfigEntry) => boolean,
+  changedArrays: readonly string[] = []
 ) {
   const configPath = `${target.entryPath}.${field}`;
   let timeoutError: unknown;
   try {
     const result = await target.adapter.setConfig(configPath, value, {
-      ...options, baseHash: target.baseHash, replacePaths: [configPath], strictJson: true, timeoutMs: 15_000
+      ...options, baseHash: target.baseHash,
+      replacePaths: [configPath, ...changedArrays.map((key) => `${configPath}.${key}`)],
+      strictJson: true, timeoutMs: 15_000
     });
     if (result.metadata?.pending === true) return { pending: true };
   } catch (error) {

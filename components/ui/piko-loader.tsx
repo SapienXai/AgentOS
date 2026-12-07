@@ -15,6 +15,7 @@ type PikoLoaderProps = {
   title: string;
   description: string;
   className?: string;
+  inline?: boolean;
 };
 
 type LoaderMotion = {
@@ -29,16 +30,15 @@ type LoaderMotion = {
 };
 
 /**
- * A blocking operation indicator for work that is still happening in OpenClaw.
- * It is portaled above dialogs so it can be used from any screen or workflow.
+ * Shows work in progress in an inline status or a portal above the active dialog.
  */
-export function PikoLoader({ open, title, description, className }: PikoLoaderProps) {
+export function PikoLoader({ open, title, description, className, inline = false }: PikoLoaderProps) {
   const mounted = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false
   );
-  const videoSource = mounted ? resolveRuntimePikoVideoSource() : null;
+  const videoSource = mounted && open ? resolveRuntimePikoVideoSource() : null;
   const [videoFailedSource, setVideoFailedSource] = useState<string | null>(null);
   const videoFailed = Boolean(videoSource && videoFailedSource === videoSource.src);
   const loaderRef = useRef<HTMLDivElement | null>(null);
@@ -54,7 +54,7 @@ export function PikoLoader({ open, title, description, className }: PikoLoaderPr
   });
 
   useEffect(() => {
-    if (!open) {
+    if (!open || inline) {
       return;
     }
 
@@ -119,10 +119,50 @@ export function PikoLoader({ open, title, description, className }: PikoLoaderPr
         motion.frame = null;
       }
     };
-  }, [open]);
+  }, [open, inline]);
 
   if (!mounted || !open) {
     return null;
+  }
+
+  const graphic = (
+    <div className={cn("relative flex shrink-0 items-center justify-center", inline ? "size-14" : "piko-loader-float size-[90px] sm:size-[107px]")}>
+      <div className="absolute inset-3 rounded-full bg-violet-400/20 blur-3xl" />
+      {videoSource && !videoFailed ? (
+        <video
+          className="relative h-full w-full object-contain drop-shadow-[0_18px_24px_rgba(0,0,0,0.5)]"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          onError={() => setVideoFailedSource(videoSource.src)}
+          aria-hidden="true"
+        >
+          <source src={videoSource.src} type={videoSource.type} />
+        </video>
+      ) : (
+        <span
+          className="relative flex h-[72%] w-[72%] items-center justify-center rounded-full border border-cyan-200/35 bg-[radial-gradient(circle_at_35%_30%,rgba(255,255,255,0.28),rgba(34,211,238,0.15)_42%,rgba(124,58,237,0.12)_72%,transparent)] shadow-[0_12px_30px_rgba(34,211,238,0.18)]"
+          aria-hidden="true"
+        >
+          <span className="absolute inset-2 rounded-full border border-cyan-100/25" />
+          <LoaderCircle className="h-8 w-8 text-cyan-200 motion-safe:animate-spin" strokeWidth={1.6} />
+        </span>
+      )}
+    </div>
+  );
+
+  if (inline) {
+    return (
+      <div role="status" className={cn("flex items-center gap-3 rounded-xl border border-border bg-muted/30 p-2.5", className)}>
+        {graphic}
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">{title}</p>
+          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{description}</p>
+        </div>
+      </div>
+    );
   }
 
   return createPortal(
@@ -136,31 +176,7 @@ export function PikoLoader({ open, title, description, className }: PikoLoaderPr
         ref={loaderRef}
         className={cn("piko-loader-follow absolute left-1/2 top-1/2 flex w-full max-w-[152px] flex-col items-center text-center", className)}
       >
-        <div className="piko-loader-float relative flex h-[90px] w-[90px] items-center justify-center sm:h-[107px] sm:w-[107px]">
-          <div className="absolute inset-3 rounded-full bg-violet-400/20 blur-3xl" />
-          {videoSource && !videoFailed ? (
-            <video
-              className="relative h-full w-full object-contain drop-shadow-[0_18px_24px_rgba(0,0,0,0.5)]"
-              autoPlay
-              loop
-              muted
-              playsInline
-              preload="auto"
-              onError={() => setVideoFailedSource(videoSource.src)}
-              aria-hidden="true"
-            >
-              <source src={videoSource.src} type={videoSource.type} />
-            </video>
-          ) : (
-            <span
-              className="relative flex h-[72%] w-[72%] items-center justify-center rounded-full border border-cyan-200/35 bg-[radial-gradient(circle_at_35%_30%,rgba(255,255,255,0.28),rgba(34,211,238,0.15)_42%,rgba(124,58,237,0.12)_72%,transparent)] shadow-[0_12px_30px_rgba(34,211,238,0.18)]"
-              aria-hidden="true"
-            >
-              <span className="absolute inset-2 rounded-full border border-cyan-100/25" />
-              <LoaderCircle className="h-8 w-8 animate-spin text-cyan-200" strokeWidth={1.6} />
-            </span>
-          )}
-        </div>
+        {graphic}
         <div className="mt-0.5 rounded-md border border-border/70 bg-background/80 px-1.5 py-1 shadow-sm backdrop-blur-sm">
           <p className="font-display text-[10px] font-semibold tracking-[-0.02em] text-foreground">{title}</p>
           <p className="mt-px text-[8px] leading-3 text-muted-foreground">{description}</p>

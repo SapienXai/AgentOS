@@ -101,7 +101,9 @@ const updateAgentSchema = z.object({
     add: z.array(z.string().trim().regex(/^[a-z0-9_][a-z0-9_.:-]{0,199}$/i)).max(300),
     remove: z.array(z.string().trim().min(1).max(200)).max(300),
     profile: toolPolicySchema.shape.profile,
-    deny: z.array(z.string().trim().regex(/^[a-z0-9_*.:-]{1,200}$/i)).max(300).optional()
+    deny: z.array(z.string().trim().regex(/^[a-z0-9_*.:-]{1,200}$/i)).max(300).optional(),
+    denyAdd: z.array(z.string().trim().regex(/^[a-z0-9_*.:-]{1,200}$/i)).max(300).optional(),
+    denyRemove: z.array(z.string().trim().regex(/^[a-z0-9_*.:-]{1,200}$/i)).max(300).optional()
   }).optional(),
   workerProfile: workerProfileSchema.optional(),
   toolPolicy: toolPolicySchema.nullable().optional(),

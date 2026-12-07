@@ -1338,7 +1338,9 @@ async function writeLocalGatewayBootstrapConfig(token: string) {
   };
   config.browser = {
     ...browser,
-    enabled: false
+    enabled: typeof browser.enabled === "boolean" ? browser.enabled : true,
+    defaultProfile: typeof browser.defaultProfile === "string" ? browser.defaultProfile : "openclaw",
+    ssrfPolicy: asRecord(browser.ssrfPolicy)
   };
   config.tools = {
     ...tools,
@@ -1359,7 +1361,7 @@ async function writeLocalGatewayBootstrapConfig(token: string) {
   const temporaryPath = `${configPath}.agentos-${randomBytes(8).toString("hex")}.tmp`;
   await writeFile(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
   await rename(temporaryPath, configPath);
-  return "Gateway local mode, token auth, and disabled browser/web tool defaults saved.";
+  return "Gateway local mode, token auth, and browser and web tool settings saved.";
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

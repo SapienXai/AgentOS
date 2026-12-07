@@ -1,4 +1,5 @@
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
+import { isBrowserToolDenied } from "@/lib/openclaw/browser-profile-types";
 import { getSurfaceCatalogEntry } from "@/lib/openclaw/surface-catalog";
 import { integrationRegistry } from "./registry";
 
@@ -55,7 +56,7 @@ export const inlineChannelIds = new Set(["telegram", "discord", "slack", "whatsa
 
 export type ConnectorEntry = Omit<FriendlyConnector, "kind"> & {
   kind: FriendlyConnector["kind"] | "channel" | "built-in";
-  status: "Ready" | "Check access" | "Setup needed" | "Install needed" | "Native setup" | "Built in" | "Review setup";
+  status: "Ready" | "Running" | "Disconnected" | "Check access" | "Setup needed" | "Install needed" | "Native setup" | "Built in" | "Review setup";
   featured: boolean;
   channel?: NativeChannelListing;
 };
@@ -75,9 +76,11 @@ export function buildConnectorCatalog(input: {
   browserAccounts?: readonly { primaryDomain: string; allowedAgentIds: string[]; workspaceId: string; connectionStatus: string; verificationSource: string }[];
   browserDispatchSupported?: boolean;
   chromeRelayConnected?: boolean;
+  chromeManagedRunning?: boolean;
 }): ConnectorEntry[] {
   const { snapshot, agentId } = input;
-  const workspaceId = snapshot.agents.find((agent) => agent.id === agentId)?.workspaceId;
+  const agent = snapshot.agents.find((entry) => entry.id === agentId);
+  const workspaceId = agent?.workspaceId;
   const channelsById = new Map(input.channels?.map((channel) => [channel.id, channel]));
   const ids = new Set([
     ...integrationRegistry.flatMap((entry) => entry.surfaceProvider && entry.surfaceKind === "chat" ? [entry.surfaceProvider] : []),
@@ -91,7 +94,7 @@ export function buildConnectorCatalog(input: {
     if (id === "webchat" || id === "qa-channel" || getSurfaceCatalogEntry(id).kind !== "chat") continue;
     const channel = channelsById.get(id);
     const route = agentRoutes.find((entry) => entry.provider === id);
-    const accounts = snapshot.surfaceRuntime?.accountsByProvider[id] ?? {};
+    const accounts = snapshot.surfaceRuntime?.accountsByProvider?.[id] ?? {};
     const ready = route?.accountIds?.some((accountId) => {
       const account = accounts[accountId];
       return account?.connected && !account.disabled && !account.failed &&
@@ -107,13 +110,19 @@ export function buildConnectorCatalog(input: {
   }
 
   const apps = Object.values(connectorPresentations).map((app): ConnectorEntry => {
+    if (app.id === "chrome") {
+      const status = isBrowserToolDenied(agent?.toolPolicy?.deny) ? "Disconnected" :
+        input.chromeManagedRunning && agent?.tools?.includes("browser") ? "Running" :
+          input.chromeRelayConnected ? "Check access" : "Setup needed";
+      return { ...app, featured: true, status };
+    }
     const accounts = app.hostname ? input.browserAccounts?.filter((account) =>
       account.workspaceId === workspaceId && account.primaryDomain === app.hostname && account.connectionStatus !== "revoked") : [];
     const ready = input.browserDispatchSupported && accounts?.some((account) => account.verificationSource === "provider_verified" &&
       account.connectionStatus === "connected" && account.allowedAgentIds.includes(agentId));
     return {
       ...app, featured: featuredConnectorIds.includes(app.id),
-      status: ready ? "Ready" : accounts?.length || (app.id === "chrome" && input.chromeRelayConnected) ? "Check access" :
+      status: ready ? "Ready" : accounts?.length ? "Check access" :
         app.kind === "reference" ? "Review setup" : "Setup needed"
     };
   });

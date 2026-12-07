@@ -1500,6 +1500,7 @@ export type OpenClawToolsEffectivePayload = {
       pluginId?: string;
       channelId?: string;
       deniedBySession?: boolean;
+      mcpServer?: string;
       tags?: string[];
       risk?: "low" | "medium" | "high";
     }>;

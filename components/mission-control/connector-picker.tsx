@@ -51,7 +51,8 @@ export function ConnectorPicker({ apps, loading, catalogError, onRetry, onSelect
                 {app.kind === "channel" || app.kind === "built-in" ? <SurfaceIcon provider={app.id} className="size-9 bg-transparent shadow-none" /> :
                   <AccountIcon localOnly serviceId={app.id} serviceName={app.name} className="size-9 bg-transparent shadow-none" />}
                 <span className="max-w-full break-words text-xs font-semibold leading-tight sm:text-sm">{app.name}</span>
-                <span id={`${pickerId}-${app.id}`} className={cn("text-[10px] leading-tight text-muted-foreground", app.status === "Ready" && "text-emerald-700 dark:text-emerald-300")}>{app.status}</span>
+                <span id={`${pickerId}-${app.id}`} className={cn("text-[10px] leading-tight text-muted-foreground",
+                  (app.status === "Ready" || app.status === "Running") && "text-emerald-700 dark:text-emerald-300")}>{app.status}</span>
               </button>
             </li>
           ))}

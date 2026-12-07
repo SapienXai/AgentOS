@@ -214,6 +214,10 @@ function normalizeBrowserRequestErrorMessage(error: unknown, params: BrowserRequ
     "OpenClaw browser profile capability is unavailable. Ensure OpenClaw exposes browser.request."
   );
 
+  if (/browser\.enabled\s*=\s*false/i.test(message)) {
+    return "Browser control is off. Enable OpenClaw browser control in Settings, then check the connection again.";
+  }
+
   if (isExistingChromeAttachError(message, params)) {
     const profileName = params.query?.profile?.trim().toLowerCase();
     const profileLabel = profileName === "user"

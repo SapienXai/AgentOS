@@ -281,7 +281,7 @@ export async function createBootstrappedWorkspaceAgent(params: {
       ? {
           allow: [
             "read", "write", "edit", "memory_search", "memory_get",
-            "web_fetch", "web_search", "session_status", "agents_list", "sessions_send", "sessions_spawn",
+            "browser", "web_fetch", "web_search", "session_status", "agents_list", "sessions_send", "sessions_spawn",
             "sessions_yield", "subagents", ...workspaceManagerConnectionTools, ...workspaceManagerDecisionTools, ...(managementAvailable ? ["openclaw"] : [])
           ],
           deny: managementAvailable ? [] : ["openclaw"],

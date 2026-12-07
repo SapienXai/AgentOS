@@ -142,6 +142,7 @@ export async function getChannelRouteBinding(
 export async function setChannelRouteBinding(input: {
   route: ChannelRouteIdentity;
   agentId: string | null;
+  expectedAgentId?: string;
   adapter?: OpenClawAdapter;
 }): Promise<ChannelRouteBindingMutation> {
   const adapter = input.adapter ?? getOpenClawAdapter();
@@ -157,6 +158,7 @@ export async function setChannelRouteBinding(input: {
       groupId: requireParentRouteId(input.route),
       topicId: input.route.routeId,
       patch: { agentId },
+      expectedAgentId: input.expectedAgentId,
       adapter
     });
 
@@ -199,6 +201,10 @@ export async function setChannelRouteBinding(input: {
 
   if (exact.length === 0 && agentId === null) {
     return createNoopMutation(input.route, null);
+  }
+
+  if (agentId === null && input.expectedAgentId && exact[0]?.binding.agentId !== input.expectedAgentId) {
+    throw new Error("This route changed agents. Refresh before disconnecting it.");
   }
 
   if (exact.length === 1 && exact[0]!.binding.agentId === agentId) {
@@ -248,6 +254,7 @@ export async function setChannelRouteBinding(input: {
 
 export async function clearChannelRouteBinding(input: {
   route: ChannelRouteIdentity;
+  expectedAgentId?: string;
   adapter?: OpenClawAdapter;
 }) {
   return setChannelRouteBinding({ ...input, agentId: null });

@@ -14,8 +14,14 @@ type Server = {
   editable: boolean;
 };
 
-export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false, preset }: {
-  effectiveTools?: Array<{ id: string; available: boolean }> | null;
+type EffectiveTool = { id: string; available: boolean; serverName?: string };
+
+export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpen = false, preset }: {
+  agentAccess?: {
+    deniedTools: string[];
+    update: (pattern: string, disconnect: boolean) => Promise<{ pending: boolean; effectiveTools: EffectiveTool[] | null }>;
+  };
+  effectiveTools?: EffectiveTool[] | null;
   initiallyOpen?: boolean;
   preset?: { name: string; url: string };
 }) {
@@ -25,6 +31,7 @@ export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false, pr
   const servers = inventory?.servers;
   const [readError, setReadError] = useState("");
   const [message, setMessage] = useState("");
+  const [accessError, setAccessError] = useState("");
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<{ server?: Server }>();
   const [confirmation, setConfirmation] = useState<{ action: "remove" | "logout"; name: string }>();
@@ -97,6 +104,26 @@ export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false, pr
     }, "OpenClaw saved the server configuration.");
   };
 
+  async function updateAgentServer(name: string, pattern: string, disconnect: boolean) {
+    if (!agentAccess) return;
+    setBusy(true);
+    setAccessError("");
+    setMessage("");
+    try {
+      const result = await agentAccess.update(pattern, disconnect);
+      const available = result.effectiveTools?.some((tool) => tool.serverName === name && tool.available);
+      setMessage(result.pending || available === undefined
+        ? `Refresh to confirm ${name} access for this agent.`
+        : disconnect && !available ? `${name} disconnected from this agent.`
+          : !disconnect && available ? `${name} connected to this agent.`
+            : `OpenClaw reports ${name} is ${available ? "still available" : "unavailable"} to this session.`);
+    } catch (error) {
+      setAccessError(error instanceof Error ? error.message : "Could not update this agent’s MCP access.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <details open={open} className="border-t border-border/70 pt-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-xs font-semibold">MCP integrations</summary>
@@ -111,41 +138,60 @@ export function McpIntegrationsPanel({ effectiveTools, initiallyOpen = false, pr
             </div>
           </div>
           <p role="status" className={message ? "text-muted-foreground" : "sr-only"}>{message}</p>
+          {accessError ? <p role="alert" className="text-destructive">{accessError}</p> : null}
           {readError ? <p role="status" className="text-muted-foreground">{readError}</p> : null}
           {!servers && !readError ? <p role="status" className="text-muted-foreground">Loading MCP inventory…</p> : null}
           {servers?.length === 0 ? <p className="text-muted-foreground">No servers are configured.</p> : null}
           {servers?.length ? (
             <ul className="space-y-2">
-              {servers.map((server) => (
-                <li key={server.name} className="rounded-xl border border-border bg-background/65 px-3 py-2.5">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
-                      <p className="break-words font-medium">{server.name}</p>
-                      <p className="break-all text-muted-foreground">
-                        {server.host ? `${server.host} · ` : ""}{server.transport} · {server.enabled ? "Enabled" : "Disabled"}
-                      </p>
-                      {server.auth === "shared" ? <p className="text-muted-foreground">
-                        {inventory?.controlUiUrl ? <a className="underline underline-offset-2" href={inventory.controlUiUrl}
-                          target="_blank" rel="noopener noreferrer">Open OpenClaw MCP settings (opens in a new tab)</a>
-                          : "Open MCP settings in the OpenClaw Control UI to sign in to this server."}
-                      </p> : null}
-                      {server.auth === "per-requester" ? <p className="text-muted-foreground">
-                        OpenClaw authorizes each requester in their native session.
-                      </p> : null}
+              {servers.map((server) => {
+                const prefix = `${server.name.toLowerCase()}__`;
+                const pattern = `${prefix}*`;
+                const serverTools = effectiveTools?.filter((tool) => tool.serverName === server.name);
+                const disconnected = agentAccess?.deniedTools.includes(pattern) === true;
+                const namespaceVerified = /^[a-z][a-z0-9-]{0,29}$/.test(server.name) &&
+                  !servers.some(({ name }) => name !== server.name && (name.toLowerCase() === server.name || name.toLowerCase().startsWith(prefix))) &&
+                  !serverTools?.some((tool) => !tool.id.toLowerCase().startsWith(prefix)) &&
+                  !effectiveTools?.some((tool) => tool.id.toLowerCase().startsWith(prefix) && tool.serverName !== server.name);
+                const available = serverTools?.some((tool) => tool.available);
+                return (
+                  <li key={server.name} className="rounded-xl border border-border bg-background/65 px-3 py-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <p className="break-words font-medium">{server.name}</p>
+                        <p className="break-all text-muted-foreground">
+                          {server.host ? `${server.host} · ` : ""}{server.transport} · {server.enabled ? "Enabled" : "Disabled"}
+                        </p>
+                        {disconnected ? <p className="text-muted-foreground">Disconnected from this agent</p> : null}
+                        {server.auth === "shared" ? <p className="text-muted-foreground">
+                          {inventory?.controlUiUrl ? <a className="underline underline-offset-2" href={inventory.controlUiUrl}
+                            target="_blank" rel="noopener noreferrer">Open OpenClaw MCP settings (opens in a new tab)</a>
+                            : "Open MCP settings in the OpenClaw Control UI to sign in to this server."}
+                        </p> : null}
+                        {server.auth === "per-requester" ? <p className="text-muted-foreground">
+                          OpenClaw authorizes each requester in their native session.
+                        </p> : null}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {agentAccess && namespaceVerified && (available || disconnected) ? (
+                          <Button type="button" size="sm" variant="secondary" disabled={busy}
+                            onClick={() => void updateAgentServer(server.name, pattern, !disconnected)}>
+                            {disconnected ? "Connect to agent" : "Disconnect"}
+                          </Button>
+                        ) : null}
+                        {server.editable ? <>
+                          <Button type="button" size="sm" variant="ghost" disabled={busy}
+                            onClick={() => { setConfirmation(undefined); setForm({ server }); }}>Edit</Button>
+                          <Button type="button" size="sm" variant="ghost" disabled={busy}
+                            onClick={() => { setForm(undefined); setConfirmation({ action: "remove", name: server.name }); }}>Remove</Button>
+                        </> : null}
+                        {server.auth === "shared" ? <Button type="button" size="sm" variant="ghost" disabled={busy}
+                          onClick={() => { setForm(undefined); setConfirmation({ action: "logout", name: server.name }); }}>Sign out</Button> : null}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1">
-                      {server.editable ? <>
-                        <Button type="button" size="sm" variant="ghost" disabled={busy}
-                          onClick={() => { setConfirmation(undefined); setForm({ server }); }}>Edit</Button>
-                        <Button type="button" size="sm" variant="ghost" disabled={busy}
-                          onClick={() => { setForm(undefined); setConfirmation({ action: "remove", name: server.name }); }}>Remove</Button>
-                      </> : null}
-                      {server.auth === "shared" ? <Button type="button" size="sm" variant="ghost" disabled={busy}
-                        onClick={() => { setForm(undefined); setConfirmation({ action: "logout", name: server.name }); }}>Sign out</Button> : null}
-                    </div>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           {confirmation ? (

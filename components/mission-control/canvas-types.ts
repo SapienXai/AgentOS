@@ -128,6 +128,7 @@ export type SurfaceTetherNodeData = Record<string, unknown> & {
   accountBrowserProfileName?: string;
   actionLabel?: string;
   connectionState?: AppConnectionState;
+  statusLabel?: string;
   active?: boolean;
   surfaceTheme?: "dark" | "light";
   onClick?: () => void;

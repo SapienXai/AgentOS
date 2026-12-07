@@ -29,7 +29,7 @@ const errors: Record<SiwcFailure, string> = {
   verification: "OpenClaw did not verify a model reply. Try again or review Models.",
   restart: "OpenClaw verified a reply. Apply the Gateway changes in Settings, then try again."
 };
-const primaryAction = "h-12 w-full bg-[color:color-mix(in_srgb,hsl(var(--primary)),black_12%)] hover:bg-[color:color-mix(in_srgb,hsl(var(--primary)),black_16%)]";
+const primaryAction = "onboarding-primary-action";
 
 type Props = {
   systemReady: boolean;
@@ -278,21 +278,18 @@ export function SiwcWelcome({ systemReady, onPrepare, onStart, onAlternative, on
   };
 
   return (
-    <div className="relative mx-auto w-full max-w-[560px]">
-      <div className="mb-6">
-        <div className={cn("mb-4 grid size-12 place-items-center rounded-2xl border border-border bg-muted text-foreground", ready && "border-primary/20 bg-primary/10 text-primary")}>
-          {ready ? <CheckCircle2 aria-hidden className="size-6" /> : <ChatGptMark className="size-6" />}
-        </div>
-        <h2 className="text-balance text-3xl font-semibold leading-tight tracking-[-0.04em] sm:text-4xl">
+    <div className="mx-auto w-full max-w-lg">
+      <div className="mb-5">
+        <h2 className="onboarding-step-title">
           {ready ? "Your AI is ready" : "Connect ChatGPT"}
         </h2>
-        <p className="mt-2 max-w-md text-pretty text-sm leading-6 text-muted-foreground sm:text-base">
+        <p className="onboarding-step-copy">
           {state?.phase === "ready"
             ? (state.reused ? "Your connected model responded successfully." : "Your ChatGPT connection responded successfully.")
             : "Use your ChatGPT account to power your default agent."}
         </p>
       </div>
-      <div className="space-y-4 rounded-2xl border border-border bg-background/50 p-4 sm:p-6">
+      <div className="space-y-4">
         {state?.phase === "ready" ? (
           <>
             <p role="status" className="flex items-center gap-2.5 rounded-xl bg-muted/55 px-3 py-3 text-sm font-medium">
@@ -464,6 +461,7 @@ export function SiwcWelcome({ systemReady, onPrepare, onStart, onAlternative, on
               <Button asChild className={primaryAction}><a href="/settings#gateway">Open Gateway settings</a></Button>
             ) : (
               <Button className={primaryAction} onClick={() => void start()}>
+                <ChatGptMark className="mr-2 size-4" />
                 {failed ? "Try ChatGPT again" : "Continue with ChatGPT"} <ArrowUpRight aria-hidden className="ml-2 size-4" />
               </Button>
             )}

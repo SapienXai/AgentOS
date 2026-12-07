@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import { buildConnectorCatalog, connectorViewForIntegration } from "@/lib/agentos/integrations/connector-catalog";
+import { readChromeConnectionStatus, type OpenClawBrowserProfileStatus } from "@/lib/openclaw/browser-profile-types";
 
 test("native discovery adds an unfamiliar provider without inventing employee access", () => {
   const snapshot = {
@@ -53,4 +54,41 @@ test("account and browser readiness are scoped to the exact employee and live co
   assert.equal(status("manager", "gmail"), "Check access");
   assert.equal(status("worker", "gmail", false), "Check access");
   assert.equal(status("worker", "gmail"), "Ready");
+});
+
+test("managed Chrome and the extension use separate native status", () => {
+  const managed: OpenClawBrowserProfileStatus = {
+    name: "openclaw",
+    driver: "openclaw",
+    driverLabel: "Managed",
+    running: true,
+    tabCount: 0,
+    isRemote: false,
+    missingFromConfig: false
+  };
+  const relay: OpenClawBrowserProfileStatus = {
+    ...managed,
+    name: "chrome",
+    driver: "extension"
+  };
+  assert.deepEqual(readChromeConnectionStatus([managed, { ...relay, running: false }]), {
+    connected: false, managedRunning: true
+  });
+  assert.deepEqual(readChromeConnectionStatus([{ ...managed, isRemote: true }, relay]), {
+    connected: true, managedRunning: false
+  });
+
+  const snapshot = {
+    agents: [
+      { id: "manager", workspaceId: "company", tools: ["browser"] },
+      { id: "worker", workspaceId: "company", tools: [] }
+    ],
+    surfaceRuntime: { providerOrder: [], accountsByProvider: {} }
+  } as unknown as MissionControlSnapshot;
+  const status = (agentId: string) =>
+    buildConnectorCatalog({ snapshot, agentId, chromeManagedRunning: true }).find((app) => app.id === "chrome")?.status;
+  assert.equal(status("manager"), "Running");
+  assert.equal(status("worker"), "Setup needed");
+  snapshot.agents[0]!.toolPolicy = { deny: ["browser"] };
+  assert.equal(status("manager"), "Disconnected");
 });

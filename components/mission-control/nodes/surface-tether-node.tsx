@@ -1,7 +1,7 @@
 "use client";
 
 import { Handle, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
-import { Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
 
 import { AccountIcon } from "@/components/mission-control/account-icon";
 import type { SurfaceTetherNodeData } from "@/components/mission-control/canvas-types";
@@ -12,9 +12,10 @@ type SurfaceTetherFlowNode = FlowNode<SurfaceTetherNodeData, "surface-module">;
 
 export function SurfaceTetherNode({ data }: NodeProps<SurfaceTetherFlowNode>) {
   const isAdd = data.variant === "add";
-  const stateLabel = data.active ? "In use" : data.connectionState === "ready" ? "Ready" :
+  const hostConnected = data.connectionState === "host-connected";
+  const stateLabel = data.statusLabel ?? (data.active ? "In use" : data.connectionState === "ready" ? "Ready" :
     data.connectionState === "host-connected" ? "Host connected" :
-    data.connectionState === "attention" ? "Needs attention" : "Checking access";
+    data.connectionState === "attention" ? "Needs attention" : "Checking access");
   const iconClass = "size-full border-0 bg-transparent shadow-none";
 
   return (
@@ -49,6 +50,11 @@ export function SurfaceTetherNode({ data }: NodeProps<SurfaceTetherFlowNode>) {
           {!isAdd && data.surfaceCount > 1 ? (
             <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-5 rounded-full border border-border bg-card px-1 text-[10px] leading-4">
               {data.surfaceCount}
+            </span>
+          ) : null}
+          {hostConnected && data.surfaceCount <= 1 ? (
+            <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 grid size-5 place-items-center rounded-full border-2 border-card bg-emerald-700 text-white">
+              <Check className="size-3" />
             </span>
           ) : null}
         </span>

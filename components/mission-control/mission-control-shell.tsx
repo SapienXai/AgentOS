@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArrowRight,
   EyeOff,
   Sparkles,
   Menu,
@@ -11,6 +12,7 @@ import {
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useRouter } from "next/navigation";
+import type { ChromeConnectionStatus } from "@/lib/openclaw/browser-profile-types";
 import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 import {
   readUninstallRecovery,
@@ -71,6 +73,7 @@ import {
 } from "@/components/mission-control/agent-creation-progress.utils";
 import { ConnectAccountWizard } from "@/components/operations/accounts/accounts-page-content";
 import dynamic from "next/dynamic";
+import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { useSurfaceTheme } from "@/components/ui/surface-theme-provider";
 import { useInstanceProtection } from "@/components/auth/instance-protection-provider";
@@ -1023,11 +1026,15 @@ export function MissionControlShell({
     openWorkspaceOnCanvas
   });
 
-  const checkChromeRelay = snapshot.mode === "live" && Boolean(activeWorkspaceId);
-  const [chromeRelayConnected, setChromeRelayConnected] = useState(false);
+  const checkChromeStatus = snapshot.mode === "live" && Boolean(activeWorkspaceId);
+  const [chromeStatus, setChromeStatusState] = useState<ChromeConnectionStatus | null>(null);
+  const setChromeStatus = useCallback((status: ChromeConnectionStatus | null) => {
+    setChromeStatusState((current) =>
+      current?.connected === status?.connected && current?.managedRunning === status?.managedRunning ? current : status);
+  }, []);
   useEffect(() => {
-    if (!checkChromeRelay) {
-      setChromeRelayConnected(false);
+    if (!checkChromeStatus) {
+      setChromeStatus(null);
       return;
     }
     const controller = new AbortController();
@@ -1039,10 +1046,10 @@ export function MissionControlShell({
         const response = await fetch("/api/accounts/browser-profiles?view=chrome-status", {
           cache: "no-store", signal: controller.signal
         });
-        const connected = response.ok && (await response.json()).connected === true;
-        if (!controller.signal.aborted) setChromeRelayConnected(connected);
+        const status: ChromeConnectionStatus | null = response.ok ? await response.json() : null;
+        if (!controller.signal.aborted) setChromeStatus(status);
       } catch {
-        if (!controller.signal.aborted) setChromeRelayConnected(false);
+        if (!controller.signal.aborted) setChromeStatus(null);
       } finally {
         busy = false;
       }
@@ -1055,7 +1062,7 @@ export function MissionControlShell({
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refreshChrome);
     };
-  }, [checkChromeRelay]);
+  }, [checkChromeStatus, setChromeStatus]);
 
   const browserWorkKey = uiSnapshot.runtimes
     .filter((entry) => entry.workspaceId === activeWorkspaceForDialogs?.id && entry.status === "running" &&
@@ -1095,6 +1102,7 @@ export function MissionControlShell({
     handleWorkspaceWizardOpenChange(nextOpen);
   }, [handleWorkspaceWizardOpenChange]);
   const settingsRef = useRef<HTMLDivElement | null>(null);
+  const canvasStartActionRef = useRef<HTMLButtonElement | null>(null);
   const canvasNodeInteractionActiveRef = useRef(false);
   const pendingComposerBlurRef = useRef(false);
   const activeRuntimeCount = snapshot.runtimes.filter(
@@ -4398,11 +4406,20 @@ export function MissionControlShell({
     "first-task": undefined
   }[selectedManagerSetup.topic.id];
 
-  const showCanvasStart = shouldOfferFirstWorkspace && !hasProject && !hasActiveMissionWork;
+  // Native runs can outlive the workspace that owned them.
+  const showCanvasStart = shouldOfferFirstWorkspace && !hasProject;
+  const firstWorkspaceLabel = canStartWorkspaceSetup ? "Create workspace"
+    : isOpenClawOnboardingSystemReady ? "Continue setup"
+      : "Set up OpenClaw";
+  const startFirstWorkspace = canStartWorkspaceSetup ? openFirstWorkspace : () => openSetupWizard();
+  const returnToCanvas = () => {
+    dismissOnboarding();
+    window.requestAnimationFrame(() => canvasStartActionRef.current?.focus());
+  };
   const firstWorkspaceAction = (
     <button type="button" className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-ring"
-      onClick={canStartWorkspaceSetup ? openFirstWorkspace : () => openSetupWizard()}>
-      {canStartWorkspaceSetup ? "Create workspace" : "Connect your AI"}
+      onClick={startFirstWorkspace}>
+      {firstWorkspaceLabel}
     </button>
   );
 
@@ -4663,7 +4680,7 @@ export function MissionControlShell({
             accountAccessRules={accountAccessRules}
             secureBrowserAccounts={secureBrowserAccountsWorkspaceId === activeWorkspaceId &&
               accountSecureBrowserCapabilities?.typedTaskDispatch === "supported" ? secureBrowserAccounts : undefined}
-            chromeRelayConnected={checkChromeRelay && chromeRelayConnected}
+            chromeStatus={checkChromeStatus ? chromeStatus : null}
             sidebarOpen={isSidebarOpen}
             activeWorkspaceId={activeWorkspaceId}
             selectedNodeId={selectedNodeId}
@@ -4798,24 +4815,28 @@ export function MissionControlShell({
       </div>
       {showCanvasStart && !isFloatingHeaderHidden && !isInspectorOpen ? (
         <div className="pointer-events-none absolute inset-x-0 top-1/2 z-[24] -translate-y-1/2 px-5">
-          <section className="pointer-events-auto mx-auto max-w-[25rem] rounded-2xl border border-border bg-card p-6 text-center text-card-foreground shadow-panel">
-            <div className="mx-auto mb-4 grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
-              <Sparkles aria-hidden="true" className="size-6" />
+          <section aria-labelledby="mission-canvas-start-title" className="pointer-events-auto mx-auto max-w-md overflow-hidden rounded-3xl border border-border bg-card px-6 py-7 text-center text-card-foreground shadow-panel sm:px-8 sm:py-9">
+            <div aria-hidden="true" className="mx-auto mb-5 grid size-[4.5rem] place-items-center rounded-[1.5rem] border border-primary/15 bg-primary/5">
+              <div className="grid size-12 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
+                <Sparkles className="size-6" />
+              </div>
             </div>
-            <h2 className="font-display text-2xl font-semibold tracking-tight">
+            <h2 id="mission-canvas-start-title" className="font-display text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
               {uninstallRecovery ? "Uninstall needs attention" : "Your workspace starts here"}
             </h2>
-            <p className="mx-auto mb-5 mt-2 max-w-[34ch] text-sm leading-6 text-muted-foreground">
+            <p className="mx-auto mb-6 mt-2 max-w-[34ch] text-sm leading-6 text-muted-foreground">
               {uninstallRecovery ? "Review what was cleared and choose how to continue."
                 : canStartWorkspaceSetup ? "Create your first workspace to start working with your agents."
-                  : "Connect an AI provider to finish setup and create your first workspace."}
+                  : isOpenClawOnboardingSystemReady ? "Connect an AI provider to create your first workspace."
+                    : "Set up OpenClaw to get your workspace ready for agents."}
             </p>
-            {uninstallRecovery ? (
-              <button type="button" className="min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline focus-visible:outline-ring"
-                onClick={() => void openResetDialog("full-uninstall")}>
-                Review uninstall
-              </button>
-            ) : firstWorkspaceAction}
+            <Button ref={canvasStartActionRef} type="button" className="group gap-2 rounded-xl px-5 motion-reduce:transition-none"
+              onClick={uninstallRecovery ? () => void openResetDialog("full-uninstall") : startFirstWorkspace}>
+              {uninstallRecovery ? "Review uninstall" : firstWorkspaceLabel}
+              <span aria-hidden="true" className="motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5">
+                <ArrowRight className="size-4" />
+              </span>
+            </Button>
           </section>
         </div>
       ) : shouldOfferFirstWorkspace && !isFloatingHeaderHidden && !isInspectorOpen ? (
@@ -5278,8 +5299,8 @@ export function MissionControlShell({
           initialProviderId={agentConnectionsInitialProviderId}
           snapshot={uiSnapshot}
           browserAccounts={secureBrowserAccounts}
-          chromeRelayConnected={checkChromeRelay && chromeRelayConnected}
-          onChromeRelayStatus={setChromeRelayConnected}
+          chromeStatus={checkChromeStatus ? chromeStatus : null}
+          onChromeStatus={setChromeStatus}
           canConnectBrowserAccount={secureBrowserAccountsWorkspaceId === activeWorkspaceForDialogs?.id &&
             accountSecureBrowserCapabilities?.typedTaskDispatch === "supported" &&
             accountSecureBrowserCapabilities.liveView === "supported" && accountSecureBrowserCapabilities.humanTakeover === "supported"}
@@ -5414,6 +5435,7 @@ export function MissionControlShell({
             onContinueFromAi={continueFromAi}
             onEnterAgentOS={enterAgentOS}
             onSkipSetup={dismissOnboarding}
+            onReturnToCanvas={showCanvasStart && !canStartWorkspaceSetup && isOnboardingForcedOpen && !resumeSiwc ? returnToCanvas : undefined}
             onCreateWorkspace={openFirstWorkspace}
             onContinueToModels={continueToModelSetup}
             onBackToSystem={() => setOnboardingStage("system")}

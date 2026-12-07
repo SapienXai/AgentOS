@@ -373,7 +373,7 @@ export async function getWorkerEffectiveCapabilities(
     },
     capabilities,
     mcpTools: effective?.groups.filter(({ source }) => source === "mcp").flatMap(({ tools }) =>
-      tools.map(({ id, deniedBySession }) => ({ id, available: deniedBySession !== true }))
+      tools.map(({ id, deniedBySession, mcpServer }) => ({ id, available: deniedBySession !== true, serverName: mcpServer }))
     ) ?? null,
     skills,
     skillLibrary: {

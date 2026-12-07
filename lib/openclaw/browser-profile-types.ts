@@ -29,10 +29,31 @@ export type OpenClawBrowserProfileView = {
 };
 
 export type OpenClawBrowserProfileStatus = Pick<OpenClawBrowserProfileView,
-  "name" | "driver" | "driverLabel" | "running" | "tabCount">;
+  "name" | "driver" | "driverLabel" | "running" | "tabCount" | "isRemote" | "missingFromConfig">;
 
 export function findChromeExtensionProfile(profiles: readonly OpenClawBrowserProfileStatus[]) {
   return profiles.find(({ name, driver }) => name === "chrome" && driver === "extension");
+}
+
+export function findManagedChromeProfile(profiles: readonly OpenClawBrowserProfileStatus[]) {
+  return profiles.find(({ name, driver, isRemote, missingFromConfig }) =>
+    name === "openclaw" && driver === "openclaw" && !isRemote && !missingFromConfig);
+}
+
+export type ChromeConnectionStatus = {
+  connected: boolean;
+  managedRunning: boolean;
+};
+
+export function readChromeConnectionStatus(profiles: readonly OpenClawBrowserProfileStatus[]): ChromeConnectionStatus {
+  return {
+    connected: findChromeExtensionProfile(profiles)?.running === true,
+    managedRunning: findManagedChromeProfile(profiles)?.running === true
+  };
+}
+
+export function isBrowserToolDenied(deny: readonly string[] = []) {
+  return deny.some((id) => id.toLowerCase() === "browser" || id === "*");
 }
 
 export type OpenClawBrowserTabView = {

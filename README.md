@@ -374,6 +374,7 @@ Several operations spawn local processes, inspect transcript files, or write to 
 AgentOS `0.11.1` is the engineering candidate. Start with a clean AgentOS
 installation and keep any existing OpenClaw files and workspaces in place.
 
+- Clean setup installs OpenClaw `2026.12.4` when no CLI is installed.
 - Recommended OpenClaw: `2026.11.5`.
 - Supported minimum: `2026.11.5`.
 - Native contract target: `2026.11.10`.

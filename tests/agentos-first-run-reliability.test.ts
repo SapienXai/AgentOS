@@ -69,11 +69,10 @@ test("system onboarding keeps setup rows compact and the log collapsed", () => {
 
   assert.match(source, /role="switch"/);
   assert.match(source, /aria-label=\{surfaceTheme === "light" \? "Switch to dark theme" : "Switch to light theme"\}/);
-  assert.match(source, /max-sm:invisible sm:mt-2 sm:min-h-5/);
   assert.match(source, /h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-\[9px\]/);
   const progress = readFileSync(path.join(process.cwd(), "components/workforce/onboarding-progress.tsx"), "utf8");
   assert.match(source, /<OnboardingProgress/);
-  assert.match(progress, /"Connect your AI", "Create your workspace"/);
+  assert.match(progress, /"OpenClaw", "Security", "AI connection", "Workspace"/);
   assert.match(progress, /aria-current=.*"step"/);
   assert.match(source, /<OnboardingOwnerForm/);
   assert.match(source, /<SetupSystemStage/);
@@ -164,7 +163,7 @@ test("browser ChatGPT auth keeps onboarding focused and callback recovery compac
   const shellSource = readFileSync(path.join(process.cwd(), "components/mission-control/mission-control-shell.tsx"), "utf8");
 
   assert.match(onboardingSource, /const isChatGptAuthSurface = visualStage === "models" && Boolean\(chatGptBrowserAuth\);/);
-  assert.match(onboardingSource, /workforce-setup-card[\s\S]*sm:max-w-\[720px\]/);
+  assert.match(onboardingSource, /workforce-setup-card[\s\S]*sm:max-w-\[58rem\]/);
   assert.match(onboardingSource, /<OnboardingProgress/);
   assert.match(onboardingSource, /\(showSiwc \|\| isChatGptAuthSurface\) && "!hidden"/);
   assert.match(stagesSource, /open=\{run\.runState === "running" && modelSwitchFeedback\.phase === "idle" && \(!chatGptBrowserAuth \|\| isChatGptPreparation\)\}/);

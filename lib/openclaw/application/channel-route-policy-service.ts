@@ -51,6 +51,7 @@ export type TelegramRoutePolicyMutation = ChannelRoutePolicyMutation & {
 export async function updateChannelRoutePolicy(input: {
   route: ChannelRouteIdentity;
   patch: ChannelRoutePolicyPatch;
+  expectedAgentId?: string;
   adapter?: OpenClawAdapter;
 }): Promise<ChannelRoutePolicyMutation> {
   const route = input.route;
@@ -75,6 +76,10 @@ export async function updateChannelRoutePolicy(input: {
     ...route,
     accountId
   });
+  if (input.patch.agentId === null && input.expectedAgentId && scope.current.agentId != null &&
+      scope.current.agentId !== input.expectedAgentId) {
+    throw new Error("This route changed agents. Refresh before disconnecting it.");
+  }
   const nextScope = { ...scope.current };
   const changedFields: string[] = [];
 
@@ -142,6 +147,7 @@ export async function updateTelegramRoutePolicy(input: {
   groupId: string;
   topicId?: string | null;
   patch: TelegramRoutePolicyPatch;
+  expectedAgentId?: string;
   adapter?: OpenClawAdapter;
 }): Promise<TelegramRoutePolicyMutation> {
   const accountId = normalizeRequired(input.accountId, "A Telegram account is required.");
@@ -154,7 +160,9 @@ export async function updateTelegramRoutePolicy(input: {
     routeId: topicId ?? groupId,
     ...(topicId ? { parentRouteId: groupId } : {})
   });
-  const result = await updateChannelRoutePolicy({ route, patch: input.patch, adapter: input.adapter });
+  const result = await updateChannelRoutePolicy({
+    route, patch: input.patch, expectedAgentId: input.expectedAgentId, adapter: input.adapter
+  });
   return {
     ...result,
     provider: "telegram",

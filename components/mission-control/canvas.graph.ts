@@ -28,9 +28,10 @@ import {
   type PendingAgentProjection
 } from "@/components/mission-control/pending-agent-projection";
 import { resolveAgentThemeRgb } from "@/components/mission-control/agent-profile-visuals";
+import { isBrowserToolDenied, type ChromeConnectionStatus } from "@/lib/openclaw/browser-profile-types";
 import { getSurfaceCatalogEntry } from "@/lib/openclaw/surface-catalog";
 import { isSystemOwnedMonitorTask } from "@/lib/openclaw/domains/operation-task-projection";
-import { resolveAgentModelLabel } from "@/lib/openclaw/presenters";
+import { formatAgentDisplayName, resolveAgentModelLabel } from "@/lib/openclaw/presenters";
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import {
   managerSetupTopics,
@@ -122,7 +123,7 @@ export function buildCanvasGraph(
   onManagerSetup?: (event: ManagerSetupRequest) => void,
   compactManagerCanvas = false,
   secureBrowserAccounts: readonly SecureBrowserAccountView[] = [],
-  chromeRelayConnected = false,
+  chromeStatus: ChromeConnectionStatus | null = null,
   onOpenAutomation?: (card: AutomationCard) => void
 ) {
   const safeHiddenRuntimeIds = Array.isArray(hiddenRuntimeIds) ? hiddenRuntimeIds : [];
@@ -404,9 +405,11 @@ export function buildCanvasGraph(
 
       const showConnectAction = isWorkspaceManager(agent) && snapshot.mode === "live" && !isPendingCreation && Boolean(onOpenWorkspaceChannels);
       const compactApps = compact && isManager;
-      const showChromeRelay = chromeRelayConnected && snapshot.mode === "live" && workspace.id === activeWorkspaceId &&
-        !isPendingCreation && Boolean(onOpenWorkspaceChannels) && (isWorkspaceManager(agent) || agent.tools.includes("browser"));
-      const surfaceOffset = Number(showConnectAction) + Number(showChromeRelay);
+      const browserAssigned = agent.tools?.includes("browser") === true;
+      const browserDisconnected = isBrowserToolDenied(agent.toolPolicy?.deny);
+      const showChrome = snapshot.mode === "live" && workspace.id === activeWorkspaceId &&
+        !isPendingCreation && Boolean(onOpenWorkspaceChannels) && (isWorkspaceManager(agent) || browserAssigned || browserDisconnected);
+      const surfaceOffset = Number(showConnectAction) + Number(showChrome);
       if (showConnectAction) {
         surfaceModuleNodes.push({
           id: toSurfaceActionNodeId(agent),
@@ -433,7 +436,9 @@ export function buildCanvasGraph(
         });
       }
 
-      if (showChromeRelay) {
+      if (showChrome) {
+        const running = browserAssigned && !browserDisconnected && chromeStatus?.managedRunning === true;
+        const relayConnected = browserAssigned && !browserDisconnected && chromeStatus?.connected === true;
         const anchorIndex = Number(showConnectAction);
         surfaceModuleNodes.push({
           id: toSurfaceTetherNodeId(agent, "chrome-extension"),
@@ -446,8 +451,10 @@ export function buildCanvasGraph(
           data: {
             agent, surfaceTheme, emphasis: true, variant: "account", label: "Chrome", anchorIndex,
             compact: compactApps, surfaceCount: 1, surfaceNames: [],
-            roleLabel: "Manage Chrome extension access", roleTone: "delegate",
-            accountServiceId: "chrome", accountServiceName: "Chrome", connectionState: "host-connected",
+            roleLabel: `Chrome connection for ${formatAgentDisplayName(agent)}`, roleTone: "delegate",
+            accountServiceId: "chrome", accountServiceName: "Chrome",
+            connectionState: running || relayConnected ? "host-connected" : "checking",
+            statusLabel: running ? "Running" : relayConnected ? "Relay online" : browserDisconnected ? "Disconnected" : "Set up",
             onClick: () => onOpenWorkspaceChannels?.(workspace.id, agent.id, "chrome")
           }
         });

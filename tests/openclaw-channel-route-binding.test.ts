@@ -60,6 +60,24 @@ test("passes the native config snapshot hash into route binding mutations", asyn
   assert.equal(options?.baseHash, "hash-1");
 });
 
+test("disconnect clears only the selected agent's explicit channel route", async () => {
+  const current = buildNativeRouteBinding(groupRoute, "new-agent");
+  const other = buildNativeRouteBinding({ ...groupRoute, routeId: "-1002" }, "old-agent");
+  const writes: unknown[] = [];
+  setOpenClawAdapterForTesting({
+    getConfigSnapshot: async () => ({ hash: "hash-1", config: { bindings: [current, other] } }),
+    setConfig: async (_path: string, value: unknown) => {
+      writes.push(value);
+      return { stdout: JSON.stringify({ configMutation: { appliedVia: "config.patch" } }), stderr: "" };
+    }
+  } as unknown as OpenClawAdapter);
+
+  await assert.rejects(clearChannelRouteBinding({ route: groupRoute, expectedAgentId: "old-agent" }), /route changed agents/);
+  assert.deepEqual(writes, []);
+  await clearChannelRouteBinding({ route: groupRoute, expectedAgentId: "new-agent" });
+  assert.deepEqual(writes, [[other]]);
+});
+
 test("native bindings are account-scoped and preserve unrelated binding fields", async () => {
   const writes: Array<{ path: string; value: unknown; options: Record<string, unknown> }> = [];
   const existing = [

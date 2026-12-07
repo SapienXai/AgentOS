@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Image from "next/image";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Info, LoaderCircle, LockKeyhole, MoonStar, SquareTerminal, SunMedium, XCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Cpu, Info, Layers3, LoaderCircle, MoonStar, Sparkles, SquareTerminal, SunMedium, X, XCircle } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
 import { OnboardingOwnerForm } from "@/components/auth/instance-protection-dialog";
@@ -105,6 +105,7 @@ export function OpenClawOnboarding({
   onCreateWorkspace,
   onEnterAgentOS,
   onSkipSetup,
+  onReturnToCanvas,
   onContinueToModels,
   onBackToSystem,
   onConnectChatGPT,
@@ -156,6 +157,7 @@ export function OpenClawOnboarding({
   onCreateWorkspace: () => void;
   onEnterAgentOS: () => void;
   onSkipSetup: () => void;
+  onReturnToCanvas?: () => void;
   onContinueToModels: () => void;
   onBackToSystem: () => void;
   onConnectChatGPT: (force?: boolean) => void;
@@ -212,6 +214,7 @@ export function OpenClawOnboarding({
   const reduceMotion = useReducedMotion();
   const { status: instanceStatus } = useInstanceProtection();
   const stepContent = useRef<HTMLDivElement>(null);
+  const systemHasCli = cliInstalled ?? snapshot.diagnostics.installed;
   const systemPhaseForSteps = onboardingSystemReady ? "ready" : systemPhase;
   const systemSteps = buildSystemSteps(snapshot, systemPhaseForSteps, {
     forcePending: systemSetupRequired,
@@ -234,6 +237,8 @@ export function OpenClawOnboarding({
   const isChatGptAuthSurface = visualStage === "models" && Boolean(chatGptBrowserAuth);
   const activeWizardStage: WizardStage = visualStage === "finish" ? stage : visualStage;
   const stageRun = activeWizardStage === "system" ? systemRun : modelRun;
+  const dismissToCanvas = stageRun.runState !== "running" && !isChatGptAuthSurface && !isModelSwitchActive
+    ? onReturnToCanvas : undefined;
   const stageStatusCopy =
     stageRun.statusMessage ||
     stageRun.resultMessage ||
@@ -276,7 +281,8 @@ export function OpenClawOnboarding({
     portalRoot !== null && !isTauriDesktopRuntime() &&
     ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
   const showOwner = showSiwc && needsOwnerAccount;
-  const activeStepNumber = showOwner ? 2 : visualStage === "finish" ? 4 : visualStage === "models" ? 3 : 1;
+  const activeStepNumber = showOwner ? 2 : showSiwc ? 3 : visualStage === "finish" ? 4 : visualStage === "models" ? 3 : 1;
+  const showSecurityStep = needsOwnerAccount || instanceStatus?.credentialConfigured === true;
 
   const goBackToSystem = () => {
     setSelectedVisualStage("system");
@@ -284,7 +290,10 @@ export function OpenClawOnboarding({
   };
 
   useEffect(() => {
-    stepContent.current?.focus({ preventScroll: true });
+    const content = stepContent.current;
+    if (!content) return;
+    content.scrollTop = 0;
+    content.focus({ preventScroll: true });
   }, [activeStepNumber, portalRoot]);
   useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
@@ -302,6 +311,7 @@ export function OpenClawOnboarding({
 
   return createPortal(
     <OnboardingDialog
+      onDismiss={dismissToCanvas}
       data-theme={surfaceTheme}
       initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -323,8 +333,8 @@ export function OpenClawOnboarding({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: reduceMotion ? 0 : 0.2 }}
         className={cn(
-          "workforce-setup-card relative z-10 flex h-dvh w-full min-h-0 max-h-dvh max-w-none flex-col overflow-hidden rounded-none border-0 sm:h-auto sm:max-h-[calc(100dvh-32px)] sm:rounded-[18px] sm:border sm:backdrop-blur-2xl",
-          "sm:max-w-[720px]",
+          "workforce-setup-card relative z-10 flex h-dvh w-full min-h-0 max-h-dvh max-w-none flex-col overflow-hidden rounded-none border-0 sm:h-auto sm:max-h-[calc(100dvh-32px)] sm:border sm:backdrop-blur-2xl",
+          "sm:max-w-[58rem] sm:rounded-[1.5rem] md:h-[min(46rem,calc(100dvh-32px))]",
           surfaceTheme === "light"
             ? "bg-card text-foreground shadow-none sm:border-border/80 sm:bg-card/92 sm:shadow-[0_24px_70px_rgba(15,23,42,0.14)]"
             : "bg-background text-foreground shadow-none sm:border-primary/18 sm:bg-[hsl(var(--card)/0.88)] sm:shadow-[0_0_0_1px_hsl(var(--primary)/0.08),0_28px_90px_rgba(0,0,0,0.48)]"
@@ -333,8 +343,14 @@ export function OpenClawOnboarding({
         <div className="flex min-h-0 flex-1 flex-col">
           <div
             data-tauri-drag-region="deep"
-            className="agentos-titlebar-surface relative px-4 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8 sm:pt-6 lg:px-10"
+            className="agentos-titlebar-surface relative shrink-0 border-b border-border/70 px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8 sm:pt-5 lg:px-10"
           >
+            {dismissToCanvas ? (
+              <Button type="button" variant="ghost" size="icon" aria-label="Return to Canvas" onClick={dismissToCanvas}
+                className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 -translate-y-1 rounded-full sm:left-8 sm:top-6 lg:left-10">
+                <X aria-hidden="true" className="size-5" />
+              </Button>
+            ) : null}
             <div className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))] z-10 sm:right-8 sm:top-6 lg:right-10">
               <OnboardingThemeSwitch surfaceTheme={surfaceTheme} onToggleTheme={onToggleTheme} />
             </div>
@@ -348,296 +364,283 @@ export function OpenClawOnboarding({
                     </span>
                   </div>
                 </div>
-                <p className={cn("mt-1.5 min-h-4 text-[12px] leading-4 text-muted-foreground max-sm:invisible sm:mt-2 sm:min-h-5 sm:text-[13px] sm:leading-5", (isModelSwitchActive || isChatGptAuthSurface) && "hidden")}>
-                  Set up AgentOS
-                </p>
               </div>
             </div>
 
-            <div className="px-4 pt-4 sm:px-8">
-              <OnboardingProgress current={renderLaunchpad && !hasWorkspaceSetup ? 2 : 1} />
+            <div className="mt-3">
+              <OnboardingProgress current={activeStepNumber} showSecurity={showSecurityStep} />
             </div>
           </div>
 
-          <div
-            ref={stepContent}
-            tabIndex={-1}
-            role="region"
-            aria-label={["OpenClaw setup", "AgentOS security", "Connect AI", "Finish setup"][activeStepNumber - 1]}
-            className={cn(
-              "min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-5 pt-4 outline-none sm:px-8 sm:pt-6 lg:px-12 [-webkit-overflow-scrolling:touch]",
-              showSiwc ? "pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-9"
-                : isChatGptAuthSurface ? "sm:pb-8" : "sm:pb-24",
-              !showSiwc && isModelSwitchActive && "!overflow-y-hidden"
-            )}
-          >
-            {showOwner ? (
-              <div className="mx-auto w-full max-w-[560px]">
-                <div className="mb-6">
-                  <div className="mb-4 grid size-12 place-items-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
-                    <LockKeyhole aria-hidden className="size-6" />
+          <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] md:gap-3 md:p-3">
+            <OnboardingArtwork step={activeStepNumber} reduced={Boolean(reduceMotion)} />
+            <div
+              ref={stepContent}
+              tabIndex={-1}
+              role="region"
+              aria-label={["OpenClaw setup", "AgentOS security", "Connect AI", "Finish setup"][activeStepNumber - 1]}
+              className={cn(
+                "flex min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-6 outline-none sm:px-8 md:px-7 md:py-5 lg:px-10",
+                !showSiwc && isModelSwitchActive && "!overflow-y-hidden"
+              )}
+            >
+              <motion.div
+                key={activeStepNumber}
+                initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: reduceMotion ? 0 : 0.18 }}
+                className="my-auto shrink-0"
+              >
+                {showOwner ? (
+                  <div className="mx-auto max-w-lg">
+                    <div className="mb-5">
+                      <h2 id="onboarding-owner-title" className="onboarding-step-title">Secure your AgentOS</h2>
+                      <p className="onboarding-step-copy">Create the owner account you’ll use to sign in and manage this installation.</p>
+                    </div>
+                    <OnboardingOwnerForm onBack={goBackToSystem} />
                   </div>
-                  <h2 className="text-balance text-3xl font-semibold leading-tight tracking-[-0.04em] sm:text-4xl">Secure your AgentOS</h2>
-                  <p className="mt-2 max-w-md text-pretty text-sm leading-6 text-muted-foreground sm:text-base">
-                    Create the owner account you’ll use to sign in and manage this AgentOS installation.
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-border bg-background/50 p-4 sm:p-6">
-                  <OnboardingOwnerForm onBack={goBackToSystem} />
-                </div>
-              </div>
-            ) : showSiwc && onStartSiwc && onEnterAfterSiwc ? (
-              <SiwcWelcome
-                systemReady={onboardingSystemReady}
-                onPrepare={onRunSystemSetup}
-                onStart={onStartSiwc}
-                onAlternative={() => {
-                  onLeaveSiwc?.();
-                  setShowLegacySetup(true);
-                  setSelectedVisualStage("models");
-                  setAdvancedProviderFlowOpen(true);
-                }}
-                onEnter={onEnterAfterSiwc}
-                onCreateWorkspace={onCreateFirstWorkspace}
-                onBack={goBackToSystem}
-              />
-            ) : renderLaunchpad ? (
-              <LaunchpadStage
-                surfaceTheme={surfaceTheme}
-                workspaceCount={workspaceCount}
-                agentCount={agentCount}
-                workspaceSetupReady={hasWorkspaceSetup}
-                operationalReady={operationalReady}
-                canEnterAgentOS={canEnterAgentOS}
-                runtimeSmokeStatus={snapshot.diagnostics.runtime.smokeTest.status}
-                runtimeSmokeDetail={snapshot.diagnostics.runtime.smokeTest.error || snapshot.diagnostics.runtime.smokeTest.summary}
-                defaultModelLabel={defaultModelLabel}
-                createProgress={launchpadCreateProgress}
-                createRunState={launchpadCreateRunState}
-              />
-            ) : visualStage === "system" ? (
-              <SetupSystemStage
-                steps={systemSteps}
-                surfaceTheme={surfaceTheme}
-                run={stageRun}
-                checking={Boolean(systemStatusChecking)}
-                ready={onboardingSystemReady}
-                gatewayAuthNeedsSetup={gatewayAuthNeedsSetup}
-                statusCopy={stageStatusCopy}
-                phaseLabel={phaseLabel}
-                onOpenGatewayAuthSettings={onOpenGatewayAuthSettings}
-              />
-            ) : (
-              <ModelStage
-                snapshot={snapshot}
-                surfaceTheme={surfaceTheme}
-                statusCopy={stageStatusCopy}
-                showDetails={showDetails}
-                phaseLabel={phaseLabel}
-                run={stageRun}
-                modelPhase={modelPhase}
-                selectedAgentId={selectedAgentId}
-                selectedModelId={selectedModelId}
-                selectedThinking={selectedThinking}
-                modelSwitchFeedback={modelSwitchFeedback}
-                localModelStatus={localModelStatus}
-                onSelectedModelIdChange={onSelectedModelIdChange}
-                onSelectedThinkingChange={onSelectedThinkingChange}
-                onClearModelSwitchFeedback={onClearModelSwitchFeedback}
-                onOpenAddModels={onOpenAddModels}
-                onSnapshotChange={onSnapshotChange}
-                advancedProviderFlowOpen={advancedProviderFlowOpen}
-                onAdvancedProviderFlowOpenChange={setAdvancedProviderFlowOpen}
-                onConnectChatGPT={onConnectChatGPT}
-                chatGptBrowserAuth={chatGptBrowserAuth}
-                onSubmitChatGptRedirect={onSubmitChatGptRedirect}
-                onContinueFromAi={(thinking) => {
-                  setSelectedVisualStage("finish");
-                  onContinueFromAi(thinking);
-                }}
-                onRunModelSetDefault={onRunModelSetDefault}
-              />
-            )}
-          </div>
-
-          <div
-            className={cn(
-              "mt-auto shrink-0 flex flex-col gap-3 border-t px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-8 sm:py-4 lg:px-10",
-              surfaceTheme === "light" ? "border-border/70 bg-white/36" : "border-white/8 bg-black/10",
-              isModelSwitchActive && "!hidden",
-              (showSiwc || isChatGptAuthSurface) && "!hidden"
-            )}
-          >
-            <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:justify-end sm:gap-3">
-              {renderLaunchpad ? (
-                <span
-                  className={cn(
-                    "rounded-full border px-3 py-1 text-[11px] uppercase tracking-[0.12em]",
-                    surfaceTheme === "light"
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                      : "border-emerald-300/20 bg-emerald-300/10 text-emerald-200"
-                  )}
-                >
-                  {hasWorkspaces
-                    ? hasWorkspaceSetup
-                      ? "Setup complete"
-                      : launchpadCreateRunState === "error"
-                        ? "Needs attention"
-                        : "Syncing agent"
-                    : launchpadCreateRunState === "running"
-                      ? "Building workspace"
-                      : launchpadCreateRunState === "error"
-                        ? "Needs attention"
-                        : "Ready"}
-                </span>
-              ) : visualStage === "models" && advancedProviderFlowOpen ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setSelectedVisualStage("system");
-                    onBackToSystem();
-                  }}
-                  disabled={stageRun.runState === "running"}
-                  className={cn("h-10 rounded-full px-4 text-[13px]", ghostActionClassName(surfaceTheme))}
-                >
-                  <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
-                  Back
-                </Button>
-              ) : null}
-              {renderLaunchpad ? (
-                <>
-                  {hasWorkspaceSetup ? (
-                    <Button
-                      type="button"
-                      onClick={onEnterAgentOS}
-                      disabled={!canEnterAgentOS}
-                      title={canEnterAgentOS ? "Open AgentOS." : "Finish system, model, and workspace setup before entering AgentOS."}
-                      className={cn(
-                        "h-11 min-w-[190px] rounded-full px-5 text-[14px] transition-transform active:scale-[0.98] max-sm:min-w-0 max-sm:flex-1",
-                        surfaceTheme === "light"
-                          ? "bg-primary text-primary-foreground shadow-[0_14px_30px_hsl(var(--primary)/0.24)] hover:bg-primary/90"
-                          : "bg-primary text-primary-foreground shadow-[0_14px_34px_hsl(var(--primary)/0.28)] hover:bg-primary/90"
-                      )}
-                    >
-                      Enter AgentOS
-                      <ArrowRight className="ml-1.5 h-3 w-3" />
-                    </Button>
-                  ) : isLaunchpadBuilding ? (
+                ) : showSiwc && onStartSiwc && onEnterAfterSiwc ? (
+                  <SiwcWelcome
+                    systemReady={onboardingSystemReady}
+                    onPrepare={onRunSystemSetup}
+                    onStart={onStartSiwc}
+                    onAlternative={() => {
+                      onLeaveSiwc?.();
+                      setShowLegacySetup(true);
+                      setSelectedVisualStage("models");
+                      setAdvancedProviderFlowOpen(true);
+                    }}
+                    onEnter={onEnterAfterSiwc}
+                    onCreateWorkspace={onCreateFirstWorkspace}
+                    onBack={goBackToSystem}
+                  />
+                ) : renderLaunchpad ? (
+                  <LaunchpadStage
+                    surfaceTheme={surfaceTheme}
+                    workspaceCount={workspaceCount}
+                    agentCount={agentCount}
+                    workspaceSetupReady={hasWorkspaceSetup}
+                    operationalReady={operationalReady}
+                    canEnterAgentOS={canEnterAgentOS}
+                    runtimeSmokeStatus={snapshot.diagnostics.runtime.smokeTest.status}
+                    runtimeSmokeDetail={snapshot.diagnostics.runtime.smokeTest.error || snapshot.diagnostics.runtime.smokeTest.summary}
+                    defaultModelLabel={defaultModelLabel}
+                    createProgress={launchpadCreateProgress}
+                    createRunState={launchpadCreateRunState}
+                  />
+                ) : visualStage === "system" ? (
+                  <SetupSystemStage
+                    steps={systemSteps}
+                    surfaceTheme={surfaceTheme}
+                    run={stageRun}
+                    checking={Boolean(systemStatusChecking)}
+                    ready={onboardingSystemReady}
+                    reduced={Boolean(reduceMotion)}
+                    installedVersion={systemHasCli ? snapshot.diagnostics.version ?? null : null}
+                    showInstallTarget={!systemHasCli}
+                    nextIsSecurity={needsOwnerAccount && !showLegacySetup}
+                    gatewayAuthNeedsSetup={gatewayAuthNeedsSetup}
+                    statusCopy={stageStatusCopy}
+                    phaseLabel={phaseLabel}
+                    onOpenGatewayAuthSettings={onOpenGatewayAuthSettings}
+                  />
+                ) : (
+                  <ModelStage
+                    snapshot={snapshot}
+                    surfaceTheme={surfaceTheme}
+                    statusCopy={stageStatusCopy}
+                    showDetails={showDetails}
+                    phaseLabel={phaseLabel}
+                    run={stageRun}
+                    modelPhase={modelPhase}
+                    selectedAgentId={selectedAgentId}
+                    selectedModelId={selectedModelId}
+                    selectedThinking={selectedThinking}
+                    modelSwitchFeedback={modelSwitchFeedback}
+                    localModelStatus={localModelStatus}
+                    onSelectedModelIdChange={onSelectedModelIdChange}
+                    onSelectedThinkingChange={onSelectedThinkingChange}
+                    onClearModelSwitchFeedback={onClearModelSwitchFeedback}
+                    onOpenAddModels={onOpenAddModels}
+                    onSnapshotChange={onSnapshotChange}
+                    advancedProviderFlowOpen={advancedProviderFlowOpen}
+                    onAdvancedProviderFlowOpenChange={setAdvancedProviderFlowOpen}
+                    onConnectChatGPT={onConnectChatGPT}
+                    chatGptBrowserAuth={chatGptBrowserAuth}
+                    onSubmitChatGptRedirect={onSubmitChatGptRedirect}
+                    onContinueFromAi={(thinking) => {
+                      setSelectedVisualStage("finish");
+                      onContinueFromAi(thinking);
+                    }}
+                    onRunModelSetDefault={onRunModelSetDefault}
+                  />
+                )}
+              <div
+                className={cn(
+                  "mx-auto mt-5 max-w-lg",
+                  isModelSwitchActive && "!hidden",
+                  (showSiwc || isChatGptAuthSurface) && "!hidden"
+                )}
+              >
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  {renderLaunchpad ? (
                     <span
                       className={cn(
-                        "inline-flex h-11 items-center gap-2 rounded-full border px-5 text-[11px] uppercase tracking-[0.12em]",
+                        "rounded-full border px-3 py-1 text-[11px] uppercase tracking-[0.12em]",
                         surfaceTheme === "light"
-                          ? "border-[#d8c0b0] bg-white/85 text-[#8d725f]"
-                          : "border-white/10 bg-white/[0.06] text-slate-300"
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                          : "border-emerald-300/20 bg-emerald-300/10 text-emerald-200"
                       )}
                     >
-                      <LoaderCircle className="h-3 w-3 animate-spin" />
-                      Building workspace
+                      {hasWorkspaces
+                        ? hasWorkspaceSetup
+                          ? "Setup complete"
+                          : launchpadCreateRunState === "error"
+                            ? "Needs attention"
+                            : "Syncing agent"
+                        : launchpadCreateRunState === "running"
+                          ? "Building workspace"
+                          : launchpadCreateRunState === "error"
+                            ? "Needs attention"
+                            : "Ready"}
                     </span>
-                  ) : (
-                    <Button
-                      type="button"
-                      onClick={launchpadCreateRunState === "error" ? onCreateWorkspace : onCreateFirstWorkspace ?? onCreateWorkspace}
-                      className={cn(
-                        "h-11 min-w-[190px] rounded-full px-5 text-[14px] transition-transform active:scale-[0.98] max-sm:min-w-0 max-sm:flex-1",
-                        surfaceTheme === "light"
-                          ? "bg-primary text-primary-foreground shadow-[0_14px_30px_hsl(var(--primary)/0.24)] hover:bg-primary/90"
-                          : "bg-primary text-primary-foreground shadow-[0_14px_34px_hsl(var(--primary)/0.28)] hover:bg-primary/90"
-                      )}
-                    >
-                      {launchpadCreateRunState === "error" ? "Retry setup" : "Create Workspace"}
-                      <ArrowRight className="ml-1.5 h-3 w-3" />
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <>
-                  {visualStage === "models" && advancedProviderFlowOpen && !onboardingModelReady ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={onSkipSetup}
-                      className={cn("h-10 rounded-full px-4 text-[13px]", secondaryActionClassName(surfaceTheme))}
-                    >
-                      Skip for now
-                    </Button>
-                  ) : null}
-
-                  {visualStage === "system" && !onboardingSystemReady ? (
+                  ) : visualStage === "models" && advancedProviderFlowOpen ? (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={onSkipSetup}
+                      onClick={() => {
+                        setSelectedVisualStage("system");
+                        onBackToSystem();
+                      }}
                       disabled={stageRun.runState === "running"}
-                      title="Skip setup and enter AgentOS with degraded OpenClaw readiness."
                       className={cn("h-10 rounded-full px-4 text-[13px]", ghostActionClassName(surfaceTheme))}
                     >
-                      Skip for now
+                      <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+                      Back
                     </Button>
                   ) : null}
+                  {renderLaunchpad ? (
+                    <>
+                      {hasWorkspaceSetup ? (
+                        <Button
+                          type="button"
+                          onClick={onEnterAgentOS}
+                          disabled={!canEnterAgentOS}
+                          title={canEnterAgentOS ? "Open AgentOS." : "Finish system, model, and workspace setup before entering AgentOS."}
+                          className="onboarding-primary-action"
+                        >
+                          Enter AgentOS
+                          <ArrowRight className="ml-1.5 h-3 w-3" />
+                        </Button>
+                      ) : isLaunchpadBuilding ? (
+                        <span
+                          className={cn(
+                            "inline-flex h-11 items-center gap-2 rounded-full border px-5 text-[11px] uppercase tracking-[0.12em]",
+                            surfaceTheme === "light"
+                              ? "border-[#d8c0b0] bg-white/85 text-[#8d725f]"
+                              : "border-white/10 bg-white/[0.06] text-slate-300"
+                          )}
+                        >
+                          <LoaderCircle className="h-3 w-3 animate-spin" />
+                          Building workspace
+                        </span>
+                      ) : (
+                        <Button
+                          type="button"
+                          onClick={launchpadCreateRunState === "error" ? onCreateWorkspace : onCreateFirstWorkspace ?? onCreateWorkspace}
+                          className="onboarding-primary-action"
+                        >
+                          {launchpadCreateRunState === "error" ? "Retry setup" : "Create Workspace"}
+                          <ArrowRight className="ml-1.5 h-3 w-3" />
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {visualStage === "models" && advancedProviderFlowOpen && !onboardingModelReady ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={onSkipSetup}
+                          className={cn("h-10 rounded-full px-4 text-[13px]", secondaryActionClassName(surfaceTheme))}
+                        >
+                          Skip for now
+                        </Button>
+                      ) : null}
 
-                  {visualStage === "models" && !advancedProviderFlowOpen ? null : <Button
-                    type="button"
-                    onClick={() => {
-                      if (visualStage === "system") {
-                        if (primaryAction.kind === "dismiss") {
-                          onEnterAgentOS();
+                      {visualStage === "system" && !onboardingSystemReady ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={onSkipSetup}
+                          disabled={stageRun.runState === "running"}
+                          title="Skip setup and enter AgentOS with degraded OpenClaw readiness."
+                          className={cn("h-10 rounded-full px-4 text-[13px]", ghostActionClassName(surfaceTheme))}
+                        >
+                          Skip for now
+                        </Button>
+                      ) : null}
+
+                      {visualStage === "models" && !advancedProviderFlowOpen ? null : <Button
+                        type="button"
+                        onClick={() => {
+                          if (visualStage === "system") {
+                            if (primaryAction.kind === "dismiss") {
+                              onEnterAgentOS();
+                              return;
+                            }
+
+                            if (onboardingSystemReady) {
+                              setSelectedVisualStage("models");
+                              onContinueToModels();
+                              return;
+                            }
+
+                            onRunSystemSetup();
+                            return;
+                          }
+
+                          if (primaryAction.kind === "dismiss") {
+                            onEnterAgentOS();
+                            return;
+                          }
+
+                          if (primaryAction.kind === "set-default") {
+                            onRunModelSetDefault(selectedModelId || undefined);
+                            return;
+                          }
+
                           return;
+                        }}
+                        disabled={
+                          stageRun.runState === "running" ||
+                          isPrimaryActionResolving ||
+                          primaryAction.kind === "select-model"
                         }
-
-                        if (onboardingSystemReady) {
-                          setSelectedVisualStage("models");
-                          onContinueToModels();
-                          return;
-                        }
-
-                        onRunSystemSetup();
-                        return;
-                      }
-
-                      if (primaryAction.kind === "dismiss") {
-                        onEnterAgentOS();
-                        return;
-                      }
-
-                      if (primaryAction.kind === "set-default") {
-                        onRunModelSetDefault(selectedModelId || undefined);
-                        return;
-                      }
-
-                      return;
-                    }}
-                    disabled={
-                      stageRun.runState === "running" ||
-                      isPrimaryActionResolving ||
-                      primaryAction.kind === "select-model"
-                    }
-                    className={cn(
-                      "h-11 min-w-[190px] rounded-full px-5 text-[14px] transition-transform active:scale-[0.98] max-sm:min-w-0 max-sm:flex-1",
-                      surfaceTheme === "light"
-                        ? "bg-primary text-primary-foreground shadow-[0_14px_30px_hsl(var(--primary)/0.24)] hover:bg-primary/90"
-                        : "bg-primary text-primary-foreground shadow-[0_14px_34px_hsl(var(--primary)/0.28)] hover:bg-primary/90"
-                    )}
-                  >
-                    {stageRun.runState === "running" || isPrimaryActionResolving ? (
-                      <>
-                        <LoaderCircle className="mr-1.5 h-3 w-3 animate-spin" />
-                        {stageRun.runState === "running" ? "Working..." : "Checking..."}
-                      </>
-                    ) : (
-                      <>
-                        {visualStage === "system" && primaryAction.kind === "continue" && needsOwnerAccount && !showLegacySetup
-                          ? "Continue to security" : primaryAction.label}
-                        <ArrowRight className="ml-1.5 h-3 w-3" />
-                      </>
-                    )}
-                  </Button>}
-                </>
-              )}
+                        className="onboarding-primary-action"
+                      >
+                        {stageRun.runState === "running" || isPrimaryActionResolving ? (
+                          <>
+                            <LoaderCircle className="mr-1.5 h-3 w-3 motion-safe:animate-spin" />
+                            {stageRun.runState === "running" ? "Working..." : "Checking..."}
+                          </>
+                        ) : (
+                          <>
+                              {visualStage === "system" && primaryAction.kind === "continue"
+                                ? needsOwnerAccount && !showLegacySetup ? "Continue to security" : "Connect your AI"
+                                : primaryAction.label}
+                            <ArrowRight className="ml-1.5 h-3 w-3" />
+                          </>
+                        )}
+                      </Button>}
+                    </>
+                  )}
+                </div>
+              </div>
+              </motion.div>
             </div>
           </div>
         </div>
@@ -647,14 +650,20 @@ export function OpenClawOnboarding({
   );
 }
 
-function OnboardingDialog({ children, ...surface }: Omit<ComponentProps<typeof motion.div>, "children"> & { children: ReactNode }) {
+function OnboardingDialog({ children, onDismiss, ...surface }: Omit<ComponentProps<typeof motion.div>, "children"> & {
+  children: ReactNode;
+  onDismiss?: () => void;
+}) {
   return (
     <Dialog open>
       <DialogPrimitive.Content
         asChild
         aria-describedby={undefined}
         onOpenAutoFocus={(event) => event.preventDefault()}
-        onEscapeKeyDown={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          event.preventDefault();
+          onDismiss?.();
+        }}
         onInteractOutside={(event) => event.preventDefault()}
       >
         <motion.div {...surface}>
@@ -663,6 +672,31 @@ function OnboardingDialog({ children, ...surface }: Omit<ComponentProps<typeof m
         </motion.div>
       </DialogPrimitive.Content>
     </Dialog>
+  );
+}
+
+function OnboardingArtwork({ step, reduced }: { step: number; reduced: boolean }) {
+  const Icon = step === 1 ? Cpu : step === 3 ? Sparkles : Layers3;
+  return (
+    <div aria-hidden="true" className="onboarding-art relative hidden min-h-0 overflow-hidden rounded-[1.125rem] md:grid md:place-items-center">
+      <div className="onboarding-art-ring absolute aspect-square w-[79%] max-w-[20rem] rounded-full" />
+      <motion.div
+        key={step}
+        initial={reduced ? false : { opacity: 0, scale: 0.96 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: reduced ? 0 : 0.24 }}
+        className="relative grid w-full place-items-center px-9"
+      >
+        {step === 2 ? (
+          <Image src="/assets/owner-setup-lock.webp" alt="" width={640} height={640} unoptimized
+            className="size-auto w-full max-w-[17rem] object-contain drop-shadow-[0_18px_26px_rgba(62,12,32,0.25)]" />
+        ) : (
+          <div className="onboarding-art-symbol grid size-32 place-items-center rounded-[2rem] lg:size-40">
+            <Icon strokeWidth={1.25} className="size-[45%]" />
+          </div>
+        )}
+      </motion.div>
+    </div>
   );
 }
 
@@ -719,6 +753,10 @@ function SetupSystemStage({
   run,
   checking,
   ready,
+  reduced,
+  installedVersion,
+  showInstallTarget,
+  nextIsSecurity,
   gatewayAuthNeedsSetup,
   statusCopy,
   phaseLabel,
@@ -729,6 +767,10 @@ function SetupSystemStage({
   run: StageRunDetails;
   checking: boolean;
   ready: boolean;
+  reduced: boolean;
+  installedVersion: string | null;
+  showInstallTarget: boolean;
+  nextIsSecurity: boolean;
   gatewayAuthNeedsSetup: boolean;
   statusCopy: string;
   phaseLabel: string;
@@ -739,24 +781,35 @@ function SetupSystemStage({
   const isSetupRunning = run.runState === "running";
 
   return (
-    <div className="mx-auto max-w-[720px]">
+    <div className="mx-auto max-w-lg">
+      <div aria-live="polite">
+        <h2 className="onboarding-step-title">
+          {isSetupRunning && reduced ? isRuntimeVerification ? "Checking the connection" : "Setting up OpenClaw"
+            : checking && !isSetupRunning ? "Checking your setup" : ready ? "OpenClaw is ready" : "Set up OpenClaw"}
+        </h2>
+        {!isSetupRunning || reduced ? (
+          <p className="onboarding-step-copy">
+            {isSetupRunning ? "This may take a moment."
+              : checking ? "AgentOS is checking for OpenClaw on this computer."
+                : ready ? nextIsSecurity ? "Create your owner account to continue." : "Connect the AI that will power your agents."
+                  : "AgentOS uses OpenClaw to run agents. Prepare it on this computer to continue."}
+          </p>
+        ) : null}
+      </div>
       <PikoLoader
-        open={isSetupRunning}
+        open={isSetupRunning && !reduced}
+        inline
+        className="mt-4"
         title={isRuntimeVerification ? "Verifying OpenClaw runtime" : "Setting up OpenClaw"}
-        description={
-          isRuntimeVerification
-            ? "Checking that AgentOS can connect to OpenClaw."
-            : "AgentOS is preparing OpenClaw on this computer."
-        }
+        description={isRuntimeVerification ? "Checking the connection to AgentOS." : "Preparing this computer for your agents."}
       />
-      <h2 className="text-balance text-3xl font-semibold tracking-[-0.04em] sm:text-4xl">
-        {checking ? "Checking your setup" : ready ? "OpenClaw is ready" : "Set up OpenClaw"}
-      </h2>
-      <p className="mt-2 text-pretty text-sm leading-6 text-muted-foreground sm:text-base">
-        {checking ? "AgentOS is checking for OpenClaw on this computer."
-          : ready ? "Continue to connect the AI that will power your agents."
-            : "AgentOS uses OpenClaw to run agents. Continue to prepare it on this computer."}
-      </p>
+      {!checking && (installedVersion || (!ready && showInstallTarget)) ? (
+        <p className="mt-4 inline-flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
+          {ready ? <Check aria-hidden="true" className="size-3.5 text-primary" /> : null}
+          <span>{installedVersion ? "Installed version" : "Clean install"}</span>
+          <span className="font-semibold text-foreground">v{installedVersion || OPENCLAW_INSTALL_TARGET_VERSION}</span>
+        </p>
+      ) : null}
 
       {run.runState === "error" || gatewayAuthNeedsSetup ? (
         <div
@@ -794,11 +847,12 @@ function SetupSystemStage({
         </div>
       ) : null}
 
-      <details open={run.runState === "error" || Boolean(run.manualCommand) || undefined} className="mt-5 rounded-xl border border-border/70 px-4 py-3">
-        <summary className="cursor-pointer text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+      <details open={run.runState === "error" || Boolean(run.manualCommand) || undefined} className="group mt-5 rounded-xl border border-border/70 px-3.5">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           Setup details
+          <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground group-open:rotate-180 motion-safe:transition-transform" />
         </summary>
-        <div className="mt-3 space-y-2">
+        <div className="space-y-2 pb-3">
           {steps.map((step, index) => (
             <SetupTaskRow key={step.id} index={index} step={step} runState={run.runState} surfaceTheme={surfaceTheme} />
           ))}
