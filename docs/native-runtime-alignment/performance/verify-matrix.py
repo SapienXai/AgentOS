@@ -18,6 +18,8 @@ for run in runs:
     identity = run["run"]
     assert run["cleanedUp"] and not run["errors"], f"Incomplete or failed run: {identity}"
     assert run["turns"] == 108, f"Unmatched workload size: {identity}"
+    assert run["completed"] == run["turns"], f"Unverified native turns: {identity}"
+    assert set(run["levels"]) == {"1", "5", "10", "20"}, f"Missing concurrency level: {identity}"
     assert [p["name"] for p in run["points"]] == list(TIMES), f"Missing checkpoint: {identity}"
     assert all(v["batches"] == 3 for v in run["levels"].values()), identity
     assert all(abs(p["processSampleOffsetMs"]) <= 2500 for p in run["points"]), f"Process sample distant from the checkpoint: {identity}"

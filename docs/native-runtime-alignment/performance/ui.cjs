@@ -5,7 +5,7 @@ const round = n => Number.isFinite(n) ? Math.round(n * 10) / 10 : null;
 const appPath = route => new URL(route).pathname;
 const nodeSelector = '.react-flow__node-agent';
 
-async function runBrowser({ repo, address, headers, output, write, setPhase, invoke, ids, delay, startTurn }) {
+async function runBrowser({ repo, address, headers, output, write, setPhase, ids, delay, startTurn }) {
   const { chromium, webkit, devices } = require(path.join(repo, 'node_modules/@playwright/test'));
   const contextOptions = { extraHTTPHeaders: headers };
   const get = async route => {

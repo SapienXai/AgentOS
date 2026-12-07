@@ -69,7 +69,6 @@ let app;
 let native;
 let fixture;
 let proxy;
-let browser;
 
 const write = (record, file = sampleFile) => appendFileSync(file, JSON.stringify({ runId, phase, time: Date.now(), ...record }) + '\n');
 function print(message) { process.stdout.write(new Date().toISOString() + ' ' + message + '\n'); }
@@ -712,7 +711,7 @@ async function run() {
   if (mode === 'smoke') { const checked = await safeTurn(ids[0]); assert(checked.fixtureVerified && fixture.stats.completionCount > 0, 'Fixture proof missing'); }
   if (mode === 'ui') {
     const { runBrowser, runMobileConnectorProof } = require('./ui.cjs');
-    const options = { repo, address, headers, output, write, setPhase: value => { phase = value; }, invoke: nativeCall, ids, workspaces, delay, httpRead, startTurn: safeTurn };
+    const options = { repo, address, headers, output, write, setPhase: value => { phase = value; }, ids, delay, startTurn: safeTurn };
     if (process.env.AGENTOS_AUDIT_MOBILE_CONNECTOR_PROOF === '1') await runMobileConnectorProof(options);
     else await runBrowser(options);
   }

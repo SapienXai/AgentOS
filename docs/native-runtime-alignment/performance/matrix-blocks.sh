@@ -32,7 +32,11 @@ for block in 1 2; do
     destination="$root/runs/$tag-$block-$scenario"
     run_arm "$scenario" "$destination" &
     block_jobs+=("$!")
-    wait_after_load "$destination" || echo "Active phase failed $destination"
+    if ! wait_after_load "$destination"; then
+      echo "Active phase failed: $destination" >&2
+      for job in "${block_jobs[@]}"; do wait "$job" || true; done
+      exit 1
+    fi
   done
   for job in "${block_jobs[@]}"; do wait "$job"; done
 done

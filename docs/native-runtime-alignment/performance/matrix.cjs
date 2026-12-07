@@ -8,7 +8,6 @@ const { appendFileSync, readdirSync, statSync } = require('node:fs');
 const { promisify } = require('node:util');
 
 const command = promisify(execFile);
-const MiB = 1024 ** 2;
 const fixtureReply = 'Perf audit fixture response.';
 const pointSecs = [60, 300, 900, 1800];
 
