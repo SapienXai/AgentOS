@@ -16,7 +16,7 @@
     "desktop:check": "node scripts/desktop/check.mjs",
     "desktop:audit": "node scripts/desktop/audit.mjs",
     "desktop:smoke": "node scripts/desktop/smoke.mjs",
-    "build": "next build",
+    "build": "next build && node scripts/exclude-benchmarks-from-standalone.mjs",
     "check:release": "node packages/agentos/scripts/check-release-consistency.mjs",
     "check:certification-freshness": "node scripts/check-certification-freshness.mjs",
     "check:production-release": "node -r ./tests/register-paths.cjs -r jiti/register.js scripts/check-production-release.ts",
