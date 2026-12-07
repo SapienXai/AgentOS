@@ -23,6 +23,11 @@ await runCommand(process.execPath, resolveBuildArgs(), {
   env
 });
 
+await runCommand(process.execPath, [path.join(repoRoot, "scripts", "exclude-benchmarks-from-standalone.mjs")], {
+  cwd: repoRoot,
+  env
+});
+
 await runCommand(process.execPath, [path.join(scriptDir, "prepare-bundle.mjs")], {
   cwd: packageDir,
   env
