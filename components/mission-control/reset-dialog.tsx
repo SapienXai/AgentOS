@@ -1,22 +1,16 @@
 "use client";
 
-import { AlertTriangle, ChevronDown, LoaderCircle, PackageX, RotateCcw, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, FolderMinus, FolderOpen, LoaderCircle, PackageX, RotateCcw } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
+import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ResetPreview, ResetTarget } from "@/lib/agentos/contracts";
 import { cn } from "@/lib/utils";
 
-type SurfaceTheme = "dark" | "light";
 type PreviewState = "idle" | "loading" | "ready" | "error";
 type RunState = "idle" | "running" | "success" | "error";
 
@@ -43,7 +37,7 @@ export function ResetDialog({
 }: {
   open: boolean;
   target: ResetTarget | null;
-  surfaceTheme: SurfaceTheme;
+  surfaceTheme: "dark" | "light";
   previewState: PreviewState;
   preview: ResetPreview | null;
   previewError: string | null;
@@ -61,555 +55,312 @@ export function ResetDialog({
   onBackToSetup: () => void;
   onOpenChange: (open: boolean) => void;
 }) {
-  const expectedConfirmation =
-    target === "full-uninstall" ? "UNINSTALL" : "RESET";
+  const confirmId = useId();
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const [expiredPlan, setExpiredPlan] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !confirmationExpiresAt) return;
+    const timer = window.setTimeout(
+      () => setExpiredPlan(confirmationExpiresAt),
+      Math.max(0, Date.parse(confirmationExpiresAt) - Date.now())
+    );
+    return () => window.clearTimeout(timer);
+  }, [open, confirmationExpiresAt]);
+
+  const isFullUninstall = target === "full-uninstall";
+  const expectedConfirmation = target === "full-uninstall" ? "UNINSTALL" : "RESET";
+  const title = isFullUninstall ? "Full uninstall" : "Reset AgentOS";
   const isExecuting = runState === "running";
   const hasFinished = runState === "success" || runState === "error";
-  const isFullUninstall = target === "full-uninstall";
-  const nativePlanReady = target !== "full-uninstall" || preview?.nativeOpenClaw?.status === "ready";
-  const canExecute =
-    target !== null &&
-    previewState === "ready" &&
-    hasConfirmationPlan &&
-    nativePlanReady &&
-    !isExecuting &&
-    !hasFinished &&
-    confirmText.trim() === expectedConfirmation;
-  const title =
-    target === "full-uninstall" ? "Full Uninstall" : "Reset AgentOS";
-  const description = isFullUninstall
-    ? "Remove AgentOS from this machine. OpenClaw native teardown runs first; protected workspace folders stay preserved."
-    : "Clear AgentOS-managed state while preserving OpenClaw and protected workspace data.";
-  const dangerButtonClassName =
-    surfaceTheme === "light"
-      ? "border-rose-400/80 bg-rose-600 text-white hover:bg-rose-700"
-      : "border-rose-400/35 bg-rose-500/90 text-white hover:bg-rose-500";
+  const goToSetup = isFullUninstall && runState === "success";
+  const nativePlanReady = !isFullUninstall || preview?.nativeOpenClaw?.status === "ready";
+  const expired = confirmationExpiresAt !== null && expiredPlan === confirmationExpiresAt;
+  const canConfirm = target !== null && previewState === "ready" && hasConfirmationPlan && nativePlanReady && !expired;
+  const canExecute = canConfirm && runState === "idle" && confirmText.trim() === expectedConfirmation;
+
+  function refreshPreview() {
+    onConfirmTextChange("");
+    onRefreshPreview();
+  }
+
+  function execute() {
+    if (!canExecute) return;
+    if (confirmationExpiresAt && Date.parse(confirmationExpiresAt) <= Date.now()) {
+      setExpiredPlan(confirmationExpiresAt);
+      return;
+    }
+    onExecute();
+  }
 
   return (
-    <Dialog
+    <MissionControlDialogShell
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen && isExecuting) {
-          return;
-        }
-
-        onOpenChange(nextOpen);
+        if (nextOpen || !isExecuting) onOpenChange(nextOpen);
       }}
-    >
-      <DialogContent
-        className={cn(
-          "max-h-[88vh] w-[min(92vw,520px)] max-w-[92vw] min-w-0 overflow-x-hidden overflow-y-auto",
-          surfaceTheme === "light"
-            ? "border-[#dcc8bb] bg-[rgba(252,247,241,0.98)] text-[#402f24]"
-            : "border-white/12 bg-[rgba(7,12,22,0.96)] text-slate-100"
-        )}
-      >
-        <DialogHeader>
-          <DialogTitle className={cn("flex items-center gap-2", surfaceTheme === "light" ? "text-[#3f2f24]" : "text-white")}>
-            {target === "full-uninstall" ? <PackageX className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
-            {title}
-          </DialogTitle>
-          <DialogDescription className={surfaceTheme === "light" ? "text-[#7e6555]" : "text-slate-400"}>
-            {description}
-          </DialogDescription>
-        </DialogHeader>
-
-        {previewState === "loading" ? (
-          <div
-            className={cn(
-              "flex items-center gap-2 rounded-[16px] border px-4 py-4 text-sm",
-              surfaceTheme === "light" ? "border-[#e6d6ca] bg-white" : "border-white/10 bg-white/[0.03]"
-            )}
-          >
-            <LoaderCircle className="h-4 w-4 animate-spin" />
-            Loading the reset preview...
-          </div>
-        ) : null}
-
-        {previewState === "error" ? (
-          <div
-            className={cn(
-              "rounded-[16px] border px-4 py-4",
-              surfaceTheme === "light"
-                ? "border-rose-200 bg-rose-50 text-rose-900"
-                : "border-rose-400/25 bg-rose-500/10 text-rose-100"
-            )}
-          >
-            <p className="text-sm font-medium">Preview could not be prepared.</p>
-            <p className="mt-1 text-sm">{previewError || "Unknown reset preview error."}</p>
-          </div>
-        ) : null}
-
-        {preview ? (
-          <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <ImpactCard
-                label="Will remove"
-                value={`${preview.summary.deleteFolderCount} folder${preview.summary.deleteFolderCount === 1 ? "" : "s"}`}
-                detail={`${preview.summary.agentCount} agent${preview.summary.agentCount === 1 ? "" : "s"} and ${preview.summary.activeRuntimeCount} active run${preview.summary.activeRuntimeCount === 1 ? "" : "s"}`}
-                surfaceTheme={surfaceTheme}
-                danger
-              />
-              <ImpactCard
-                label="Will preserve"
-                value={`${preview.summary.metadataOnlyCount} folder${preview.summary.metadataOnlyCount === 1 ? "" : "s"}`}
-                detail={`${preview.summary.liveAgentCount} live agent${preview.summary.liveAgentCount === 1 ? "" : "s"} remain protected`}
-                surfaceTheme={surfaceTheme}
-              />
-            </div>
-
-            {preview.warnings.length > 0 ? (
-              <div
-                className={cn(
-                  "mt-3 rounded-[16px] border px-4 py-4",
-                  surfaceTheme === "light"
-                    ? "border-amber-300/90 bg-amber-50 text-amber-950"
-                    : "border-amber-300/25 bg-amber-300/10 text-amber-50"
-                )}
-              >
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <div className="space-y-1 text-sm">
-                    {preview.warnings.map((warning) => (
-                      <p key={warning}>{warning}</p>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-
-            <details className="group rounded-2xl border border-border/70 bg-background/20 px-3">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
-                <span>Review details</span>
-                <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="pb-3">
-            <div
-              className={cn(
-                "mt-3 rounded-[16px] border px-4 py-4",
-                surfaceTheme === "light" ? "border-[#e6d6ca] bg-white" : "border-white/10 bg-white/[0.03]"
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className={cn("text-xs uppercase tracking-[0.18em]", surfaceTheme === "light" ? "text-[#9a7f6c]" : "text-slate-500")}>
-                    Workspace impact
-                  </p>
-                  <p className={cn("mt-1 text-sm", surfaceTheme === "light" ? "text-[#6d5647]" : "text-slate-400")}>
-                    Delete folder is limited to a durable AgentOS ownership proof. Preserve folder keeps user and OpenClaw data and removes only the explicitly listed AgentOS integration marker, if present.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={onRefreshPreview}
-                  className={
-                    surfaceTheme === "light"
-                      ? "border-[#dcc6b6] bg-white text-[#5d4739] hover:bg-[#f7eee7] hover:text-[#5d4739]"
-                      : undefined
-                  }
-                >
-                  Refresh preview
-                </Button>
-              </div>
-
-              <div className="mt-3 space-y-2">
-                {preview.workspaces.map((workspace) => (
-                  <div
-                    key={workspace.workspaceId}
-                    className={cn(
-                      "rounded-[14px] border px-3 py-3",
-                      surfaceTheme === "light" ? "border-[#ece0d6] bg-[#fffaf6]" : "border-white/8 bg-white/[0.03]"
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className={cn("text-sm font-medium", surfaceTheme === "light" ? "text-[#3f2f24]" : "text-white")}>
-                          {workspace.name}
-                        </p>
-                        <p className={cn("mt-1 break-all font-mono text-[11px]", surfaceTheme === "light" ? "text-[#7e6555]" : "text-slate-400")}>
-                          {workspace.path}
-                        </p>
-                      </div>
-                      <span
-                        className={cn(
-                          "rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-[0.16em]",
-                          workspace.action === "delete-folder"
-                            ? surfaceTheme === "light"
-                              ? "border-rose-300 bg-rose-50 text-rose-700"
-                              : "border-rose-400/25 bg-rose-500/10 text-rose-200"
-                            : surfaceTheme === "light"
-                              ? "border-amber-300 bg-amber-50 text-amber-700"
-                              : "border-amber-300/25 bg-amber-300/10 text-amber-200"
-                        )}
-                      >
-                        {workspace.action === "delete-folder" ? "Delete AgentOS folder" : "Preserve folder"}
-                      </span>
-                    </div>
-                    <p className={cn("mt-2 text-xs", surfaceTheme === "light" ? "text-[#6d5647]" : "text-slate-400")}>
-                      {workspace.agentCount} agents, {workspace.runtimeCount} tracked runs, {workspace.liveAgentCount} live agents.
-                    </p>
-                    <p className={cn("mt-1 text-[11px] uppercase tracking-[0.14em]", surfaceTheme === "light" ? "text-[#9a7f6c]" : "text-slate-500")}>
-                      Ownership: {workspace.ownership.replaceAll("_", " ")}
-                    </p>
-                    <div className="mt-2 space-y-1">
-                      {workspace.reasons.map((reason) => (
-                        <p
-                          key={reason}
-                          className={cn("text-xs", surfaceTheme === "light" ? "text-[#7e6555]" : "text-slate-500")}
-                        >
-                          {reason}
-                        </p>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-3 grid gap-3 md:grid-cols-2">
-              <PathPanel
-                title="AgentOS state"
-                items={preview.missionControlPaths}
-                surfaceTheme={surfaceTheme}
-              />
-              {preview.agentOsRuntimePaths.length > 0 ? (
-                <PathPanel
-                  title="AgentOS runtime state"
-                  items={preview.agentOsRuntimePaths}
-                  surfaceTheme={surfaceTheme}
-                />
-              ) : null}
-              <PathPanel
-                title="Browser state"
-                items={preview.browserStorageKeys}
-                surfaceTheme={surfaceTheme}
-              />
-            </div>
-
-            {target === "full-uninstall" ? (
-              <div className="mt-3 grid gap-3 md:grid-cols-2">
-                <PathPanel
-                  title="OpenClaw native state scope"
-                  items={preview.openClawPaths}
-                  surfaceTheme={surfaceTheme}
-                />
-                {preview.nativeOpenClaw ? (
-                  <div
-                    className={cn(
-                      "rounded-[16px] border px-4 py-4",
-                      surfaceTheme === "light" ? "border-[#e6d6ca] bg-white" : "border-white/10 bg-white/[0.03]"
-                    )}
-                  >
-                    <p className={cn("text-xs uppercase tracking-[0.18em]", surfaceTheme === "light" ? "text-[#9a7f6c]" : "text-slate-500")}>
-                      Native OpenClaw teardown
-                    </p>
-                    <p className={cn("mt-2 text-sm", surfaceTheme === "light" ? "text-[#6d5647]" : "text-slate-400")}>
-                      {preview.nativeOpenClaw.status === "ready"
-                        ? "Ready: service, state, and macOS app scopes are planned, while configured workspace folders remain protected."
-                        : preview.nativeOpenClaw.reason || "The native OpenClaw preflight is blocked."}
-                    </p>
-                    <p className={cn("mt-2 break-all font-mono text-[11px]", surfaceTheme === "light" ? "text-[#7e6555]" : "text-slate-500")}>
-                      {preview.nativeOpenClaw.preflightCommand}
-                    </p>
-                  </div>
-                ) : null}
-                <div
-                  className={cn(
-                    "rounded-[16px] border px-4 py-4",
-                    surfaceTheme === "light" ? "border-[#e6d6ca] bg-white" : "border-white/10 bg-white/[0.03]"
-                  )}
-                >
-                  <p className={cn("text-xs uppercase tracking-[0.18em]", surfaceTheme === "light" ? "text-[#9a7f6c]" : "text-slate-500")}>
-                    CLI cleanup
-                  </p>
-                  <div className="mt-3 space-y-2">
-                    {preview.packageActions.map((action) => (
-                      <div
-                        key={action.packageName}
-                        className={cn(
-                          "min-w-0 overflow-hidden rounded-[14px] border px-3 py-3",
-                          surfaceTheme === "light" ? "border-[#ece0d6] bg-[#fffaf6]" : "border-white/8 bg-white/[0.03]"
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <p className={cn("min-w-0 break-all text-sm font-medium", surfaceTheme === "light" ? "text-[#3f2f24]" : "text-white")}>
-                            {action.packageName}
-                          </p>
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-[0.16em]",
-                              isManualPackageAction(action)
-                                ? surfaceTheme === "light"
-                                  ? "border-amber-300 bg-amber-50 text-amber-700"
-                                  : "border-amber-300/25 bg-amber-300/10 text-amber-200"
-                                : action.detected
-                                ? surfaceTheme === "light"
-                                  ? "border-rose-300 bg-rose-50 text-rose-700"
-                                  : "border-rose-400/25 bg-rose-500/10 text-rose-200"
-                                : surfaceTheme === "light"
-                                  ? "border-[#dcc6b6] bg-[#f4e8dd] text-[#876c5a]"
-                                  : "border-white/10 bg-white/[0.05] text-slate-300"
-                            )}
-                          >
-                            {isManualPackageAction(action) ? "Manual" : action.detected ? "Detected" : "Not present"}
-                          </span>
-                        </div>
-                        <p className={cn("mt-1 break-words text-xs", surfaceTheme === "light" ? "text-[#6d5647]" : "text-slate-400")}>
-                          {action.reason || "No extra detail."}
-                        </p>
-                        <p className={cn("mt-1 whitespace-pre-wrap break-all font-mono text-[11px]", surfaceTheme === "light" ? "text-[#7e6555]" : "text-slate-500")}>
-                          {action.command || (isManualPackageAction(action) && action.detected
-                            ? "Preserved; remove this source checkout manually if needed."
-                            : "Automatic cleanup is not available.")}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : null}
-              </div>
-            </details>
-
-            <div
-              className={cn(
-                "mt-3 rounded-[16px] border px-4 py-4",
-                surfaceTheme === "light"
-                  ? "border-rose-200 bg-rose-50/70 text-rose-950"
-                  : "border-rose-400/25 bg-rose-500/10 text-rose-50"
-              )}
-            >
-              <Label htmlFor="reset-confirm" className="text-sm font-medium text-inherit">
-                Type {expectedConfirmation} to continue
-              </Label>
-              {confirmationExpiresAt ? (
-                <p className="mt-1 text-xs text-inherit/75">
-                  This preview is valid until {new Date(confirmationExpiresAt).toLocaleTimeString()}.
-                </p>
-              ) : null}
-              <Input
-                id="reset-confirm"
-                value={confirmText}
-                onChange={(event) => onConfirmTextChange(event.target.value)}
-                placeholder={expectedConfirmation}
-                disabled={isExecuting}
-                className={cn(
-                  "mt-2 h-10",
-                  surfaceTheme === "light"
-                    ? "border-rose-200 bg-white text-rose-950 placeholder:text-rose-300"
-                    : "border-rose-300/20 bg-slate-950/50 text-rose-50 placeholder:text-rose-200/35"
-                )}
-              />
-            </div>
-          </>
-        ) : null}
-
-        {runState !== "idle" || resultMessage || log ? (
-          <div
-            className={cn(
-              "min-w-0 overflow-hidden rounded-[16px] border px-4 py-4",
-              runState === "error"
-                ? surfaceTheme === "light"
-                  ? "border-rose-200 bg-rose-50 text-rose-950"
-                  : "border-rose-400/25 bg-rose-500/10 text-rose-50"
-                : runState === "success"
-                  ? surfaceTheme === "light"
-                    ? "border-emerald-200 bg-emerald-50 text-emerald-950"
-                    : "border-emerald-400/25 bg-emerald-500/10 text-emerald-50"
-                  : surfaceTheme === "light"
-                    ? "border-[#e6d6ca] bg-white text-[#3f2f24]"
-                    : "border-white/10 bg-white/[0.03] text-slate-100"
-            )}
-          >
-            <p className="text-sm font-medium">{runState === "running" ? "Working on your request" : runState === "error" ? "Action needs attention" : resultMessage?.startsWith("Uninstall finishing") ? "Uninstall finishing" : "Action complete"}</p>
-            {resultMessage ? <p className="mt-1 text-sm">{resultMessage}</p> : null}
-            <ResetProgress runState={runState} statusMessage={statusMessage} target={target} surfaceTheme={surfaceTheme} />
-            <details className="mt-3 rounded-xl border border-current/10 px-3 py-2">
-              <summary className="cursor-pointer text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50">View details</summary>
-              <div className="mt-2 space-y-2">
-                {backgroundLogPath ? <p className="break-all font-mono text-[11px]">Background cleanup log: {backgroundLogPath}</p> : null}
-                {statusMessage ? <p className="text-xs opacity-80">Current operation: {statusMessage}</p> : null}
-                <pre
-                  className={cn(
-                    "max-h-56 w-full max-w-full overflow-x-hidden overflow-y-auto whitespace-pre-wrap break-words rounded-[14px] border px-3 py-3 text-[11px] leading-relaxed",
-                    surfaceTheme === "light"
-                      ? "border-[#e6d6ca] bg-[#fffaf6] text-[#5f4a3d]"
-                      : "border-white/10 bg-slate-950/45 text-slate-300"
-                  )}
-                >
-                  {log || "Waiting for command output..."}
-                </pre>
-              </div>
-            </details>
-          </div>
-        ) : null}
-
-        <DialogFooter>
+      onOpenAutoFocus={(event) => {
+        openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        event.preventDefault();
+        cancelRef.current?.focus();
+      }}
+      onCloseAutoFocus={(event) => {
+        if (openerRef.current?.isConnected) {
+          event.preventDefault();
+          openerRef.current.focus();
+        }
+      }}
+      disableOutsideDismiss
+      showCloseButton={!isExecuting}
+      closeLabel="Close review"
+      surfaceTheme={surfaceTheme}
+      variant="quiet"
+      title={<span className="text-[22px] leading-tight tracking-tight">{title}</span>}
+      description={isFullUninstall ? "Remove this installation from your machine." : "Start fresh using the existing installation."}
+      icon={isFullUninstall ? PackageX : RotateCcw}
+      contentClassName="min-w-0 sm:h-auto sm:w-[min(92vw,600px)] sm:max-h-[calc(100dvh-3rem)] sm:rounded-[20px]"
+      headerClassName="pb-4 pl-[max(1.25rem,env(safe-area-inset-left))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:py-5"
+      bodyClassName="min-w-0 space-y-4 px-5 py-5 sm:px-6"
+      footerClassName="px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:py-4"
+      footerInnerClassName="justify-end gap-2 bg-transparent p-0"
+      footer={
+        <>
           <Button
+            ref={cancelRef}
             type="button"
-            variant={hasFinished ? "default" : "secondary"}
-            onClick={() => {
-              if (target === "full-uninstall" && runState === "success") {
-                onBackToSetup();
-                return;
-              }
-
-              onOpenChange(false);
-            }}
+            variant={goToSetup ? "default" : "secondary"}
+            onClick={() => goToSetup ? onBackToSetup() : onOpenChange(false)}
             disabled={isExecuting}
-            className={
-              hasFinished && surfaceTheme === "light"
-                ? "bg-[#5c4437] text-white hover:bg-[#4d382d]"
-                : hasFinished
-                  ? "bg-cyan-400 text-slate-950 hover:bg-cyan-300"
-                  : undefined
-            }
+            className={cn("rounded-lg shadow-none motion-reduce:transition-none", !hasFinished && "flex-1 sm:flex-none")}
           >
-            {target === "full-uninstall" && runState === "success"
-              ? "Back to setup"
-              : hasFinished
-                ? "Done"
-                : "Close"}
+            {goToSetup ? "Back to setup" : hasFinished ? "Done" : "Cancel"}
           </Button>
           {!hasFinished ? (
             <Button
               type="button"
-              onClick={onExecute}
+              variant="destructive"
+              onClick={execute}
               disabled={!canExecute}
-              className={dangerButtonClassName}
+              className="flex-1 rounded-lg shadow-none motion-reduce:transition-none sm:flex-none"
             >
-              {isExecuting ? (
-                <>
-                  <LoaderCircle className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  Running...
-                </>
-              ) : (
-                <>
-                  {target === "full-uninstall" ? <PackageX className="mr-1.5 h-3.5 w-3.5" /> : <Trash2 className="mr-1.5 h-3.5 w-3.5" />}
-                  {title}
-                </>
-              )}
+              {isExecuting ? "Working…" : isFullUninstall ? "Uninstall AgentOS" : "Reset AgentOS"}
             </Button>
           ) : null}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ImpactCard({
-  label,
-  value,
-  detail,
-  surfaceTheme,
-  danger = false
-}: {
-  label: string;
-  value: string;
-  detail: string;
-  surfaceTheme: SurfaceTheme;
-  danger?: boolean;
-}) {
-  return (
-    <div
-      className={cn(
-        "rounded-2xl border px-3.5 py-3",
-        danger
-          ? surfaceTheme === "light"
-            ? "border-rose-200 bg-rose-50"
-            : "border-rose-400/20 bg-rose-500/10"
-          : surfaceTheme === "light"
-            ? "border-[#e6d6ca] bg-white"
-            : "border-white/10 bg-white/[0.03]"
-      )}
+        </>
+      }
     >
-      <p className={cn("text-[10px] uppercase tracking-[0.16em]", surfaceTheme === "light" ? "text-[#9a7f6c]" : "text-slate-500")}>
-        {label}
-      </p>
-      <p className={cn("mt-1 font-display text-base", surfaceTheme === "light" ? "text-[#3f2f24]" : "text-white")}>
-        {value}
-      </p>
-      <p className={cn("mt-1 text-[11px] leading-4", surfaceTheme === "light" ? "text-[#6d5647]" : "text-slate-400")}>{detail}</p>
-    </div>
-  );
-}
-
-function ResetProgress({
-  runState,
-  statusMessage,
-  target,
-  surfaceTheme
-}: {
-  runState: RunState;
-  statusMessage: string | null;
-  target: ResetTarget | null;
-  surfaceTheme: SurfaceTheme;
-}) {
-  const steps = ["Preparing", "OpenClaw", "AgentOS", "Finishing"];
-  const activeIndex = resolveResetProgressIndex(statusMessage, runState, target);
-  return (
-    <div className="mt-4" aria-label="Reset progress">
-      <div className="grid grid-cols-4 gap-1.5">
-        {steps.map((step, index) => {
-          const complete = runState === "success" || index < activeIndex;
-          const active = runState === "running" && index === activeIndex;
-          return (
-            <div key={step} className="min-w-0">
-              <div className={cn("h-1 rounded-full", complete || active ? "bg-primary" : surfaceTheme === "light" ? "bg-black/10" : "bg-white/10")} />
-              <p className={cn("mt-1 truncate text-[10px]", active || complete ? "text-foreground" : "text-muted-foreground")}>{step}</p>
+      {runState !== "idle" ? (
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 p-4" role={runState === "error" ? "alert" : "status"}>
+            {isExecuting ? <LoaderCircle aria-hidden="true" className="mt-0.5 size-5 shrink-0 motion-safe:animate-spin" />
+              : runState === "error" ? <AlertTriangle aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-destructive" />
+              : <Check aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-[hsl(var(--agentos-status-success))]" />}
+            <div className="min-w-0">
+              <p className="font-semibold">
+                {isExecuting ? "Working on your request" : runState === "error" ? "Action needs attention" : resultMessage?.startsWith("Uninstall finishing") ? "Uninstall finishing" : "Action complete"}
+              </p>
+              <p className="mt-1 break-words text-sm leading-5 text-muted-foreground">{resultMessage || statusMessage}</p>
             </div>
-          );
-        })}
+          </div>
+          {backgroundLogPath || log ? (
+            <Disclosure title="Operation log">
+              {backgroundLogPath ? <p className="break-all text-xs">Background cleanup log: {backgroundLogPath}</p> : null}
+              {log ? <pre className="whitespace-pre-wrap break-all rounded-lg bg-muted/50 p-3 text-xs leading-5">{log}</pre> : null}
+            </Disclosure>
+          ) : null}
+        </div>
+      ) : previewState === "error" ? (
+        <PreviewNotice title="Preview unavailable" onRefresh={refreshPreview}>
+          {previewError || "The installation could not be checked."}
+        </PreviewNotice>
+      ) : previewState !== "ready" || !preview ? (
+        <p className="flex items-center gap-2 rounded-xl border border-border p-4 text-sm text-muted-foreground" role="status">
+          <LoaderCircle aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />
+          Checking this installation…
+        </p>
+      ) : (
+        <>
+          <ResetImpact preview={preview} isFullUninstall={isFullUninstall} />
+          <Disclosure title="Review details">
+            <ResetDetails preview={preview} />
+          </Disclosure>
+          {!nativePlanReady ? (
+            <PreviewNotice title="OpenClaw needs attention" onRefresh={refreshPreview}>
+              {preview.nativeOpenClaw?.reason || "Restore the OpenClaw installation, then check again."}
+            </PreviewNotice>
+          ) : expired || !hasConfirmationPlan ? (
+            <PreviewNotice title="Refresh the preview" onRefresh={refreshPreview}>
+              {expired ? "This preview has expired." : "A confirmation is required."} Check the current impact before continuing.
+            </PreviewNotice>
+          ) : (
+            <div className="space-y-2 border-t border-border pt-4">
+              <Label htmlFor={confirmId} className="text-sm font-medium normal-case tracking-normal text-foreground">
+                Type <kbd className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-semibold">{expectedConfirmation}</kbd> to confirm
+              </Label>
+              <Input
+                id={confirmId}
+                value={confirmText}
+                onChange={(event) => onConfirmTextChange(event.target.value)}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                className="h-11 rounded-lg bg-background text-base shadow-none"
+              />
+              <p className="text-xs leading-5 text-muted-foreground">This action can’t be undone.</p>
+            </div>
+          )}
+        </>
+      )}
+    </MissionControlDialogShell>
+  );
+}
+
+function ResetImpact({ preview, isFullUninstall }: { preview: ResetPreview; isFullUninstall: boolean }) {
+  const { deleteFolderCount, metadataOnlyCount, liveAgentCount, activeRuntimeCount } = preview.summary;
+  const manualCleanup = isFullUninstall && preview.packageActions.some(isManualPackageAction);
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-border bg-muted/35">
+        <div className="flex min-w-0 flex-col gap-2 border-r border-border p-3 sm:p-4">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <FolderMinus aria-hidden="true" className="size-4 shrink-0 text-destructive" />
+            Removed
+          </h3>
+          <p className="text-sm leading-5 text-muted-foreground">
+            {isFullUninstall ? "AgentOS installation and OpenClaw state" : "AgentOS settings and managed agents"}
+          </p>
+          <p className="mt-auto text-xs font-medium">{workspaceFolderCount(deleteFolderCount)}</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-2 p-3 sm:p-4">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            Kept
+          </h3>
+          <p className="text-sm leading-5 text-muted-foreground">
+            {isFullUninstall ? "Protected workspace data" : "OpenClaw setup and protected workspace data"}
+          </p>
+          <p className="mt-auto text-xs font-medium">{workspaceFolderCount(metadataOnlyCount)}</p>
+        </div>
       </div>
+      {liveAgentCount > 0 || activeRuntimeCount > 0 || manualCleanup ? (
+        <ul className="space-y-1 rounded-xl border border-[hsl(var(--agentos-status-warning)/0.3)] bg-[hsl(var(--agentos-status-warning)/0.08)] px-4 py-3 text-sm leading-5">
+          {liveAgentCount > 0 ? <li>{liveAgentCount} live {liveAgentCount === 1 ? "agent" : "agents"} may be interrupted.</li> : null}
+          {activeRuntimeCount > 0 ? <li>{activeRuntimeCount} active or queued {activeRuntimeCount === 1 ? "run may stop" : "runs may stop"}.</li> : null}
+          {manualCleanup ? <li>Some parts of this installation require manual removal. See review details.</li> : null}
+        </ul>
+      ) : null}
     </div>
   );
 }
 
-function resolveResetProgressIndex(statusMessage: string | null, runState: RunState, target: ResetTarget | null) {
-  if (runState === "success") return 4;
-  const message = statusMessage?.toLowerCase() ?? "";
-  if (message.includes("openclaw") || message.includes("native")) return 1;
-  if (message.includes("package") || message.includes("refresh") || message.includes("finish")) return 3;
-  if (message.includes("agentos") || message.includes("workspace") || message.includes("runtime") || message.includes("snapshot")) return 2;
-  return target === "mission-control" ? 0 : 0;
+function workspaceFolderCount(count: number) {
+  if (count === 0) return "No workspace folders";
+  return count === 1 ? "1 workspace folder" : `${count} workspace folders`;
 }
 
-function PathPanel({
-  title,
-  items,
-  surfaceTheme
-}: {
-  title: string;
-  items: string[];
-  surfaceTheme: SurfaceTheme;
-}) {
+function PreviewNotice({ title, children, onRefresh }: { title: string; children: ReactNode; onRefresh: () => void }) {
   return (
-    <div
-      className={cn(
-        "rounded-[16px] border px-4 py-4",
-        surfaceTheme === "light" ? "border-[#e6d6ca] bg-white" : "border-white/10 bg-white/[0.03]"
-      )}
-    >
-      <p className={cn("text-xs uppercase tracking-[0.18em]", surfaceTheme === "light" ? "text-[#9a7f6c]" : "text-slate-500")}>
-        {title}
-      </p>
-      <div className="mt-3 space-y-2">
-        {items.map((item) => (
-          <p
-            key={item}
-            className={cn(
-              "break-all rounded-[12px] border px-3 py-2 font-mono text-[11px]",
-              surfaceTheme === "light"
-                ? "border-[#ece0d6] bg-[#fffaf6] text-[#6d5647]"
-                : "border-white/8 bg-white/[0.03] text-slate-400"
-            )}
-          >
-            {item}
-          </p>
-        ))}
+    <div className="min-w-0 rounded-xl border border-border bg-muted/40 p-4">
+      <div role="alert">
+        <p className="text-sm font-semibold">{title}</p>
+        <p className="mt-1 break-words text-sm leading-5 text-muted-foreground">{children}</p>
       </div>
+      <Button type="button" variant="secondary" className="mt-3 rounded-lg shadow-none" onClick={onRefresh}>
+        Check again
+      </Button>
+    </div>
+  );
+}
+
+function Disclosure({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="group rounded-xl border border-border">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        {title}
+        <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+      </summary>
+      <div className="space-y-4 border-t border-border p-4 text-sm">{children}</div>
+    </details>
+  );
+}
+
+function ResetDetails({ preview }: { preview: ResetPreview }) {
+  return (
+    <>
+      {preview.workspaces.length > 0 ? (
+        <div>
+          <h3 className="font-semibold">Workspace folders</h3>
+          {preview.summary.metadataOnlyCount > 0 ? (
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">Kept folders may still have the listed AgentOS integration files removed.</p>
+          ) : null}
+          <ul className="mt-2 divide-y divide-border">
+            {preview.workspaces.map((workspace) => (
+              <li key={workspace.workspaceId} className="space-y-1 py-2">
+                <div className="flex flex-wrap justify-between gap-x-2 gap-y-1">
+                  <span className="min-w-0 break-words font-medium">{workspace.name}</span>
+                  <span className={cn("text-xs", workspace.action === "delete-folder" ? "text-destructive" : "text-muted-foreground")}>
+                    {workspace.action === "delete-folder" ? "Delete folder" : "Keep folder"}
+                  </span>
+                </div>
+                <p className="break-all font-mono text-xs text-muted-foreground">{workspace.path}</p>
+                <p className="text-xs text-muted-foreground">{workspace.agentCount} agents · {workspace.runtimeCount} tracked runs · {workspace.liveAgentCount} live agents</p>
+                {workspace.reasons.map((reason) => <p key={reason} className="text-xs leading-5 text-muted-foreground">{reason}</p>)}
+                <PathList title="AgentOS integration files" items={workspace.integrationPaths} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <PathList title="AgentOS state" items={preview.missionControlPaths} />
+      <PathList title="AgentOS runtime state" items={preview.agentOsRuntimePaths} />
+      <PathList title="Browser storage" items={preview.browserStorageKeys} />
+      <PathList title="OpenClaw state" items={preview.openClawPaths} />
+      {preview.nativeOpenClaw ? (
+        <div>
+          <h3 className="font-semibold">OpenClaw removal check</h3>
+          <p className="mt-1 break-words text-xs text-muted-foreground">{preview.nativeOpenClaw.reason || (preview.nativeOpenClaw.status === "ready" ? "Ready" : "Unavailable")}</p>
+          <p className="mt-1 break-all font-mono text-xs text-muted-foreground">{preview.nativeOpenClaw.preflightCommand}</p>
+        </div>
+      ) : null}
+      {preview.packageActions.length > 0 ? (
+        <div>
+          <h3 className="font-semibold">Package removal</h3>
+          <ul className="mt-2 divide-y divide-border">
+            {preview.packageActions.map((action) => (
+              <li key={action.packageName} className="space-y-1 py-2">
+                <p className="break-all font-medium">{action.packageName}</p>
+                <p className="text-xs text-muted-foreground">
+                  {isManualPackageAction(action) ? "Manual removal required" : action.detected ? "Detected" : "Not installed"}
+                </p>
+                {action.reason ? <p className="break-words text-xs text-muted-foreground">{action.reason}</p> : null}
+                {action.command ? <p className="break-all font-mono text-xs text-muted-foreground">{action.command}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {preview.warnings.length > 0 ? (
+        <div>
+          <h3 className="font-semibold">Preview notes</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-5 text-muted-foreground">
+            {preview.warnings.map((warning) => <li key={warning} className="break-words">{warning}</li>)}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function PathList({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div>
+      <p className="font-medium">{title}</p>
+      <ul className="mt-1 space-y-1 font-mono text-xs leading-5 text-muted-foreground">
+        {items.map((item) => <li key={item} className="break-all">{item}</li>)}
+      </ul>
     </div>
   );
 }

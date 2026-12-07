@@ -431,6 +431,7 @@ export function MissionControlShell({
     setResetConfirmText,
     resetResetDialogState
   } = useMissionControlResetState();
+  const resetPreviewRequest = useRef(0);
   const recentCreatedAgentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const agentCreationWarningTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const [gatewayDraft, setGatewayDraft] = useState(() => resolveGatewayDraft(initialSnapshot));
@@ -3708,6 +3709,7 @@ export function MissionControlShell({
   };
 
   const loadResetPreview = async (target: ResetTarget) => {
+    const requestId = ++resetPreviewRequest.current;
     setResetPreviewState("loading");
     setResetPreview(null);
     setResetPreviewError(null);
@@ -3734,11 +3736,13 @@ export function MissionControlShell({
         throw new Error(result?.error || "Reset preview could not be loaded.");
       }
 
+      if (requestId !== resetPreviewRequest.current) return;
       setResetPreview(result.preview);
       setResetPlanId(result.confirmation.planId);
       setResetConfirmationExpiresAt(result.confirmation.expiresAt);
       setResetPreviewState("ready");
     } catch (error) {
+      if (requestId !== resetPreviewRequest.current) return;
       setResetPreviewState("error");
       setResetPreviewError(error instanceof Error ? error.message : "Reset preview failed.");
     }
@@ -3938,11 +3942,13 @@ export function MissionControlShell({
       return;
     }
 
+    resetPreviewRequest.current++;
     setResetDialogTarget(null);
     resetResetDialogState();
   };
 
   const handleResetBackToSetup = () => {
+    resetPreviewRequest.current++;
     setResetDialogTarget(null);
     resetResetDialogState();
     openSetupWizard("system");

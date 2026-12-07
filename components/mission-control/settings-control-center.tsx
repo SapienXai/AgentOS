@@ -22,6 +22,7 @@ import {
   LoaderCircle,
   Microscope,
   OctagonAlert,
+  PackageX,
   RefreshCw,
   RotateCcw,
   Save,
@@ -31,7 +32,6 @@ import {
   Star,
   Target,
   TerminalSquare,
-  Trash2,
   TriangleAlert,
   Wrench,
   XCircle
@@ -176,7 +176,7 @@ const legacySettingsSections: SettingsSection[] = [
   { id: "agents", label: "Agent details", icon: Bot, group: "Workspace" },
   { id: "diagnostics", label: "Diagnostics & recovery", icon: TerminalSquare, group: "System" },
   { id: "developer", label: "Developer tooling", icon: Settings2, group: "System" },
-  { id: "danger-zone", label: "Danger Zone", icon: AlertTriangle, group: "System", destructive: true }
+  { id: "danger-zone", label: "Reset or uninstall", icon: AlertTriangle, group: "System", destructive: true }
 ];
 
 const settingsSectionGroups = ["Core", "OpenClaw", "Workspace", "System"] as const;
@@ -194,8 +194,7 @@ const relatedSettingsSections: Partial<Record<SettingsSectionId, SettingsSection
   capabilities: ["gateway", "developer"],
   models: ["general", "workspace"],
   agents: ["workspace", "models"],
-  diagnostics: ["gateway", "developer"],
-  "danger-zone": ["developer", "diagnostics"]
+  diagnostics: ["gateway", "developer"]
 };
 
 export function SettingsControlCenter(
@@ -1374,17 +1373,21 @@ export function SettingsControlCenter(
         >
           <div className="mx-auto max-w-[1320px] space-y-4 sm:space-y-5">
             <header className="flex flex-col gap-2">
-              <Link href="/settings#advanced" scroll={false} onClick={(event) => { event.preventDefault(); selectSettingsSection("advanced"); }} className={cn("w-fit text-xs font-medium", surfaceTheme === "light" ? "text-primary" : "text-primary")}>← Back to simplified settings</Link>
+              <Link href="/settings#advanced" scroll={false} onClick={(event) => { event.preventDefault(); selectSettingsSection("advanced"); }} className={cn("w-fit text-xs font-medium", surfaceTheme === "light" ? "text-primary" : "text-primary")}>← Back to settings</Link>
               <h1 className={cn("font-display text-[1.45rem] leading-tight sm:text-[1.85rem]", surfaceTheme === "light" ? "text-[#1f1712]" : "text-slate-50")}>
-                Advanced settings
+                {renderedActiveSection === "danger-zone" ? "Reset or uninstall" : "Advanced settings"}
               </h1>
-              <div className="flex flex-wrap items-center gap-2">
-                <OperatorTruthBadge projection={operatorRuntime} surfaceTheme={surfaceTheme} compact />
-                <OperatorScopeFreshness projection={operatorRuntime} compact />
-              </div>
-              <p className={cn("max-w-2xl text-sm leading-6", mutedTextClassName(surfaceTheme))}>
-                Low-level OpenClaw controls, diagnostics, and compatibility tooling.
-              </p>
+              {renderedActiveSection !== "danger-zone" ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <OperatorTruthBadge projection={operatorRuntime} surfaceTheme={surfaceTheme} compact />
+                    <OperatorScopeFreshness projection={operatorRuntime} compact />
+                  </div>
+                  <p className={cn("max-w-2xl text-sm leading-6", mutedTextClassName(surfaceTheme))}>
+                    Low-level OpenClaw controls, diagnostics, and compatibility tooling.
+                  </p>
+                </>
+              ) : null}
             </header>
 
             <div className="grid items-start gap-5 lg:grid-cols-[224px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)]">
@@ -2628,68 +2631,35 @@ export function SettingsControlCenter(
               ) : null}
 
               {renderedActiveSection === "danger-zone" ? (
-              <section id="danger-zone" className="scroll-mt-24">
-                <div
-                  className={cn(
-                    "rounded-[18px] p-4 shadow-[0_18px_44px_rgba(185,28,28,0.06)]",
-                    surfaceTheme === "light"
-                      ? "border border-red-200 bg-red-50/58"
-                      : "border border-rose-400/20 bg-rose-500/[0.08]"
-                  )}
-                >
-                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-                    <div className="flex items-start gap-3">
-                      <span
-                        className={cn(
-                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border",
-                          surfaceTheme === "light"
-                            ? "border-red-200 bg-white text-red-600"
-                            : "border-rose-300/20 bg-rose-400/10 text-rose-200"
-                        )}
-                      >
-                        <AlertTriangle className="h-4 w-4" />
-                      </span>
-                      <div>
-                        <h2 className={cn("font-display text-lg", surfaceTheme === "light" ? "text-red-700" : "text-rose-100")}>
-                          Danger Zone
-                        </h2>
-                        <p className={cn("mt-1.5 max-w-2xl text-sm leading-6", surfaceTheme === "light" ? "text-red-700/72" : "text-rose-100/80")}>
-                          These actions are destructive and cannot be undone. Confirmation is required before anything runs.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2 md:min-w-[340px]">
-                      <Button
-                        type="button"
-                        variant="destructive"
-                        onClick={() => onOpenResetDialog("mission-control")}
-                        className="h-9 rounded-full bg-red-600 text-xs text-white hover:bg-red-500"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Reset AgentOS
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => onOpenResetDialog("full-uninstall")}
-                        className={cn(
-                          "h-9 rounded-full text-xs",
-                          surfaceTheme === "light"
-                            ? "border-red-200 bg-white text-red-700 hover:bg-red-50"
-                            : "border-rose-300/20 bg-[#121d2d] text-rose-100 hover:bg-[#182538]"
-                        )}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Full uninstall
-                      </Button>
-                    </div>
+                <section id="danger-zone" aria-label="Installation actions" className="scroll-mt-24">
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <InstallationAction
+                      icon={RotateCcw}
+                      title="Reset AgentOS"
+                      description="Clear AgentOS settings and managed data to start over."
+                      scope="Keeps AgentOS and OpenClaw installed"
+                      reviewLabel="Review reset"
+                      onReview={() => onOpenResetDialog("mission-control")}
+                    />
+                    <InstallationAction
+                      icon={PackageX}
+                      title="Full uninstall"
+                      description="Remove this installation so you can reinstall from scratch."
+                      scope="Stops OpenClaw and clears its local state"
+                      reviewLabel="Review uninstall"
+                      onReview={() => onOpenResetDialog("full-uninstall")}
+                    />
                   </div>
-                </div>
-              </section>
+                  <p className="mt-4 flex items-start gap-2 px-1 text-xs leading-5 text-muted-foreground">
+                    <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                    Both options show what will be removed or kept before you confirm.
+                  </p>
+                </section>
               ) : null}
               </div>
             </div>
           </section>
+            {renderedActiveSection !== "danger-zone" ? (
             <div className="hidden gap-4 xl:grid xl:grid-cols-3">
               <Card title="Context" icon={activeSectionConfig.icon} surfaceTheme={surfaceTheme}>
                 <InfoRows
@@ -2759,12 +2729,46 @@ export function SettingsControlCenter(
                 />
               </Card>
             </div>
+            ) : null}
               </div>
             </div>
           </div>
         </section>
       </main>
     </>
+  );
+}
+
+function InstallationAction({
+  icon: Icon,
+  title,
+  description,
+  scope,
+  reviewLabel,
+  onReview
+}: {
+  icon: LucideIcon;
+  title: string;
+  description: string;
+  scope: string;
+  reviewLabel: string;
+  onReview: () => void;
+}) {
+  return (
+    <article className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5 sm:p-6">
+      <span className="grid size-11 place-items-center rounded-xl bg-muted text-foreground">
+        <Icon aria-hidden="true" className="size-5" />
+      </span>
+      <h2 className="mt-4 font-display text-xl font-semibold tracking-tight">{title}</h2>
+      <p className="mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">{description}</p>
+      <div className="mt-auto pt-5">
+        <p className="border-t border-border pt-4 text-xs font-medium leading-5 text-foreground">{scope}</p>
+        <Button variant="secondary" className="mt-3 min-h-11 w-full justify-between gap-3 rounded-lg px-3.5 shadow-none" onClick={onReview}>
+          {reviewLabel}
+          <ChevronRight aria-hidden="true" className="size-4 text-muted-foreground" />
+        </Button>
+      </div>
+    </article>
   );
 }
 

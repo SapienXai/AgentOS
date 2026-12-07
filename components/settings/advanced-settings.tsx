@@ -14,7 +14,7 @@ const advancedLinks = [
   { id: "update-management", href: "/updates", label: "Update management", description: "Open the canonical Updates surface for normal update flows.", icon: Database },
   { id: "runtime-jobs", href: "/operations", label: "Automations", description: "Manage schedules and inspect OpenClaw run history.", icon: CalendarClock },
   { id: "raw-files", href: "/files", label: "Managed files", description: "Browse native workspace context and output files.", icon: Database },
-  { id: "reset-or-uninstall", hash: "danger-zone", label: "Reset or uninstall", description: "Destructive actions with explicit confirmation.", icon: AlertTriangle }
+  { id: "reset-or-uninstall", hash: "danger-zone", label: "Reset or uninstall", description: "Start fresh or remove this installation.", icon: AlertTriangle }
 ] as const;
 
 export function AdvancedSettings({ surfaceTheme, onOpenAdvancedSection }: Pick<SettingsPageProps, "surfaceTheme" | "onOpenAdvancedSection">) {

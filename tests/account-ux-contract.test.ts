@@ -71,13 +71,15 @@ test("destructive reset surfaces keep impact visible and technical detail collap
   const dialog = await readFile(path.join(rootDir, "components/mission-control/reset-dialog.tsx"), "utf8");
   const shell = await readFile(path.join(rootDir, "components/mission-control/mission-control-shell.tsx"), "utf8");
 
-  assert.match(dialog, /label="Will remove"/);
-  assert.match(dialog, /label="Will preserve"/);
-  assert.match(dialog, /<span>Review details<\/span>/);
+  assert.match(dialog, /<MissionControlDialogShell/);
+  assert.match(dialog, /\bRemoved\b/);
+  assert.match(dialog, /\bKept\b/);
+  assert.match(dialog, /<Disclosure title="Review details">/);
   assert.match(dialog, /target === "full-uninstall" \? "UNINSTALL" : "RESET"/);
-  assert.match(dialog, /Type \{expectedConfirmation\} to continue/);
-  assert.match(dialog, /<details className="mt-3 rounded-xl border border-current\/10/);
-  assert.match(dialog, /function ResetProgress/);
+  assert.match(dialog, /confirmText\.trim\(\) === expectedConfirmation/);
+  assert.match(dialog, /nativePlanReady && !expired/);
+  assert.match(dialog, /<Disclosure title="Operation log">/);
+  assert.match(dialog, /showCloseButton=\{!isExecuting\}/);
   assert.match(shell, /isExpectedRuntimeShutdownError/);
   assert.match(shell, /Uninstall finishing\. AgentOS is closing/);
   assert.match(shell, /OpenClaw could not be found\./);
