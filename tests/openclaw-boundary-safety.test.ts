@@ -950,6 +950,7 @@ test("model onboarding verifies delayed default model writes before surfacing Ga
 
 test("full uninstall reset reopens onboarding at system setup", () => {
   const source = readFileSync(path.join(rootDir, "components/mission-control/mission-control-shell.tsx"), "utf8");
+  const dialog = readFileSync(path.join(rootDir, "components/mission-control/reset-dialog.tsx"), "utf8");
 
   assert.match(source, /const \[requiresFreshInstallSystemSetup, setRequiresFreshInstallSystemSetup\] = useState\(false\);/);
   assert.match(source, /const effectiveOnboardingStage = resolveEffectiveWizardStage/);
@@ -957,19 +958,11 @@ test("full uninstall reset reopens onboarding at system setup", () => {
   assert.match(source, /stage=\{effectiveOnboardingStage\}/);
   assert.match(source, /systemSetupRequired=\{requiresFreshInstallSystemSetup\}/);
 
-  const runResetIndex = source.indexOf("const runReset = async () => {");
-  const successIndex = source.indexOf("if (event.ok)", runResetIndex);
-  const onboardingResetIndex = source.indexOf("resetFreshInstallOnboardingState();", successIndex);
-  const directPendingIndex = source.indexOf("setRequiresFreshInstallSystemSetup(true);", runResetIndex);
-  const runningIndex = source.indexOf('setResetRunState("running");', runResetIndex);
-  assert.equal(
-    runResetIndex >= 0 &&
-      runningIndex > runResetIndex &&
-      successIndex > runningIndex &&
-      onboardingResetIndex > successIndex &&
-      (directPendingIndex === -1 || directPendingIndex > successIndex),
-    true
-  );
+  assert.match(source, /setResetOnboardingReady\(event\.onboardingReady === true\);/);
+  assert.match(dialog, /if \(!open \|\| target !== "full-uninstall" \|\| !onboardingReady \|\| recovery\) return;/);
+  assert.match(dialog, /const enterSetup = useEffectEvent\(onBackToSetup\);/);
+  const resetRun = source.slice(source.indexOf("const runReset = async"), source.indexOf("const handleResetBackToSetup"));
+  assert.doesNotMatch(resetRun, /setRequiresFreshInstallSystemSetup\(true\)/);
 });
 
 test("system setup starts Gateway before requesting a full readiness snapshot", () => {

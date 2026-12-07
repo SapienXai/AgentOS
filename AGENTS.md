@@ -78,6 +78,7 @@ If the task touches OpenClaw, releases, npm publishing, GitHub releases, auth, a
 - Make mobile behavior, safe areas, keyboard access, focus, contrast, motion, and touch reachability intentional for every meaningful flow.
 - Prefer clear operator visibility over decorative UI and use semantic tokens before recurring local colors.
 - AgentOS UI should help users understand what agents are doing, what OpenClaw is doing, what failed, what needs approval, and what can be recovered.
+- Use the Full Uninstall scene as a reference for meaningful UI moments. Give the next action or state clear visual priority, tie motion to real progress, and verify new or redesigned surfaces in light and dark themes.
 - Do not add visual complexity that hides runtime state or broken behavior.
 - Detailed UI architecture, state vocabulary, canonical patterns, and decision-record guidance live in `skills/agentos-ui-ux/SKILL.md`.
 

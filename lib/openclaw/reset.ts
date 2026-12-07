@@ -2,7 +2,7 @@ import "server-only";
 
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { lstat, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -10,9 +10,12 @@ import { promisify } from "node:util";
 import { clearMissionControlCaches, deleteAgent, deleteWorkspaceProject, getMissionControlSnapshot } from "@/lib/agentos/control-plane";
 import { listAgentOsRuntimeCleanupPaths, removeAgentOsRuntimeState } from "@/lib/agentos/runtime-cleanup";
 import { WORKSPACE_PROVISIONING_MANIFEST_RELATIVE_PATH } from "@/lib/agentos/application/workspace-provisioning-store";
-import { resetOpenClawBinCache, runOpenClaw, formatOpenClawCommand } from "@/lib/openclaw/cli";
+import { resetOpenClawBinCache, runOpenClaw, formatOpenClawCommand, resolveOpenClawBin } from "@/lib/openclaw/cli";
 import { stringifyCommandFailure } from "@/lib/openclaw/command-failure";
 import { resolveOpenClawConfigPath, resolveOpenClawStateDir } from "@/lib/openclaw/client/gateway-state";
+import { probeLocalGatewayStatus } from "@/lib/openclaw/client/local-gateway-probe";
+import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
+import { isLoopbackHost } from "@/lib/security/local-operator";
 import {
   readWorkspaceFilesystemOwnership,
   resolveWorkspaceFilesystemOwnership,
@@ -82,12 +85,14 @@ export type ResetExecutionDependencies = {
   runAgentOsCleanup?: (preview: ResetPreview, emit: ResetEventEmitter, env: NodeJS.ProcessEnv) => Promise<void>;
   detectPackageActions?: typeof detectPackageActions;
   schedulePackageRemoval?: typeof scheduleBackgroundPackageRemoval;
+  verifyLocalOpenClawRemoved?: typeof verifyLocalOpenClawRemoved;
 };
 
 export type ResetPreviewOptions = {
   dependencies?: ResetExecutionDependencies;
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
+  includeWorkspaceFolders?: boolean;
 };
 
 export type ResetExecutionOptions = ResetPreviewOptions & {
@@ -103,6 +108,7 @@ export type ResetExecutionResult = {
   snapshot?: MissionControlSnapshot;
   backgroundLogPath?: string;
   runtimeShutdownEligible?: boolean;
+  onboardingReady?: true;
 };
 
 class ResetOperationFailure extends Error {
@@ -125,14 +131,29 @@ export async function getResetPreview(
     force: true,
     includeHidden: true
   });
-  const workspaces = await buildResetPreviewWorkspaces(snapshot, target, env);
+  let workspaces = await buildResetPreviewWorkspaces(snapshot, target, env);
   const workspaceIds = new Set(workspaces.map((workspace) => workspace.workspaceId));
+  const includeWorkspaceFolders = target === "full-uninstall" && options.includeWorkspaceFolders === true;
   const packageActions = target === "full-uninstall"
     ? await (dependencies.detectPackageActions ?? detectPackageActions)(snapshot, env)
     : [];
-  const nativeOpenClaw = target === "full-uninstall"
-    ? await buildNativeOpenClawPlan(dependencies.runOpenClaw ?? runOpenClaw, env)
+  const runner = dependencies.runOpenClaw ?? runOpenClaw;
+  const verifyRemoval = resolveRemovalVerifier(dependencies);
+  let nativeOpenClaw = target === "full-uninstall"
+    ? await buildNativeOpenClawPlan(runner, env, includeWorkspaceFolders, Boolean(dependencies.runOpenClaw), verifyRemoval)
     : null;
+  if (includeWorkspaceFolders && nativeOpenClaw && nativeOpenClaw.status !== "blocked") {
+    try {
+      workspaces = await bindWorkspaceRemoval(workspaces, nativeOpenClaw.workspacePaths ?? [], env);
+    } catch (error) {
+      nativeOpenClaw = {
+        ...nativeOpenClaw,
+        status: "blocked",
+        failureClass: "ownership-safety-failed",
+        reason: safeErrorDetail(error)
+      };
+    }
+  }
   const summary = {
     deleteFolderCount: workspaces.filter((workspace) => workspace.action === "delete-folder").length,
     metadataOnlyCount: workspaces.filter((workspace) => workspace.action === "clean-integration").length,
@@ -151,6 +172,7 @@ export async function getResetPreview(
   return {
     target,
     generatedAt: (options.now ?? (() => new Date()))().toISOString(),
+    ...(includeWorkspaceFolders ? { includeWorkspaceFolders } : {}),
     summary,
     workspaces,
     missionControlPaths: resolveMissionControlResetPaths(target),
@@ -187,10 +209,26 @@ export async function executeReset(
   });
 
   if (target === "full-uninstall") {
+    if (preview.includeWorkspaceFolders && preview.nativeOpenClaw?.status !== "blocked") {
+      try {
+        for (const workspace of preview.workspaces) {
+          if (workspace.deletion) await verifyConfirmedWorkspaceFolder(workspace, env);
+        }
+      } catch (error) {
+        return finishResetFailure({
+          target, status: "failed", failureClass: "ownership-safety-failed",
+          message: safeErrorDetail(error), emit
+        });
+      }
+    }
     const nativeResult = await runOpenClawNativeTeardown(
       preview.nativeOpenClaw,
       dependencies.runOpenClaw ?? runOpenClaw,
-      emit
+      emit,
+      env,
+      Boolean(dependencies.runOpenClaw),
+      preview.includeWorkspaceFolders ? preview.workspaces : [],
+      resolveRemovalVerifier(dependencies)
     );
 
     if (!nativeResult.ok) {
@@ -199,7 +237,7 @@ export async function executeReset(
         target,
         status: "failed",
         failureClass: nativeResult.failureClass,
-        message: `Full uninstall stopped because OpenClaw native teardown could not be completed. AgentOS did not mutate OpenClaw state; retry after recovery.${detail}`,
+        message: `Full uninstall stopped because OpenClaw native teardown could not be completed. AgentOS did not mutate OpenClaw state directly. The native command may have removed some items.${detail}`,
         emit
       });
     }
@@ -221,6 +259,7 @@ export async function executeReset(
   let failureClass: ResetFailureClass | undefined;
   let backgroundLogPath: string | undefined;
   let runtimeShutdownEligible = false;
+  let manualPackageCleanupRequired = false;
 
   if (target === "full-uninstall") {
     try {
@@ -239,7 +278,7 @@ export async function executeReset(
       });
     }
 
-    runtimeShutdownEligible = true;
+    runtimeShutdownEligible = !preview.packageActions.some((action) => action.sourceCheckout);
 
     await emit({
       type: "status",
@@ -273,6 +312,7 @@ export async function executeReset(
     }
 
     if (manualActions.length > 0) {
+      manualPackageCleanupRequired = true;
       operationStatus = "partial";
       failureClass = "partial";
       await emit({
@@ -285,7 +325,7 @@ export async function executeReset(
   await emit({
     type: "status",
     phase: "refreshing",
-    message: "Refreshing the AgentOS snapshot..."
+    message: target === "full-uninstall" ? "Clearing cached installation state..." : "Refreshing the AgentOS snapshot..."
   });
 
   try {
@@ -303,22 +343,23 @@ export async function executeReset(
   }
 
   let snapshot: MissionControlSnapshot | undefined;
-  try {
-    snapshot = await (dependencies.getMissionControlSnapshot ?? getMissionControlSnapshot)({
-      force: true,
-      loadProfile: target === "full-uninstall" ? "system" : "interactive"
-    });
-  } catch (error) {
-    operationStatus = "partial";
-    failureClass = "partial";
-    await emit({
-      type: "log",
-      text: `Snapshot refresh could not be completed: ${safeErrorDetail(error)}`
-    });
+  if (target === "mission-control") {
+    try {
+      snapshot = await (dependencies.getMissionControlSnapshot ?? getMissionControlSnapshot)({ force: true });
+    } catch (error) {
+      operationStatus = "partial";
+      failureClass = "partial";
+      await emit({
+        type: "log",
+        text: `Snapshot refresh could not be completed: ${safeErrorDetail(error)}`
+      });
+    }
   }
 
   const message = operationStatus === "partial"
-    ? "The reset completed only partially. Review the cleanup log and recovery guidance."
+    ? manualPackageCleanupRequired
+      ? "Local data was removed. Package or source checkout removal needs a manual step."
+      : "Some cleanup steps need attention. Review the operation log."
     : target === "mission-control"
       ? "AgentOS reset completed."
       : operationStatus === "scheduled"
@@ -341,8 +382,9 @@ export async function executeReset(
     ...(failureClass ? { failureClass } : {}),
     message,
     snapshot,
+    ...(target === "full-uninstall" && !runtimeShutdownEligible ? { onboardingReady: true as const } : {}),
     ...(backgroundLogPath ? { backgroundLogPath } : {}),
-    ...(runtimeShutdownEligible ? { runtimeShutdownEligible: true } : {})
+    ...(runtimeShutdownEligible && (operationStatus !== "partial" || backgroundLogPath) ? { runtimeShutdownEligible: true } : {})
   };
 }
 
@@ -507,6 +549,7 @@ async function runAgentOsCleanup(preview: ResetPreview, emit: ResetEventEmitter,
   const fullUninstall = preview.target === "full-uninstall";
   for (const workspace of preview.workspaces) {
     if (workspace.action === "delete-folder") {
+      if (workspace.deletion?.kind === "native" && fullUninstall) continue;
       if (!fullUninstall) {
         const result = await deleteWorkspaceProject({ workspaceId: workspace.workspaceId });
         if (result.outcome !== "ready" || result.nativeConfirmed !== true) {
@@ -517,7 +560,15 @@ async function runAgentOsCleanup(preview: ResetPreview, emit: ResetEventEmitter,
         }
       }
 
-      await removeManagedWorkspaceFolder(workspace, emit, env);
+      if (workspace.deletion?.kind === "confirmed" && fullUninstall) {
+        await verifyConfirmedWorkspaceFolder(workspace, env);
+        if (workspace.deletion.identity !== "absent") {
+          await rm(workspace.path, { recursive: true, force: false });
+          await emit({ type: "log", text: `Removed confirmed workspace folder: ${workspace.path}` });
+        }
+      } else {
+        await removeManagedWorkspaceFolder(workspace, emit, env);
+      }
       continue;
     }
 
@@ -706,8 +757,16 @@ async function removeMissionControlState(target: ResetTarget, emit: ResetEventEm
 async function runOpenClawNativeTeardown(
   plan: ResetNativeOpenClawPlan | null,
   runner: typeof runOpenClaw,
-  emit: ResetEventEmitter
+  emit: ResetEventEmitter,
+  env: NodeJS.ProcessEnv,
+  injectedRunner: boolean,
+  confirmedWorkspaces: ResetPreviewWorkspace[],
+  verifyRemoval: typeof verifyLocalOpenClawRemoved
 ) {
+  if (plan?.status === "not-required" && await verifyRemoval(plan.statePaths, env)) {
+    await emit({ type: "log", text: "OpenClaw was already removed from this machine." });
+    return { ok: true as const };
+  }
   if (!plan || plan.status !== "ready") {
     return {
       ok: false as const,
@@ -722,7 +781,22 @@ async function runOpenClawNativeTeardown(
     message: "Checking the native OpenClaw service, state, and macOS app teardown plan..."
   });
   try {
-    const preflight = await runner(plan.preflightArgs, { timeoutMs: nativeOpenClawPreflightTimeoutMs });
+    const command = await resolveUninstallExecutable(env, injectedRunner);
+    if (!injectedRunner && plan.command !== command) {
+      throw new ResetOperationFailure("The OpenClaw installation changed. Review a new uninstall plan.", "ownership-safety-failed");
+    }
+    const commandOptions = { timeoutMs: nativeOpenClawPreflightTimeoutMs, executable: command };
+    const preflight = await runner(plan.preflightArgs, commandOptions);
+    if (plan.workspacePaths) {
+      const baseline = await runner([...openClawNativeUninstallArgs, "--dry-run"], commandOptions);
+      const currentPaths = nativeWorkspaceRemovalPaths(baseline.stdout, preflight.stdout, plan.statePaths[0]);
+      if (JSON.stringify(plan.workspacePaths) !== JSON.stringify(currentPaths)) {
+        throw new ResetOperationFailure("The OpenClaw workspace list changed. Review a new uninstall plan.", "ownership-safety-failed");
+      }
+    }
+    for (const workspace of confirmedWorkspaces) {
+      if (workspace.deletion) await verifyConfirmedWorkspaceFolder(workspace, env);
+    }
     await emitCommandOutput(preflight.stdout, emit);
     await emitCommandOutput(preflight.stderr, emit);
   } catch (error) {
@@ -735,43 +809,70 @@ async function runOpenClawNativeTeardown(
     message: "Running OpenClaw's native service, state, and macOS app teardown..."
   });
   try {
-    const result = await runner(plan.args, { timeoutMs: nativeOpenClawTimeoutMs });
+    const result = await runner(plan.args, {
+      timeoutMs: nativeOpenClawTimeoutMs,
+      executable: injectedRunner ? undefined : plan.command,
+      // Native command output is streamed to the operator. A file logger can recreate the removed state directory.
+      disableFileLogging: true
+    });
     await emitCommandOutput(result.stdout, emit);
     await emitCommandOutput(result.stderr, emit);
     return { ok: true as const };
   } catch (error) {
-    return nativeFailure(error);
+    const failure = nativeFailure(error);
+    if (plan.workspacePaths && await verifyRemoval([...plan.statePaths, ...plan.workspacePaths], env)) {
+      await emit({ type: "log", text: `OpenClaw reported an error after removal. Verified that the local service and all planned native paths are gone. ${failure.detail}` });
+      return { ok: true as const };
+    }
+    return failure;
   }
 }
 
 function nativeFailure(error: unknown) {
+  const detail = stringifyCommandFailure(error).split(/\r?\n/).find((line) =>
+    /exclusive state ownership|active (?:state lock|lock directory)|owns this state directory|workspace configuration could not be resolved|gateway (?:stop|uninstall|service check) failed/i.test(line)
+  );
   return {
     ok: false as const,
-    failureClass: classifyOpenClawUninstallFailure(error),
-    detail: safeErrorDetail(error)
+    failureClass: error instanceof ResetOperationFailure ? error.failureClass : classifyOpenClawUninstallFailure(error),
+    detail: detail?.trim().slice(0, 360) || safeErrorDetail(error)
   };
 }
 
 export function classifyOpenClawUninstallFailure(error: unknown): ResetFailureClass {
-  const detail = `${stringifyCommandFailure(error)}\n${error instanceof Error ? error.message : ""}`.toLowerCase();
+  const detail = stringifyCommandFailure(error).toLowerCase();
   if (/timed out|timeout|exceeded its timeout/.test(detail)) return "timeout";
+  if (/workspace configuration could not be resolved|exclusive state ownership|active (?:state lock|lock directory)|owns this state directory/.test(detail)) return "ownership-safety-failed";
   if (/enoent|not installed|could not be resolved|command not found|failed to start/.test(detail)) return "cli-unavailable";
   if (/unknown option|unknown command|unsupported|unrecognized option|invalid argument/.test(detail)) return "unsupported";
   if (/permission denied|eacces|eperm|not writable|operation not permitted/.test(detail)) return "permission-denied";
   if (/ownership|unmanaged|external|refus|safety/.test(detail)) return "ownership-safety-failed";
-  if (/service|gateway|stop|uninstall|launchd|systemd|unit/.test(detail)) return "service-teardown-failed";
+  if (/gateway (?:stop|uninstall|service)|stop(?:ping)? (?:the )?gateway|launchd|launchctl|systemd/.test(detail)) return "service-teardown-failed";
   if (/partial|some .* failed|could not remove/.test(detail)) return "partial";
   return "unknown";
 }
 
-async function buildNativeOpenClawPlan(runner: typeof runOpenClaw, env: NodeJS.ProcessEnv): Promise<ResetNativeOpenClawPlan> {
-  const command = env.OPENCLAW_BIN?.trim() || "openclaw";
-  const args = [...openClawNativeUninstallArgs];
+async function buildNativeOpenClawPlan(
+  runner: typeof runOpenClaw,
+  env: NodeJS.ProcessEnv,
+  includeWorkspaceFolders: boolean,
+  injectedRunner: boolean,
+  verifyRemoval: typeof verifyLocalOpenClawRemoved
+): Promise<ResetNativeOpenClawPlan> {
+  let command = env.OPENCLAW_BIN?.trim() || "openclaw";
+  const args = [...openClawNativeUninstallArgs, ...(includeWorkspaceFolders ? ["--workspace"] : [])];
   const preflightArgs = [...args, "--dry-run"];
   const statePaths = resolveOpenClawCleanupPaths(env);
 
   try {
-    await runner(preflightArgs, { timeoutMs: nativeOpenClawPreflightTimeoutMs });
+    command = await resolveUninstallExecutable(env, injectedRunner);
+    const commandOptions = { timeoutMs: nativeOpenClawPreflightTimeoutMs, executable: command };
+    const preflight = await runner(preflightArgs, commandOptions);
+    let workspacePaths: string[] | undefined;
+    if (includeWorkspaceFolders) {
+      const baseline = await runner([...openClawNativeUninstallArgs, "--dry-run"], commandOptions);
+      workspacePaths = nativeWorkspaceRemovalPaths(baseline.stdout, preflight.stdout, statePaths[0]);
+    }
     return {
       status: "ready",
       command,
@@ -779,23 +880,179 @@ async function buildNativeOpenClawPlan(runner: typeof runOpenClaw, env: NodeJS.P
       preflightCommand: formatOpenClawCommand(command, preflightArgs),
       preflightArgs,
       statePaths,
-      preservesConfiguredWorkspaces: true,
-      reason: "Native OpenClaw dry-run passed for service, state, and macOS app teardown; configured workspace folders are preserved."
+      preservesConfiguredWorkspaces: !includeWorkspaceFolders,
+      ...(workspacePaths ? { workspacePaths } : {}),
+      reason: "OpenClaw verified the removal plan."
     };
   } catch (error) {
-    const failureClass = classifyOpenClawUninstallFailure(error);
+    const failureClass = error instanceof ResetOperationFailure ? error.failureClass : classifyOpenClawUninstallFailure(error);
+    const alreadyRemoved = failureClass === "cli-unavailable" && await verifyRemoval(statePaths, env);
     return {
-      status: "blocked",
-      failureClass,
+      status: alreadyRemoved ? "not-required" : "blocked",
+      ...(alreadyRemoved ? {} : { failureClass }),
       command,
       args,
       preflightCommand: formatOpenClawCommand(command, preflightArgs),
       preflightArgs,
       statePaths,
-      preservesConfiguredWorkspaces: true,
-      reason: `Native OpenClaw preflight is blocked (${failureClass}). ${safeErrorDetail(error)}`
+      preservesConfiguredWorkspaces: !includeWorkspaceFolders,
+      reason: alreadyRemoved ? "OpenClaw is already removed. AgentOS can finish the local cleanup." : safeErrorDetail(error)
     };
   }
+}
+
+function resolveRemovalVerifier(dependencies: ResetExecutionDependencies) {
+  return dependencies.verifyLocalOpenClawRemoved ?? (dependencies.runOpenClaw ? async () => false : verifyLocalOpenClawRemoved);
+}
+
+async function verifyLocalOpenClawRemoved(paths: string[], env: NodeJS.ProcessEnv) {
+  if (process.platform !== "darwin" || typeof process.getuid !== "function") return false;
+  const endpoint = URL.parse(resolveGatewayUrl());
+  if (!endpoint || !isLoopbackHost(endpoint.host) || endpoint.protocol !== "ws:" || endpoint.username ||
+      endpoint.password || endpoint.pathname !== "/" || endpoint.search || endpoint.hash) return false;
+  const profile = env.OPENCLAW_PROFILE?.trim();
+  const label = env.OPENCLAW_LAUNCHD_LABEL?.trim() ||
+    (!profile || profile.toLowerCase() === "default" ? "ai.openclaw.gateway" : `ai.openclaw.${profile}`);
+  if (!/^[\w.-]+$/.test(label)) return false;
+  const home = os.homedir();
+  const artifacts = [
+    ...paths,
+    path.join(home, "Library", "LaunchAgents", `${label}.plist`),
+    "/Applications/OpenClaw.app",
+    path.join(home, "Applications", "OpenClaw.app")
+  ];
+  const stateRoot = resolveOpenClawStateDir(env);
+  const absent = await Promise.all(artifacts.map(async (entry) => {
+    try {
+      const info = await lstat(entry);
+      // Probes can recreate the empty state root after native removal.
+      return entry === stateRoot && info.isDirectory() && (await readdir(entry)).length === 0;
+    } catch (error) {
+      return isNodeError(error, "ENOENT");
+    }
+  }));
+  if (!absent.every(Boolean)) return false;
+  const serviceAbsent = await execFileAsync("/bin/launchctl", ["print", `gui/${process.getuid()}/${label}`], { timeout: 1500 })
+    .then(() => false, (error: unknown) => isRecord(error) && error.code === 113);
+  if (!serviceAbsent) return false;
+  const listeners = await Promise.all([
+    probeLocalGatewayStatus(),
+    probeLocalGatewayStatus(18789)
+  ]).catch(() => null);
+  return Boolean(listeners && listeners.every((listener) => listener === null));
+}
+
+async function resolveUninstallExecutable(env: NodeJS.ProcessEnv, injectedRunner: boolean) {
+  if (injectedRunner) return env.OPENCLAW_BIN?.trim() || "openclaw";
+
+  // The managed Gateway release can advance while the standalone CLI shim stays on the old package.
+  const managedRoot = path.join(resolveOpenClawStateDir(env), "git-install");
+  const launcher = path.join(managedRoot, "openclaw-launcher.mjs");
+  try {
+    const launcherStat = await lstat(launcher);
+    const activeRelease = await realpath(path.join(managedRoot, "openclaw"));
+    const releasesRoot = await realpath(path.join(managedRoot, "releases"));
+    if (launcherStat.isFile() && (process.platform === "win32" || (launcherStat.mode & 0o100) !== 0) &&
+        activeRelease !== releasesRoot && isPathWithin(releasesRoot, activeRelease)) {
+      return launcher;
+    }
+  } catch (error) {
+    if (!isNodeError(error, "ENOENT")) throw error;
+  }
+  return resolveOpenClawBin();
+}
+
+function nativeWorkspaceRemovalPaths(baseline: string, selected: string, stateRoot: string) {
+  // The native CLI reports each planned deletion on its own dry-run line.
+  function readPaths(output: string) {
+    return output.split(/\r?\n/).flatMap((line) => {
+      const removal = line.trim().match(/^\[dry-run\] remove (.+)$/)?.[1];
+      if (!removal) return [];
+      const expanded = removal.startsWith("~/") ? path.join(os.homedir(), removal.slice(2)) : removal;
+      if (!path.isAbsolute(expanded)) return [];
+      const state = path.resolve(stateRoot);
+      return [expanded.startsWith(`${state} preserving `) ? state : path.resolve(expanded)];
+    });
+  }
+  const ordinaryPaths = new Set(readPaths(baseline));
+  const selectedPaths = readPaths(selected);
+  if (!ordinaryPaths.has(path.resolve(stateRoot)) || !selectedPaths.includes(path.resolve(stateRoot))) {
+    throw new ResetOperationFailure("OpenClaw could not list its workspace removal paths.", "unsupported");
+  }
+  return [...new Set(selectedPaths.filter((entry) => !ordinaryPaths.has(entry)))].sort();
+}
+
+async function bindWorkspaceRemoval(
+  workspaces: ResetPreviewWorkspace[],
+  nativePaths: string[],
+  env: NodeJS.ProcessEnv
+): Promise<ResetPreviewWorkspace[]> {
+  const byPath = new Map(workspaces.map((workspace) => [path.resolve(workspace.path), workspace]));
+  const native = new Set(nativePaths);
+  for (const workspacePath of native) {
+    if (byPath.has(workspacePath)) continue;
+    byPath.set(workspacePath, {
+      workspaceId: `native:${workspacePath}`, name: path.basename(workspacePath), path: workspacePath,
+      sourceMode: null, ownership: "OPENCLAW_OWNED", action: "delete-folder",
+      integrationPaths: [], agentCount: 0, runtimeCount: 0, liveAgentCount: 0, reasons: []
+    });
+  }
+  return Promise.all([...byPath].map(async ([workspacePath, workspace]) => {
+    const kind = native.has(workspacePath) ? "native" : "confirmed";
+    const identity = await confirmedWorkspaceIdentity(workspacePath, kind, env);
+    return {
+      ...workspace, action: "delete-folder", deletion: { kind, identity }, integrationPaths: [],
+      reasons: [kind === "native" ? "Included in the OpenClaw removal plan." : "Included in this confirmed workspace cleanup."]
+    };
+  }));
+}
+
+async function verifyConfirmedWorkspaceFolder(workspace: ResetPreviewWorkspace, env: NodeJS.ProcessEnv) {
+  const deletion = workspace.deletion;
+  if (!deletion || deletion.identity !== await confirmedWorkspaceIdentity(workspace.path, deletion.kind, env)) {
+    throw new ResetOperationFailure(
+      `Workspace folder changed: ${workspace.name}. Review the uninstall plan again.`, "ownership-safety-failed"
+    );
+  }
+}
+
+async function confirmedWorkspaceIdentity(
+  workspacePath: string,
+  kind: NonNullable<ResetPreviewWorkspace["deletion"]>["kind"],
+  env: NodeJS.ProcessEnv
+) {
+  const resolveExisting = (entry: string) =>
+    realpath(entry).catch((error) => {
+      if (isNodeError(error, "ENOENT")) return path.resolve(entry);
+      throw error;
+    });
+  const stat = await lstat(workspacePath, { bigint: true }).catch((error) => {
+    if (isNodeError(error, "ENOENT")) return null;
+    throw error;
+  });
+  const resolved = await resolveExisting(workspacePath);
+  const [home, cwd, runtimeRoot, stateRoot, missionRoot] = await Promise.all(
+    [os.homedir(), process.cwd(), resolveAgentOsRuntimeDir(env), resolveOpenClawStateDir(env), missionControlRootPath].map(resolveExisting)
+  );
+  const systemRoot = path.parse(resolved).root;
+  const relative = path.relative(systemRoot, resolved).split(path.sep);
+  const protectedTopLevel = ["system", "library", "applications", "windows", "program files", "program files (x86)", "bin", "etc", "usr", "sbin"];
+  const topLevel = relative[0] === "private" ? relative[1] : relative[0];
+  const withinHome = path.relative(home, resolved).split(path.sep)[0];
+  const standardUserFolders = ["desktop", "documents", "downloads", "movies", "music", "pictures", "public"];
+  const blocked =
+    relative.length < 2 || protectedTopLevel.includes(topLevel?.toLowerCase() ?? "") ||
+    (isPathWithin(home, resolved) && ["library", "applications"].includes(withinHome.toLowerCase())) ||
+    (path.dirname(resolved) === home && standardUserFolders.includes(path.basename(resolved).toLowerCase())) ||
+    [home, cwd, runtimeRoot, stateRoot, missionRoot].some((root) => isPathWithin(resolved, root)) ||
+    [cwd, runtimeRoot, missionRoot].some((root) => isPathWithin(root, resolved)) ||
+    (kind !== "native" && isPathWithin(stateRoot, resolved)) ||
+    (!isPathWithin(stateRoot, resolved) && relative.some((part) => part.startsWith("."))) ||
+    (stat !== null && (!stat.isDirectory() || stat.isSymbolicLink()));
+  if (blocked) {
+    throw new ResetOperationFailure(`Protected workspace path: ${workspacePath}`, "ownership-safety-failed");
+  }
+  return stat ? `${resolved}: ${stat.dev}:${stat.ino}` : "absent";
 }
 
 async function emitCommandOutput(text: string, emit: ResetEventEmitter) {
@@ -859,7 +1116,7 @@ async function detectPackageActions(snapshot: MissionControlSnapshot, env: NodeJ
   return actions;
 }
 
-async function detectAgentOsCleanupAction(preferredManagers: string[], env: NodeJS.ProcessEnv) {
+async function detectAgentOsCleanupAction(preferredManagers: string[], env: NodeJS.ProcessEnv): Promise<ResetPreviewPackageAction> {
   const globalPackageAction = await detectGlobalPackageAction("@sapienx/agentos", preferredManagers, true);
   if (globalPackageAction) return globalPackageAction;
 
@@ -867,11 +1124,11 @@ async function detectAgentOsCleanupAction(preferredManagers: string[], env: Node
   if (releaseAction) return releaseAction;
 
   if (await isAgentOsSourceCheckout(env)) {
-    return createPreservedInstallAction(
+    return { ...createPreservedInstallAction(
       "@sapienx/agentos",
       null,
       "AgentOS is running from a development/source checkout; the repository is preserved for manual removal."
-    );
+    ), sourceCheckout: true };
   }
 
   return createAbsentPackageAction("@sapienx/agentos", null, "No supported AgentOS global package or release installation was detected.");

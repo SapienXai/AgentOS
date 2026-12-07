@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -241,11 +241,54 @@ test("preview excludes dynamic OpenClaw state paths and plans native service/sta
   }
 });
 
+test("including workspace folders binds the native removal list and fails before teardown on a changed directory", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "agentos-workspace-removal-"));
+  const stateDir = path.join(root, "openclaw");
+  const configured = path.join(root, "native workspace");
+  const attached = path.join(root, "attached workspace");
+  const env = { ...process.env, OPENCLAW_STATE_DIR: stateDir, AGENTOS_RUNTIME_DIR: path.join(root, "agentos") };
+  const calls: string[][] = [];
+  await Promise.all([stateDir, configured, attached].map((folder) => mkdir(folder)));
+  const currentSnapshot = snapshot({
+    workspaces: [
+      { id: "native", name: "Configured", path: configured, bootstrap: { sourceMode: "empty" } },
+      { id: "attached", name: "Attached", path: attached, bootstrap: { sourceMode: "existing" } }
+    ]
+  });
+  const dependencies: ResetExecutionDependencies = {
+    getMissionControlSnapshot: async () => currentSnapshot,
+    detectPackageActions: async () => [],
+    runOpenClaw: async (args) => {
+      calls.push(args);
+      const scope = args.includes("--workspace") ? `\n[dry-run] remove ${configured}` : "";
+      return { stdout: `[dry-run] remove ${stateDir}${scope}`, stderr: "" };
+    }
+  };
+
+  try {
+    const preview = await getResetPreview("full-uninstall", { env, includeWorkspaceFolders: true, dependencies });
+    assert.equal(preview.nativeOpenClaw?.status, "ready");
+    assert.deepEqual(preview.nativeOpenClaw?.workspacePaths, [configured]);
+    assert.equal(preview.summary.deleteFolderCount, 2);
+    assert.equal(preview.summary.metadataOnlyCount, 0);
+    assert.deepEqual(preview.workspaces.map((workspace) => workspace.deletion?.kind).sort(), ["confirmed", "native"]);
+
+    await rename(configured, path.join(root, "moved workspace"));
+    await mkdir(configured);
+    const result = await executeReset("full-uninstall", { env, preview, dependencies });
+    assert.equal(result.ok, false);
+    assert.match(result.message, /Workspace folder changed/);
+    assert.equal(calls.every((args) => args.includes("--dry-run")), true);
+    await stat(attached);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("full uninstall runs native preflight and teardown, then AgentOS cleanup, runtime cleanup, and package scheduling", async () => {
   const rootPath = await mkdtemp(path.join(os.tmpdir(), "agentos-reset-order-"));
   const calls: string[] = [];
   let scheduledPids: Array<number | null> = [];
-  const currentSnapshot = snapshot();
   const preview = resetPreview({
     packageActions: [{
       packageName: "@sapienx/agentos",
@@ -260,7 +303,8 @@ test("full uninstall runs native preflight and teardown, then AgentOS cleanup, r
     }]
   });
   const dependencies: ResetExecutionDependencies = {
-    runOpenClaw: async (args) => {
+    runOpenClaw: async (args, options) => {
+      assert.equal(Boolean(options?.disableFileLogging), !args.includes("--dry-run"));
       calls.push(`openclaw:${args.join(" ")}`);
       return { stdout: "", stderr: "" };
     },
@@ -280,7 +324,9 @@ test("full uninstall runs native preflight and teardown, then AgentOS cleanup, r
     },
     clearMissionControlCaches: () => calls.push("cache"),
     resetOpenClawBinCache: () => calls.push("bin-cache"),
-    getMissionControlSnapshot: async () => currentSnapshot
+    getMissionControlSnapshot: async () => {
+      assert.fail("Full uninstall must not probe the removed installation.");
+    }
   };
 
   try {
@@ -453,12 +499,81 @@ test("native OpenClaw failure stops all AgentOS and package cleanup", async () =
   assert.deepEqual(calls, ["native"]);
 });
 
+test("native command failure opens setup only after reconciling the whole approved removal", async () => {
+  const statePath = "/private/tmp/openclaw-reset-test-state";
+  const workspacePath = "/private/tmp/openclaw-reset-test-workspace";
+  const preview = resetPreview({
+    packageActions: [{
+      packageName: "@sapienx/agentos",
+      manager: null,
+      command: null,
+      removalMode: "none",
+      required: true,
+      detected: false,
+      sourceCheckout: true,
+      reason: "Source checkout"
+    }]
+  });
+  assert.ok(preview.nativeOpenClaw);
+  preview.nativeOpenClaw.statePaths = [statePath];
+  preview.nativeOpenClaw.workspacePaths = [workspacePath];
+  preview.nativeOpenClaw.preflightArgs = [...preview.nativeOpenClaw.preflightArgs, "--workspace"];
+
+  for (const removed of [true, false]) {
+    const checked: string[][] = [];
+    let cleaned = false;
+    const result = await executeReset("full-uninstall", {
+      preview,
+      dependencies: {
+        runOpenClaw: async (args) => {
+          if (!args.includes("--dry-run")) throw new Error("Gateway uninstall failed after cleanup");
+          return {
+            stdout: `[dry-run] remove ${statePath}${args.includes("--workspace") ? `\n[dry-run] remove ${workspacePath}` : ""}`,
+            stderr: ""
+          };
+        },
+        verifyLocalOpenClawRemoved: async (paths) => {
+          checked.push(paths);
+          return removed;
+        },
+        runAgentOsCleanup: async () => { cleaned = true; },
+        removeAgentOsRuntimeState: async () => [],
+        clearMissionControlCaches: () => {},
+        resetOpenClawBinCache: () => {}
+      }
+    });
+    assert.deepEqual(checked, [[statePath, workspacePath]]);
+    assert.equal(cleaned, removed);
+    assert.equal(result.status, removed ? "partial" : "failed");
+    assert.equal(result.onboardingReady, removed ? true : undefined);
+    assert.equal(result.runtimeShutdownEligible, undefined);
+  }
+});
+
+test("missing CLI allows remaining cleanup only while the local native installation is confirmed absent", async () => {
+  let removed = true;
+  const dependencies: ResetExecutionDependencies = {
+    getMissionControlSnapshot: async () => snapshot(),
+    detectPackageActions: async () => [],
+    runOpenClaw: async () => { throw new Error("spawn openclaw ENOENT"); },
+    verifyLocalOpenClawRemoved: async () => removed,
+    runAgentOsCleanup: async () => { assert.fail("AgentOS cleanup must wait for a new preview."); }
+  };
+  const preview = await getResetPreview("full-uninstall", { includeWorkspaceFolders: true, dependencies });
+  assert.equal(preview.nativeOpenClaw?.status, "not-required");
+  removed = false;
+  const result = await executeReset("full-uninstall", { preview, dependencies });
+  assert.equal(result.ok, false);
+  assert.equal(result.onboardingReady, undefined);
+});
+
 test("native uninstall failure classes remain differentiated", () => {
   const cases: Array<[string, string, string]> = [
     ["cli-unavailable", "OpenClaw command failed to start: ENOENT", "cli-unavailable"],
     ["unsupported", "Unknown option --state", "unsupported"],
     ["permission", "permission denied while removing state", "permission-denied"],
     ["service", "gateway service could not be stopped", "service-teardown-failed"],
+    ["unknown", "OpenClaw command failed: openclaw uninstall --state", "unknown"],
     ["timeout", "OpenClaw command timed out after 45 seconds", "timeout"]
   ];
   for (const [, message, expected] of cases) {

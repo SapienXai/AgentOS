@@ -181,6 +181,12 @@ When reviewing UI architecture, inspect repeated panel styling, inset helpers, t
 - Keep one primary action per active region. Secondary actions should be visually quieter.
 - Keep button corners controlled and architectural. Default to `rounded-md` for standard buttons and avoid pill-like rounding unless the component has a strong semantic reason to stand out.
 
+### Product moments
+
+Use the Full Uninstall scene as a reference for visual craft in setup, progress, completion, recovery, and other meaningful transitions. Start with the one thing the user needs to understand or do. Make that action or state the visual focus, with brief copy and recognizable AgentOS imagery. Keep technical detail available where it helps someone diagnose a problem.
+
+Tie motion to real state changes. A signature transition can make a milestone memorable. Frequent actions should feel immediate, and visible states must remain legible and actionable with reduced motion. Design every new or refreshed surface for both light and dark themes, and verify desktop and mobile layouts in each theme.
+
 ### Theme-aware surfaces
 
 - Support dark and light themes intentionally. Do not rely on dark-only utility classes or broad light-theme overrides to rescue readability.

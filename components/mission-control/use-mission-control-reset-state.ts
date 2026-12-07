@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 
-import type { ResetPreview, ResetTarget } from "@/lib/agentos/contracts";
+import type { ResetPreview, ResetStreamPhase, ResetTarget } from "@/lib/agentos/contracts";
 
 export type MissionControlResetRunState = "idle" | "running" | "success" | "error";
 export type MissionControlResetPreviewState = "idle" | "loading" | "ready" | "error";
@@ -16,6 +16,8 @@ export function useMissionControlResetState() {
   const [resetPreviewError, setResetPreviewError] = useState<string | null>(null);
   const [resetRunState, setResetRunState] = useState<MissionControlResetRunState>("idle");
   const [resetStatusMessage, setResetStatusMessage] = useState<string | null>(null);
+  const [resetPhase, setResetPhase] = useState<ResetStreamPhase>("planning");
+  const [resetOnboardingReady, setResetOnboardingReady] = useState(false);
   const [resetResultMessage, setResetResultMessage] = useState<string | null>(null);
   const [resetBackgroundLogPath, setResetBackgroundLogPath] = useState<string | null>(null);
   const [resetLog, setResetLog] = useState("");
@@ -29,6 +31,8 @@ export function useMissionControlResetState() {
     setResetPreviewError(null);
     setResetRunState("idle");
     setResetStatusMessage(null);
+    setResetPhase("planning");
+    setResetOnboardingReady(false);
     setResetResultMessage(null);
     setResetBackgroundLogPath(null);
     setResetLog("");
@@ -52,6 +56,10 @@ export function useMissionControlResetState() {
     setResetRunState,
     resetStatusMessage,
     setResetStatusMessage,
+    resetPhase,
+    setResetPhase,
+    resetOnboardingReady,
+    setResetOnboardingReady,
     resetResultMessage,
     setResetResultMessage,
     resetBackgroundLogPath,

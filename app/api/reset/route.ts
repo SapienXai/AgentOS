@@ -20,7 +20,8 @@ const resetTargetSchema = z.enum(["mission-control", "full-uninstall"]);
 
 const previewRequestSchema = z.object({
   intent: z.literal("preview"),
-  target: resetTargetSchema
+  target: resetTargetSchema,
+  includeWorkspaceFolders: z.boolean().optional()
 });
 
 const executeRequestSchema = z.object({
@@ -50,7 +51,9 @@ export async function POST(request: Request) {
 
   if (previewParse.success) {
     try {
-      const preview = await getResetPreview(previewParse.data.target);
+      const preview = await getResetPreview(previewParse.data.target, {
+        includeWorkspaceFolders: previewParse.data.includeWorkspaceFolders
+      });
       const confirmation = await createResetConfirmation({
         preview,
         actor: permission.actor,
@@ -121,6 +124,9 @@ export async function POST(request: Request) {
         onEvent: send,
         preview: confirmation.preview
       });
+      if (!resetResult.ok && !resetResult.onboardingReady) {
+        console.warn(redactErrorMessage(new Error(resetResult.message), "Local removal needs attention."));
+      }
 
       await send({
         type: "done",
@@ -130,6 +136,7 @@ export async function POST(request: Request) {
         ...(resetResult.failureClass ? { failureClass: resetResult.failureClass } : {}),
         message: resetResult.message,
         snapshot: resetResult.snapshot,
+        onboardingReady: resetResult.onboardingReady,
         backgroundLogPath: resetResult.backgroundLogPath
       });
     } catch (error) {

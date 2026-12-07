@@ -1,6 +1,6 @@
 const SERVICE_WORKER = `
 const CACHE_PREFIX = "agentos-static-";
-const CACHE_NAME = CACHE_PREFIX + "v1";
+const CACHE_NAME = CACHE_PREFIX + "v2";
 const PRECACHE_URLS = [
   "/site.webmanifest",
   "/pwa/icon-192.png",
@@ -38,12 +38,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  const isStaticAsset =
-    url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/pwa/") ||
-    url.pathname === "/site.webmanifest";
-
-  if (!isStaticAsset) {
+  // Next.js owns the cache policy for its build chunks. Only the install assets are independent of a build.
+  if (!PRECACHE_URLS.includes(url.pathname)) {
     return;
   }
 

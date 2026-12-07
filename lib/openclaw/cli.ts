@@ -33,6 +33,8 @@ const commandDiagnostics: OpenClawCommandDiagnostic[] = [];
 interface CommandOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
+  executable?: string;
+  disableFileLogging?: boolean;
 }
 
 interface StreamingCommandOptions extends CommandOptions {
@@ -114,17 +116,21 @@ export async function runOpenClawStream(
   options: StreamingCommandOptions = {},
   runtimeEnvironment?: OpenClawCliRuntimeEnvironment
 ): Promise<CommandResult> {
-  const openClawBin = await resolveOpenClawBin();
+  const openClawBin = options.executable ?? await resolveOpenClawBin();
 
   return new Promise<CommandResult>((resolve, reject) => {
     const startedAtMs = Date.now();
     const startedAt = new Date(startedAtMs).toISOString();
     const commandDiagnosticId = `openclaw:${startedAtMs}:${commandDiagnosticSequence++}`;
-    const invocation = resolveOpenClawSpawnInvocation(openClawBin, args);
+    const invocation = options.executable?.endsWith(".mjs")
+      ? { command: process.execPath, args: [openClawBin, ...args] }
+      : resolveOpenClawSpawnInvocation(openClawBin, args);
+    const env = buildOpenClawEnv(runtimeEnvironment);
+    if (options.disableFileLogging) env.OPENCLAW_LOG_LEVEL = "silent";
     // turbopackIgnore: true
     const child = spawn(invocation.command, invocation.args, {
       detached: true,
-      env: buildOpenClawEnv(runtimeEnvironment),
+      env,
       windowsHide: true
     });
 

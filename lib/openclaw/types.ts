@@ -2764,6 +2764,7 @@ export interface ResetPreviewWorkspace {
   sourceMode: WorkspaceSourceMode | null;
   ownership: ResetOwnershipClass;
   action: ResetWorkspaceAction;
+  deletion?: { kind: "native" | "confirmed"; identity: string };
   integrationPaths: string[];
   agentCount: number;
   runtimeCount: number;
@@ -2782,6 +2783,7 @@ export interface ResetPreviewPackageAction {
   removalMode?: ResetPackageRemovalMode;
   required: boolean;
   detected: boolean;
+  sourceCheckout?: true;
   reason: string | null;
 }
 
@@ -2796,12 +2798,14 @@ export interface ResetNativeOpenClawPlan {
   preflightArgs: string[];
   statePaths: string[];
   preservesConfiguredWorkspaces: boolean;
+  workspacePaths?: string[];
   reason: string | null;
 }
 
 export interface ResetPreview {
   target: ResetTarget;
   generatedAt: string;
+  includeWorkspaceFolders?: boolean;
   summary: {
     deleteFolderCount: number;
     metadataOnlyCount: number;
@@ -2860,4 +2864,5 @@ export type ResetStreamEvent =
       message: string;
       snapshot?: MissionControlSnapshot;
       backgroundLogPath?: string;
+      onboardingReady?: true;
     };

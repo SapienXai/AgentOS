@@ -1,15 +1,19 @@
 "use client";
 
-import { AlertTriangle, Check, ChevronDown, FolderMinus, FolderOpen, LoaderCircle, PackageX, RotateCcw } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { AlertTriangle, Check, ChevronDown, LoaderCircle, RotateCcw } from "lucide-react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { ResetPreview, ResetTarget } from "@/lib/agentos/contracts";
+import type { ResetPreview, ResetStreamPhase, ResetTarget } from "@/lib/agentos/contracts";
+import { uninstallAccessRequired, type UninstallRecovery } from "@/lib/agentos/uninstall-recovery";
 import { cn } from "@/lib/utils";
+import { FullUninstallScene } from "./full-uninstall-scene";
+import uninstallStyles from "./full-uninstall-scene.module.css";
 
 type PreviewState = "idle" | "loading" | "ready" | "error";
 type RunState = "idle" | "running" | "success" | "error";
@@ -24,6 +28,9 @@ export function ResetDialog({
   confirmationExpiresAt,
   hasConfirmationPlan,
   runState,
+  phase,
+  recovery,
+  onboardingReady,
   statusMessage,
   resultMessage,
   backgroundLogPath,
@@ -44,6 +51,9 @@ export function ResetDialog({
   confirmationExpiresAt: string | null;
   hasConfirmationPlan: boolean;
   runState: RunState;
+  phase: ResetStreamPhase;
+  recovery?: UninstallRecovery | null;
+  onboardingReady: boolean;
   statusMessage: string | null;
   resultMessage: string | null;
   backgroundLogPath: string | null;
@@ -59,6 +69,17 @@ export function ResetDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const [expiredPlan, setExpiredPlan] = useState<string | null>(null);
+  const enterSetup = useEffectEvent(onBackToSetup);
+
+  useEffect(() => {
+    if (!open || target !== "full-uninstall" || !onboardingReady || recovery) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      enterSetup();
+      return;
+    }
+    const timer = window.setTimeout(() => enterSetup(), 820);
+    return () => window.clearTimeout(timer);
+  }, [onboardingReady, open, recovery, target]);
 
   useEffect(() => {
     if (!open || !confirmationExpiresAt) return;
@@ -70,15 +91,14 @@ export function ResetDialog({
   }, [open, confirmationExpiresAt]);
 
   const isFullUninstall = target === "full-uninstall";
-  const expectedConfirmation = target === "full-uninstall" ? "UNINSTALL" : "RESET";
-  const title = isFullUninstall ? "Full uninstall" : "Reset AgentOS";
+  const expectedConfirmation = "RESET";
   const isExecuting = runState === "running";
   const hasFinished = runState === "success" || runState === "error";
-  const goToSetup = isFullUninstall && runState === "success";
-  const nativePlanReady = !isFullUninstall || preview?.nativeOpenClaw?.status === "ready";
+  const nativePlanReady = !isFullUninstall ||
+    preview?.nativeOpenClaw?.status === "ready" || preview?.nativeOpenClaw?.status === "not-required";
   const expired = confirmationExpiresAt !== null && expiredPlan === confirmationExpiresAt;
   const canConfirm = target !== null && previewState === "ready" && hasConfirmationPlan && nativePlanReady && !expired;
-  const canExecute = canConfirm && runState === "idle" && confirmText.trim() === expectedConfirmation;
+  const canExecute = canConfirm && runState === "idle" && (isFullUninstall || confirmText.trim() === expectedConfirmation);
 
   function refreshPreview() {
     onConfirmTextChange("");
@@ -94,34 +114,120 @@ export function ResetDialog({
     onExecute();
   }
 
+  function focusCancel(event: Event) {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    event.preventDefault();
+    cancelRef.current?.focus();
+  }
+
+  function restoreFocus(event: Event) {
+    if (!onboardingReady && openerRef.current?.isConnected) {
+      event.preventDefault();
+      openerRef.current.focus();
+    }
+  }
+
+  if (isFullUninstall) {
+    const checking = previewState === "idle" || previewState === "loading";
+    const blocked = runState === "error" || (runState === "idle" && !checking && !canConfirm);
+    const state = recovery ? "recovery" : onboardingReady ? "ready" : runState === "success" ? "finishing"
+      : isExecuting ? "running" : blocked ? "blocked" : "review";
+    const folderCount = preview?.summary.deleteFolderCount ?? 0;
+    const accessRequired = previewError === uninstallAccessRequired;
+    const scope = folderCount > 0
+      ? `AgentOS and OpenClaw data, including ${workspaceFolderCount(folderCount)}, will be permanently deleted.`
+      : "Local AgentOS and OpenClaw data will be permanently deleted.";
+    const blockedMessage = accessRequired ? uninstallAccessRequired
+      : runState === "error" ? resultMessage : expired ? "This confirmation expired. Check again to continue."
+      : previewError ? "AgentOS couldn’t check this installation. Try again."
+      : "AgentOS couldn’t verify that this installation can be removed. Check again before continuing.";
+    const sceneDescription = recovery
+      ? recovery.setupAvailable
+        ? "Local data is cleared. You can start setup again in this copy of AgentOS."
+        : recovery.outcome === "package-pending"
+          ? "Package removal was scheduled. Its completion hasn’t been confirmed."
+          : "The last uninstall didn’t finish. Review the remaining cleanup before trying again."
+      : state === "ready" ? "Opening first-time setup…"
+      : state === "finishing" ? "Package cleanup continues after AgentOS closes."
+      : state === "blocked" ? blockedMessage
+      : state === "review" && !checking ? scope : null;
+
+    return (
+      <Dialog open={open} onOpenChange={(nextOpen) => {
+          if (nextOpen || (!isExecuting && (!onboardingReady || recovery))) onOpenChange(nextOpen);
+        }}>
+        <DialogContent
+          onOpenAutoFocus={focusCancel}
+          onCloseAutoFocus={restoreFocus}
+          onInteractOutside={(event) => event.preventDefault()}
+          showCloseButton={false}
+          overlayClassName={cn("backdrop-blur-md", surfaceTheme === "light" ? "bg-[#422637]/30" : "bg-black/65")}
+          className={uninstallStyles.dialog}
+          data-theme={surfaceTheme}
+        >
+          <DialogTitle className="sr-only">{recovery ? "Uninstall recovery" : "Full uninstall"}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {recovery ? "Review the last confirmed cleanup and choose what to do next." : "Permanently remove the local installation data."}
+          </DialogDescription>
+          <div className={uninstallStyles.viewport}>
+            <FullUninstallScene state={state} phase={phase} checking={checking} description={sceneDescription} />
+            {recovery ? <UninstallRecoverySummary recovery={recovery} /> : null}
+          </div>
+          {recovery ? (
+            <div className={uninstallStyles.actions}>
+              <Button ref={cancelRef} type="button" variant="ghost" className={uninstallStyles.quietAction} onClick={() => onOpenChange(false)}>
+                Not now
+              </Button>
+              <Button type="button" onClick={recovery.setupAvailable ? onBackToSetup : refreshPreview}>
+                {recovery.setupAvailable ? "Continue to setup" : "Review cleanup"}
+              </Button>
+            </div>
+          ) : state === "review" || state === "blocked" ? (
+            <div className={uninstallStyles.actions}>
+              <Button ref={cancelRef} type="button" variant="ghost" className={cn("min-h-11 rounded-lg", uninstallStyles.quietAction)}
+                onClick={() => onOpenChange(false)}>
+                {blocked ? "Close" : "Cancel"}
+              </Button>
+              {accessRequired ? (
+                <Button asChild variant="secondary" className="min-h-11 rounded-lg">
+                  <a href="/settings#security" onClick={() => onOpenChange(false)}>Open Security settings</a>
+                </Button>
+              ) : (
+                <Button type="button" variant={blocked ? "secondary" : "destructive"} className="min-h-11 rounded-lg"
+                  onClick={blocked ? refreshPreview : execute} disabled={!blocked && !canExecute}>
+                  {blocked ? "Check again" : "Uninstall"}
+                </Button>
+              )}
+            </div>
+          ) : state === "finishing" ? (
+            <div className={uninstallStyles.actions}>
+              <Button type="button" variant="secondary" className="min-h-11" onClick={() => onOpenChange(false)}>Close</Button>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
   return (
     <MissionControlDialogShell
       open={open}
       onOpenChange={(nextOpen) => {
         if (nextOpen || !isExecuting) onOpenChange(nextOpen);
       }}
-      onOpenAutoFocus={(event) => {
-        openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        event.preventDefault();
-        cancelRef.current?.focus();
-      }}
-      onCloseAutoFocus={(event) => {
-        if (openerRef.current?.isConnected) {
-          event.preventDefault();
-          openerRef.current.focus();
-        }
-      }}
+      onOpenAutoFocus={focusCancel}
+      onCloseAutoFocus={restoreFocus}
       disableOutsideDismiss
       showCloseButton={!isExecuting}
       closeLabel="Close review"
       surfaceTheme={surfaceTheme}
       variant="quiet"
-      title={<span className="text-[22px] leading-tight tracking-tight">{title}</span>}
-      description={isFullUninstall ? "Remove this installation from your machine." : "Start fresh using the existing installation."}
-      icon={isFullUninstall ? PackageX : RotateCcw}
-      contentClassName="min-w-0 sm:h-auto sm:w-[min(92vw,600px)] sm:max-h-[calc(100dvh-3rem)] sm:rounded-[20px]"
+      title={<span className="text-[22px] leading-tight tracking-tight">Reset AgentOS</span>}
+      description="Clears AgentOS settings and managed data."
+      icon={RotateCcw}
+      contentClassName="min-w-0 sm:h-auto sm:w-[min(92vw,460px)] sm:max-h-[calc(100dvh-3rem)] sm:rounded-[20px]"
       headerClassName="pb-4 pl-[max(1.25rem,env(safe-area-inset-left))] pt-[max(1.25rem,env(safe-area-inset-top))] sm:px-6 sm:py-5"
-      bodyClassName="min-w-0 space-y-4 px-5 py-5 sm:px-6"
+      bodyClassName="min-w-0 space-y-3 px-5 py-4 sm:px-6"
       footerClassName="px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:py-4"
       footerInnerClassName="justify-end gap-2 bg-transparent p-0"
       footer={
@@ -129,12 +235,12 @@ export function ResetDialog({
           <Button
             ref={cancelRef}
             type="button"
-            variant={goToSetup ? "default" : "secondary"}
-            onClick={() => goToSetup ? onBackToSetup() : onOpenChange(false)}
+            variant="secondary"
+            onClick={() => onOpenChange(false)}
             disabled={isExecuting}
             className={cn("rounded-lg shadow-none motion-reduce:transition-none", !hasFinished && "flex-1 sm:flex-none")}
           >
-            {goToSetup ? "Back to setup" : hasFinished ? "Done" : "Cancel"}
+            {hasFinished ? "Done" : "Cancel"}
           </Button>
           {!hasFinished ? (
             <Button
@@ -144,7 +250,7 @@ export function ResetDialog({
               disabled={!canExecute}
               className="flex-1 rounded-lg shadow-none motion-reduce:transition-none sm:flex-none"
             >
-              {isExecuting ? "Working…" : isFullUninstall ? "Uninstall AgentOS" : "Reset AgentOS"}
+              {isExecuting ? "Working…" : "Reset AgentOS"}
             </Button>
           ) : null}
         </>
@@ -171,7 +277,7 @@ export function ResetDialog({
           ) : null}
         </div>
       ) : previewState === "error" ? (
-        <PreviewNotice title="Preview unavailable" onRefresh={refreshPreview}>
+        <PreviewNotice title="Preview unavailable" onRefresh={() => refreshPreview()}>
           {previewError || "The installation could not be checked."}
         </PreviewNotice>
       ) : previewState !== "ready" || !preview ? (
@@ -181,20 +287,21 @@ export function ResetDialog({
         </p>
       ) : (
         <>
-          <ResetImpact preview={preview} isFullUninstall={isFullUninstall} />
-          <Disclosure title="Review details">
+          {preview.summary.deleteFolderCount > 0 ? (
+            <p className="text-sm text-muted-foreground">{workspaceFolderCount(preview.summary.deleteFolderCount)} will be deleted.</p>
+          ) : null}
+          {preview.summary.activeRuntimeCount > 0 ? (
+            <p className="text-sm text-muted-foreground">Active and queued runs may stop.</p>
+          ) : null}
+          <Disclosure title="View removal list">
             <ResetDetails preview={preview} />
           </Disclosure>
-          {!nativePlanReady ? (
-            <PreviewNotice title="OpenClaw needs attention" onRefresh={refreshPreview}>
-              {preview.nativeOpenClaw?.reason || "Restore the OpenClaw installation, then check again."}
-            </PreviewNotice>
-          ) : expired || !hasConfirmationPlan ? (
-            <PreviewNotice title="Refresh the preview" onRefresh={refreshPreview}>
+          {expired || !hasConfirmationPlan ? (
+            <PreviewNotice title="Refresh the preview" onRefresh={() => refreshPreview()}>
               {expired ? "This preview has expired." : "A confirmation is required."} Check the current impact before continuing.
             </PreviewNotice>
           ) : (
-            <div className="space-y-2 border-t border-border pt-4">
+            <div className="space-y-2 pt-1">
               <Label htmlFor={confirmId} className="text-sm font-medium normal-case tracking-normal text-foreground">
                 Type <kbd className="rounded-md bg-muted px-1.5 py-0.5 text-xs font-semibold">{expectedConfirmation}</kbd> to confirm
               </Label>
@@ -216,47 +323,18 @@ export function ResetDialog({
   );
 }
 
-function ResetImpact({ preview, isFullUninstall }: { preview: ResetPreview; isFullUninstall: boolean }) {
-  const { deleteFolderCount, metadataOnlyCount, liveAgentCount, activeRuntimeCount } = preview.summary;
-  const manualCleanup = isFullUninstall && preview.packageActions.some(isManualPackageAction);
-
+function UninstallRecoverySummary({ recovery }: { recovery: UninstallRecovery }) {
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-border bg-muted/35">
-        <div className="flex min-w-0 flex-col gap-2 border-r border-border p-3 sm:p-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold">
-            <FolderMinus aria-hidden="true" className="size-4 shrink-0 text-destructive" />
-            Removed
-          </h3>
-          <p className="text-sm leading-5 text-muted-foreground">
-            {isFullUninstall ? "AgentOS installation and OpenClaw state" : "AgentOS settings and managed agents"}
-          </p>
-          <p className="mt-auto text-xs font-medium">{workspaceFolderCount(deleteFolderCount)}</p>
-        </div>
-        <div className="flex min-w-0 flex-col gap-2 p-3 sm:p-4">
-          <h3 className="flex items-center gap-2 text-sm font-semibold">
-            <FolderOpen aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            Kept
-          </h3>
-          <p className="text-sm leading-5 text-muted-foreground">
-            {isFullUninstall ? "Protected workspace data" : "OpenClaw setup and protected workspace data"}
-          </p>
-          <p className="mt-auto text-xs font-medium">{workspaceFolderCount(metadataOnlyCount)}</p>
-        </div>
-      </div>
-      {liveAgentCount > 0 || activeRuntimeCount > 0 || manualCleanup ? (
-        <ul className="space-y-1 rounded-xl border border-[hsl(var(--agentos-status-warning)/0.3)] bg-[hsl(var(--agentos-status-warning)/0.08)] px-4 py-3 text-sm leading-5">
-          {liveAgentCount > 0 ? <li>{liveAgentCount} live {liveAgentCount === 1 ? "agent" : "agents"} may be interrupted.</li> : null}
-          {activeRuntimeCount > 0 ? <li>{activeRuntimeCount} active or queued {activeRuntimeCount === 1 ? "run may stop" : "runs may stop"}.</li> : null}
-          {manualCleanup ? <li>Some parts of this installation require manual removal. See review details.</li> : null}
-        </ul>
-      ) : null}
-    </div>
+    <dl className={uninstallStyles.recoverySummary}>
+      <div><dt>OpenClaw cleanup</dt><dd>{recovery.checkpoint === "unverified" ? "Needs verification" : "Confirmed"}</dd></div>
+      <div><dt>AgentOS local data</dt><dd>{recovery.checkpoint === "local-data-cleared" ? "Cleared" : recovery.checkpoint === "workspaces-cleared" ? "Workspace cleanup confirmed" : "Needs review"}</dd></div>
+      <div><dt>Installation</dt><dd>{recovery.setupAvailable ? "AgentOS still available" : recovery.outcome === "package-pending" ? "Removal queued" : "Needs review"}</dd></div>
+    </dl>
   );
 }
 
 function workspaceFolderCount(count: number) {
-  if (count === 0) return "No workspace folders";
+  if (count === 0) return "workspace folders";
   return count === 1 ? "1 workspace folder" : `${count} workspace folders`;
 }
 

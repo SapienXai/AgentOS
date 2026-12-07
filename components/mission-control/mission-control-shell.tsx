@@ -2,6 +2,7 @@
 
 import {
   EyeOff,
+  Sparkles,
   Menu,
   MessageCircle,
   PanelRightOpen,
@@ -11,6 +12,14 @@ import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, u
 
 import { useRouter } from "next/navigation";
 import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
+import {
+  readUninstallRecovery,
+  uninstallAccessRequired,
+  uninstallCheckpointForPhase,
+  writeUninstallRecovery,
+  type UninstallCheckpoint,
+  type UninstallRecovery
+} from "@/lib/agentos/uninstall-recovery";
 import { AgentConnectionsDialog } from "@/components/mission-control/agent-connections-dialog";
 import { AgentModelPickerDialog } from "@/components/mission-control/agent-model-picker-dialog";
 import { AgentCapabilityEditorDialog } from "@/components/mission-control/agent-capability-editor-dialog";
@@ -421,6 +430,10 @@ export function MissionControlShell({
     setResetRunState,
     resetStatusMessage,
     setResetStatusMessage,
+    resetPhase,
+    setResetPhase,
+    resetOnboardingReady,
+    setResetOnboardingReady,
     resetResultMessage,
     setResetResultMessage,
     resetBackgroundLogPath,
@@ -432,6 +445,19 @@ export function MissionControlShell({
     resetResetDialogState
   } = useMissionControlResetState();
   const resetPreviewRequest = useRef(0);
+  const [uninstallRecovery, setUninstallRecovery] = useState<UninstallRecovery | null>(null);
+  const [isUninstallRecoveryOpen, setIsUninstallRecoveryOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const pending = readUninstallRecovery();
+      if (!pending) return;
+      setUninstallRecovery(pending);
+      setIsUninstallRecoveryOpen(true);
+      setResetDialogTarget((target) => target ?? "full-uninstall");
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [setResetDialogTarget]);
   const recentCreatedAgentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const agentCreationWarningTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const [gatewayDraft, setGatewayDraft] = useState(() => resolveGatewayDraft(initialSnapshot));
@@ -1129,6 +1155,7 @@ export function MissionControlShell({
     (!isOnboardingDismissed || needsWorkspaceSetup) &&
     (needsChatGptSetup || ((!isOpenClawOnboardingModelReady || needsWorkspaceSetup) && !shouldShowLaunchpadReadyState));
   const shouldShowOnboarding =
+    resetDialogTarget !== "full-uninstall" &&
     (shouldAutoShowOnboarding || showOnboardingReadyState || isOnboardingForcedOpen || resumeSiwc);
   const isFloatingHeaderHidden =
     shouldShowOnboarding ||
@@ -1865,14 +1892,6 @@ export function MissionControlShell({
     setShowOnboardingReadyState(false);
     setHasSeenMissionReady(false);
     hydratedOnboardingModelIdRef.current = null;
-  };
-
-  const resetFreshInstallOnboardingState = () => {
-    resetOnboardingProgressState();
-    setRequiresFreshInstallSystemSetup(true);
-    setOnboardingStage("system");
-    setIsOnboardingDismissed(false);
-    setIsOnboardingForcedOpen(true);
   };
 
   const appendUpdateLog = (text: string) => {
@@ -3708,7 +3727,7 @@ export function MissionControlShell({
     clearTaskReviewState();
   };
 
-  const loadResetPreview = async (target: ResetTarget) => {
+  const loadResetPreview = async (target: ResetTarget, includeWorkspaceFolders = false) => {
     const requestId = ++resetPreviewRequest.current;
     setResetPreviewState("loading");
     setResetPreview(null);
@@ -3724,7 +3743,8 @@ export function MissionControlShell({
         },
         body: JSON.stringify({
           intent: "preview",
-          target
+          target,
+          includeWorkspaceFolders
         })
       });
 
@@ -3732,6 +3752,9 @@ export function MissionControlShell({
         | { preview?: ResetPreview; confirmation?: { planId: string; expiresAt: string }; error?: string }
         | null;
 
+      if (target === "full-uninstall" && (response.status === 401 || response.status === 403)) {
+        throw new Error(uninstallAccessRequired);
+      }
       if (!response.ok || !result?.preview || !result.confirmation?.planId) {
         throw new Error(result?.error || "Reset preview could not be loaded.");
       }
@@ -3752,7 +3775,16 @@ export function MissionControlShell({
     setIsSettingsOpen(false);
     setResetDialogTarget(target);
     resetResetDialogState();
-    await loadResetPreview(target);
+    const recovering = target === "full-uninstall" && uninstallRecovery !== null;
+    setIsUninstallRecoveryOpen(recovering);
+    if (!recovering) await loadResetPreview(target, target === "full-uninstall");
+  };
+
+  const refreshResetDialogPreview = () => {
+    if (!resetDialogTarget) return;
+    setIsUninstallRecoveryOpen(false);
+    resetResetDialogState();
+    void loadResetPreview(resetDialogTarget, resetDialogTarget === "full-uninstall");
   };
 
   const runReset = async () => {
@@ -3763,6 +3795,7 @@ export function MissionControlShell({
     const isFullUninstall = resetDialogTarget === "full-uninstall";
 
     setResetRunState("running");
+    setResetPhase("planning");
     setResetStatusMessage(
       resetDialogTarget === "full-uninstall"
         ? "Starting full uninstall..."
@@ -3773,6 +3806,63 @@ export function MissionControlShell({
     setResetLog("");
     let sawDone = false;
     let completedSuccessfully = false;
+    let checkpoint: UninstallCheckpoint = "unverified";
+    if (isFullUninstall) writeUninstallRecovery({ outcome: "interrupted", checkpoint, setupAvailable: false });
+
+    const showUninstallRecovery = (recovery: UninstallRecovery) => {
+      writeUninstallRecovery(recovery);
+      setUninstallRecovery(recovery);
+      setIsUninstallRecoveryOpen(true);
+    };
+
+    const consumeEvent = (event: ResetStreamEvent) => {
+      if (event.type === "status") {
+        if (event.phase !== "done") setResetPhase(event.phase);
+        const nextCheckpoint = isFullUninstall ? uninstallCheckpointForPhase(event.phase) : undefined;
+        if (nextCheckpoint) {
+          checkpoint = nextCheckpoint;
+          writeUninstallRecovery({ outcome: "interrupted", checkpoint, setupAvailable: false });
+        }
+        setResetStatusMessage(event.message);
+        appendResetLog(`\n> ${event.message}\n`);
+        return;
+      }
+      if (event.type === "log") {
+        appendResetLog(`${event.text}\n`);
+        return;
+      }
+      if (sawDone) return;
+      sawDone = true;
+      completedSuccessfully = event.ok || event.onboardingReady === true;
+      setResetStatusMessage(null);
+      setResetBackgroundLogPath(event.backgroundLogPath ?? null);
+      setResetRunState(completedSuccessfully ? "success" : "error");
+      setResetResultMessage(completedSuccessfully ? event.message : describeResetFailure(event.failureClass, event.message));
+      setResetOnboardingReady(event.onboardingReady === true);
+      if (isFullUninstall) {
+        if (event.onboardingReady || event.status === "scheduled" || event.backgroundLogPath) checkpoint = "local-data-cleared";
+        if (!event.ok || event.status === "scheduled") {
+          showUninstallRecovery({
+            outcome: event.status === "scheduled" || event.backgroundLogPath ? "package-pending"
+              : event.status === "partial" ? "partial" : "interrupted",
+            checkpoint,
+            setupAvailable: event.onboardingReady === true
+          });
+        } else {
+          writeUninstallRecovery(null);
+          setUninstallRecovery(null);
+        }
+      }
+      if (event.snapshot) setSnapshot(event.snapshot);
+
+      if (completedSuccessfully) {
+        clearMissionControlBrowserState();
+        if (!isFullUninstall) toast.success("AgentOS reset completed.");
+      } else {
+        appendResetLog(`\n> ${event.message}\n`);
+        if (!isFullUninstall) toast.error("AgentOS reset failed.");
+      }
+    };
 
     try {
       const response = await fetch("/api/reset", {
@@ -3815,121 +3905,29 @@ export function MissionControlShell({
           const line = buffer.slice(0, newlineIndex).trim();
           buffer = buffer.slice(newlineIndex + 1);
 
-          if (line) {
-            const event = JSON.parse(line) as ResetStreamEvent;
-
-            if (event.type === "status") {
-              setResetStatusMessage(event.message);
-              appendResetLog(`\n> ${event.message}\n`);
-            } else if (event.type === "log") {
-              appendResetLog(`${event.text}\n`);
-            } else {
-              sawDone = true;
-              completedSuccessfully = event.ok;
-              setResetStatusMessage(null);
-              setResetResultMessage(event.message);
-              setResetBackgroundLogPath(event.backgroundLogPath ?? null);
-              setResetRunState(event.ok ? "success" : "error");
-
-              if (event.snapshot) {
-                setSnapshot(event.snapshot);
-              }
-
-              if (event.ok) {
-                if (resetDialogTarget === "full-uninstall") {
-                  resetFreshInstallOnboardingState();
-                }
-
-                clearMissionControlBrowserState();
-                toast.success(
-                  resetDialogTarget === "full-uninstall"
-                    ? event.status === "scheduled"
-                      ? "Full uninstall finishing."
-                      : "Full uninstall completed."
-                    : "AgentOS reset completed.",
-                  {
-                    description: event.message
-                  }
-                );
-              } else {
-                const userMessage = describeResetFailure(event.failureClass);
-                if (isFullUninstall) {
-                  setRequiresFreshInstallSystemSetup(false);
-                }
-                setResetResultMessage(userMessage);
-                appendResetLog(`\n> ${event.message}\n`);
-                toast.error(
-                  resetDialogTarget === "full-uninstall"
-                    ? "Full uninstall failed."
-                    : "AgentOS reset failed.",
-                  {
-                    description: userMessage
-                  }
-                );
-              }
-            }
-          }
-
+          if (line) consumeEvent(JSON.parse(line) as ResetStreamEvent);
           newlineIndex = buffer.indexOf("\n");
         }
       }
 
-      const trailing = buffer.trim();
-
-      if (trailing) {
-        const event = JSON.parse(trailing) as ResetStreamEvent;
-
-        if (event.type === "done") {
-          sawDone = true;
-          completedSuccessfully = event.ok;
-          setResetStatusMessage(null);
-          setResetResultMessage(event.ok ? event.message : describeResetFailure(event.failureClass));
-          setResetBackgroundLogPath(event.backgroundLogPath ?? null);
-          setResetRunState(event.ok ? "success" : "error");
-          if (!event.ok) appendResetLog(`\n> ${event.message}\n`);
-
-          if (event.snapshot) {
-            setSnapshot(event.snapshot);
-          }
-
-          if (event.ok) {
-            if (resetDialogTarget === "full-uninstall") {
-              resetFreshInstallOnboardingState();
-            }
-
-            clearMissionControlBrowserState();
-          } else if (isFullUninstall) {
-            setRequiresFreshInstallSystemSetup(false);
-          }
-        }
-      }
+      const trailing = (buffer + decoder.decode()).trim();
+      if (trailing) consumeEvent(JSON.parse(trailing) as ResetStreamEvent);
 
       if (!sawDone) {
         throw new Error("Reset stream ended unexpectedly.");
       }
     } catch (error) {
-      if (isFullUninstall && sawDone && completedSuccessfully && isExpectedRuntimeShutdownError(error)) {
-        setResetRunState("success");
-        setResetStatusMessage(null);
-        setResetResultMessage("Uninstall finishing. AgentOS is closing; package cleanup may continue.");
-        return;
-      }
+      if (sawDone) return;
       if (isFullUninstall) {
         setRequiresFreshInstallSystemSetup(false);
+        showUninstallRecovery({ outcome: "interrupted", checkpoint, setupAvailable: false });
       }
       setResetRunState("error");
       setResetStatusMessage(null);
-      const userMessage = "AgentOS could not complete this operation safely. Review details and try again.";
+      const userMessage = "AgentOS lost contact with this operation. Check again before retrying.";
       appendResetLog(`\n> ${error instanceof Error ? error.message : "Unknown reset error."}\n`);
       setResetResultMessage(userMessage);
-      toast.error(
-        resetDialogTarget === "full-uninstall"
-          ? "Full uninstall failed."
-          : "AgentOS reset failed.",
-        {
-          description: userMessage
-        }
-      );
+      if (!isFullUninstall) toast.error("AgentOS reset failed.", { description: userMessage });
     }
   };
 
@@ -3943,15 +3941,25 @@ export function MissionControlShell({
     }
 
     resetPreviewRequest.current++;
+    setIsUninstallRecoveryOpen(false);
     setResetDialogTarget(null);
     resetResetDialogState();
   };
 
   const handleResetBackToSetup = () => {
+    writeUninstallRecovery(null);
+    setUninstallRecovery(null);
+    setIsUninstallRecoveryOpen(false);
     resetPreviewRequest.current++;
     setResetDialogTarget(null);
     resetResetDialogState();
-    openSetupWizard("system");
+    resetOnboardingProgressState();
+    setRequiresFreshInstallSystemSetup(true);
+    setIsSettingsOpen(false);
+    setOnboardingSessionKey((current) => current + 1);
+    setOnboardingStage("system");
+    setIsOnboardingDismissed(false);
+    setIsOnboardingForcedOpen(true);
   };
 
   const continueToModelSetup = async () => {
@@ -4140,19 +4148,16 @@ export function MissionControlShell({
         confirmationExpiresAt={resetConfirmationExpiresAt}
         hasConfirmationPlan={Boolean(resetPlanId)}
         runState={resetRunState}
+        phase={resetPhase}
+        recovery={isUninstallRecoveryOpen ? uninstallRecovery : null}
+        onboardingReady={resetOnboardingReady}
         statusMessage={resetStatusMessage}
         resultMessage={resetResultMessage}
         backgroundLogPath={resetBackgroundLogPath}
         log={resetLog}
         confirmText={resetConfirmText}
         onConfirmTextChange={setResetConfirmText}
-        onRefreshPreview={() => {
-          if (!resetDialogTarget) {
-            return;
-          }
-
-          void loadResetPreview(resetDialogTarget);
-        }}
+        onRefreshPreview={refreshResetDialogPreview}
         onExecute={() => {
           void runReset();
         }}
@@ -4393,6 +4398,7 @@ export function MissionControlShell({
     "first-task": undefined
   }[selectedManagerSetup.topic.id];
 
+  const showCanvasStart = shouldOfferFirstWorkspace && !hasProject && !hasActiveMissionWork;
   const firstWorkspaceAction = (
     <button type="button" className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline focus-visible:outline-ring"
       onClick={canStartWorkspaceSetup ? openFirstWorkspace : () => openSetupWizard()}>
@@ -4790,7 +4796,29 @@ export function MissionControlShell({
           />
         </div>
       </div>
-      {shouldOfferFirstWorkspace && !isFloatingHeaderHidden && !isInspectorOpen ? (
+      {showCanvasStart && !isFloatingHeaderHidden && !isInspectorOpen ? (
+        <div className="pointer-events-none absolute inset-x-0 top-1/2 z-[24] -translate-y-1/2 px-5">
+          <section className="pointer-events-auto mx-auto max-w-[25rem] rounded-2xl border border-border bg-card p-6 text-center text-card-foreground shadow-panel">
+            <div className="mx-auto mb-4 grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
+              <Sparkles aria-hidden="true" className="size-6" />
+            </div>
+            <h2 className="font-display text-2xl font-semibold tracking-tight">
+              {uninstallRecovery ? "Uninstall needs attention" : "Your workspace starts here"}
+            </h2>
+            <p className="mx-auto mb-5 mt-2 max-w-[34ch] text-sm leading-6 text-muted-foreground">
+              {uninstallRecovery ? "Review what was cleared and choose how to continue."
+                : canStartWorkspaceSetup ? "Create your first workspace to start working with your agents."
+                  : "Connect an AI provider to finish setup and create your first workspace."}
+            </p>
+            {uninstallRecovery ? (
+              <button type="button" className="min-h-11 rounded-lg border border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-accent focus-visible:outline focus-visible:outline-ring"
+                onClick={() => void openResetDialog("full-uninstall")}>
+                Review uninstall
+              </button>
+            ) : firstWorkspaceAction}
+          </section>
+        </div>
+      ) : shouldOfferFirstWorkspace && !isFloatingHeaderHidden && !isInspectorOpen ? (
         <div className="pointer-events-auto absolute bottom-[calc(4.25rem+env(safe-area-inset-bottom))] right-4 z-[24] lg:hidden">
           {firstWorkspaceAction}
         </div>
@@ -4826,7 +4854,7 @@ export function MissionControlShell({
             )}
           >
             <MissionControlCanvasTitlePill surfaceTheme={surfaceTheme} />
-            {shouldOfferFirstWorkspace && !isInspectorOpen ? firstWorkspaceAction : null}
+            {shouldOfferFirstWorkspace && !showCanvasStart && !uninstallRecovery && !isInspectorOpen ? firstWorkspaceAction : null}
           </div>
         </>
       ) : null}
@@ -5440,19 +5468,16 @@ export function MissionControlShell({
           confirmationExpiresAt={resetConfirmationExpiresAt}
           hasConfirmationPlan={Boolean(resetPlanId)}
           runState={resetRunState}
+          phase={resetPhase}
+          recovery={isUninstallRecoveryOpen ? uninstallRecovery : null}
+          onboardingReady={resetOnboardingReady}
           statusMessage={resetStatusMessage}
           resultMessage={resetResultMessage}
           backgroundLogPath={resetBackgroundLogPath}
           log={resetLog}
           confirmText={resetConfirmText}
           onConfirmTextChange={setResetConfirmText}
-          onRefreshPreview={() => {
-            if (!resetDialogTarget) {
-              return;
-            }
-
-            void loadResetPreview(resetDialogTarget);
-          }}
+          onRefreshPreview={refreshResetDialogPreview}
           onExecute={() => {
             void runReset();
           }}
@@ -5524,22 +5549,31 @@ function isExpectedRuntimeShutdownError(error: unknown) {
   return /abort|network|terminated|connection (?:closed|reset)|fetch failed/i.test(message);
 }
 
-function describeResetFailure(failureClass: ResetFailureClass | undefined) {
+function describeResetFailure(failureClass: ResetFailureClass | undefined, detail: string) {
   switch (failureClass) {
     case "cli-unavailable":
       return "OpenClaw could not be found.";
     case "permission-denied":
       return "AgentOS does not have permission to complete this operation.";
     case "service-teardown-failed":
-      return "OpenClaw could not be stopped safely.";
+      return "OpenClaw stopped the cleanup early. Check again to see what remains.";
     case "ownership-safety-failed":
-      return "A folder could not be safely verified and was preserved.";
+      if (/OpenClaw native teardown could not be completed/.test(detail)) {
+        if (/exclusive state ownership|active (?:state lock|lock directory)|owns this state directory|unmanaged gateway/i.test(detail)) {
+          return "OpenClaw state is still in use. Check the operation log for the blocking process.";
+        }
+        if (/workspace configuration could not be resolved/i.test(detail)) {
+          return "OpenClaw could not read its workspace configuration.";
+        }
+        return "OpenClaw blocked removal of its local state. Check the operation log for the cause.";
+      }
+      return "A workspace folder changed or could not be verified. Review the removal list again.";
     case "timeout":
       return "The operation took too long and was stopped safely.";
     case "unsupported":
       return "This OpenClaw installation does not support the required operation.";
     case "partial":
-      return "Some cleanup steps need attention.";
+      return detail.startsWith("Local data was removed.") ? detail : "Some cleanup steps need attention.";
     default:
       return "The operation could not be completed safely.";
   }

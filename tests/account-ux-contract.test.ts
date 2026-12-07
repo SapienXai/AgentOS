@@ -67,21 +67,30 @@ test("multi-account protection errors include the recovery path", async () => {
   assert.match(source, /Remove additional accounts from Team, then disable protection/);
 });
 
-test("destructive reset surfaces keep impact visible and technical detail collapsed", async () => {
+test("uninstall needs one explicit confirmation and opens setup only after verified cleanup", async () => {
   const dialog = await readFile(path.join(rootDir, "components/mission-control/reset-dialog.tsx"), "utf8");
   const shell = await readFile(path.join(rootDir, "components/mission-control/mission-control-shell.tsx"), "utf8");
+  const scene = await readFile(path.join(rootDir, "components/mission-control/full-uninstall-scene.tsx"), "utf8");
 
   assert.match(dialog, /<MissionControlDialogShell/);
-  assert.match(dialog, /\bRemoved\b/);
-  assert.match(dialog, /\bKept\b/);
-  assert.match(dialog, /<Disclosure title="Review details">/);
-  assert.match(dialog, /target === "full-uninstall" \? "UNINSTALL" : "RESET"/);
+  assert.match(dialog, /if \(isFullUninstall\) \{/);
+  assert.match(dialog, /will be permanently deleted/);
+  assert.match(dialog, /<FullUninstallScene state=\{state\} phase=\{phase\}/);
+  assert.match(scene, /Object\.hasOwn\(phaseScenes, phase\).*phaseScenes\.planning/);
+  assert.match(dialog, /!onboardingReady \|\| recovery\) return/);
+  assert.match(shell, /setResetOnboardingReady\(event\.onboardingReady === true\)/);
+  assert.match(shell, /setOnboardingStage\("system"\)/);
+  assert.match(dialog, /<Disclosure title="View removal list">/);
+  assert.match(dialog, /const expectedConfirmation = "RESET"/);
   assert.match(dialog, /confirmText\.trim\(\) === expectedConfirmation/);
   assert.match(dialog, /nativePlanReady && !expired/);
   assert.match(dialog, /<Disclosure title="Operation log">/);
   assert.match(dialog, /showCloseButton=\{!isExecuting\}/);
   assert.match(shell, /isExpectedRuntimeShutdownError/);
-  assert.match(shell, /Uninstall finishing\. AgentOS is closing/);
+  assert.match(dialog, /Uninstall recovery/);
+  assert.match(dialog, /Review cleanup/);
+  assert.match(shell, /writeUninstallRecovery\(recovery\)/);
+  assert.match(shell, /readUninstallRecovery\(\)/);
   assert.match(shell, /OpenClaw could not be found\./);
-  assert.match(shell, /A folder could not be safely verified and was preserved\./);
+  assert.match(shell, /OpenClaw blocked removal of its local state/);
 });

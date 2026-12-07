@@ -21,11 +21,11 @@ Full Uninstall is now planned and executed as:
 1. Preview the current snapshot, ownership evidence, native OpenClaw dry-run, runtime allowlist, and supported install modes.
 2. Run the native OpenClaw dry-run as a preflight only.
 3. Run OpenClaw's native service, state, and macOS app uninstall.
-4. Treat the native command's exit result as authoritative; a non-zero result stops the operation.
-5. Remove AgentOS-owned workspace folders and exact AgentOS integration markers.
+4. Treat the native command's exit result as authoritative. A non-zero result stops AgentOS cleanup.
+5. Apply the confirmed workspace plan. The workspace option adds OpenClaw's native workspace scope and deletes additional folders explicitly listed for AgentOS cleanup after verifying their directory identities.
 6. Remove AgentOS Mission Control state and the allowlisted AgentOS runtime state.
 7. Schedule supported package removal with the server and launcher PIDs as wait targets.
-8. Refresh what can still be read, emit the final result, and close the response stream.
+8. Clear cached installation state, emit the final result, and close the response stream without probing the removed installation.
 9. Request the narrow runtime shutdown boundary only after the final response is closed.
 10. Let the detached finalizer run after every tracked AgentOS process exits; its durable log reports per-package `succeeded`/`failed` results or an explicit `timed-out` result.
 
@@ -35,7 +35,11 @@ If native OpenClaw teardown fails, the operation stops. AgentOS does not recursi
 
 `Reset AgentOS` removes AgentOS Mission Control settings, planner/dispatch state, browser projection state, AgentOS-managed agents, and folders whose durable filesystem record proves that AgentOS created them. It does not uninstall OpenClaw or remove OpenClaw state. Existing, imported, and unknown folders remain on disk.
 
-`Full Uninstall` includes Reset's AgentOS-specific cleanup, but first delegates OpenClaw service, state, and app teardown to the pinned native CLI. Configured workspace directories are intentionally preserved by the native state scope so AgentOS can apply its ownership policy. Package removal can be deferred until the running server and launcher processes exit.
+`Full uninstall` delegates OpenClaw service, state, and app teardown to the active managed native release when available. The settings dialog gives the approved workspace count and requires one explicit destructive confirmation. Its progress follows the removal stream. When running from a source checkout, verified local cleanup opens first-time setup automatically. Installed package removal can be deferred until the running server and launcher processes exit.
+
+On macOS, if the native CLI reports a failure after teardown, AgentOS checks that the expected local service, listeners, app and approved native data paths are absent before continuing. If the CLI was already removed in a prior attempt, the same checks allow a new confirmation to cover the remaining AgentOS cleanup.
+
+The browser remembers the last confirmed cleanup stage when an uninstall ends early. Returning to Mission Control opens the recovery dialog. Reviewing cleanup prepares a new server-confirmed plan. Continuing to first-time setup is available when the server confirmed local data removal and AgentOS is still running from the source checkout.
 
 ## Ownership policy
 
@@ -56,7 +60,7 @@ AgentOS currently targets OpenClaw contract version `2026.10.6` as a candidate. 
 openclaw uninstall --service --state --app --yes --non-interactive
 ```
 
-The `--service`, `--state`, and `--app` scopes intentionally omit `--workspace` and `--all`, preserving configured user workspace folders while allowing OpenClaw to remove its Gateway service, state, and macOS app when applicable. The official CLI dry-run is used for preview only; the uninstall command's exit result is the authoritative cleanup result. There is no direct `rm -rf ~/.openclaw` fallback.
+The base scopes are `--service`, `--state`, and `--app`. Selecting workspace deletion adds `--workspace` after comparing the native dry-run paths with the base plan. Execution repeats that comparison and verifies directory identities before teardown. Protected directories and changed plans block execution. The native uninstall command supplies the authoritative cleanup result.
 
 Package cleanup is allowlisted to `pnpm`, `npm`, and `yarn` global installs, plus the AgentOS release launcher. Development/source checkouts are reported as preserved manual follow-ups, making the result partial rather than guessing or deleting a repository. Package actions use `execFile` argument arrays; the detached finalizer waits for both the bundled server and its package launcher when both exist, applies an explicit timeout, and keeps a status-only log with per-package results.
 

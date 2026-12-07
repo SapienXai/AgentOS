@@ -61,12 +61,15 @@ test("root metadata exposes Apple standalone and splash configuration", async ()
   assert.match(layout, /<PwaServiceWorkerRegistration \/>/);
 });
 
-test("service worker caches only versioned static application assets", async () => {
+test("service worker caches install assets and leaves Next.js chunks to the browser", async () => {
   const worker = await readText("app/sw.js/route.ts");
+  const registration = await readText("components/pwa/pwa-service-worker-registration.tsx");
 
-  assert.match(worker, /url\.pathname\.startsWith\("\/_next\/static\/"\)/);
-  assert.match(worker, /url\.pathname\.startsWith\("\/pwa\/"\)/);
-  assert.match(worker, /url\.pathname === "\/site\.webmanifest"/);
+  assert.doesNotMatch(worker, /\/_next\/static\//);
+  assert.match(worker, /PRECACHE_URLS\.includes\(url\.pathname\)/);
+  assert.match(worker, /"\/site\.webmanifest"/);
+  assert.match(registration, /navigator\.serviceWorker\.controller\?\.scriptURL === agentOsWorkerUrl/);
+  assert.match(registration, /registration\.unregister\(\) && wasControlled/);
   assert.match(worker, /self\.clients\.claim\(\)/);
   assert.doesNotMatch(worker, /registration\.unregister/);
   assert.doesNotMatch(worker, /request\.mode === "navigate"/);

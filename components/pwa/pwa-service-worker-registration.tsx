@@ -4,7 +4,18 @@ import { useEffect } from "react";
 
 export function PwaServiceWorkerRegistration() {
   useEffect(() => {
-    if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) {
+    if (!("serviceWorker" in navigator)) {
+      return;
+    }
+
+    if (process.env.NODE_ENV !== "production") {
+      const agentOsWorkerUrl = new URL("/sw.js", window.location.origin).href;
+      const wasControlled = navigator.serviceWorker.controller?.scriptURL === agentOsWorkerUrl;
+      void navigator.serviceWorker.getRegistration("/").then(async (registration) => {
+        if (!registration || ![registration.active, registration.waiting, registration.installing]
+          .some((worker) => worker?.scriptURL === agentOsWorkerUrl)) return;
+        if (await registration.unregister() && wasControlled) window.location.reload();
+      }).catch(() => {});
       return;
     }
 
