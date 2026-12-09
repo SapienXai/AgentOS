@@ -6,10 +6,12 @@ The audit started from AgentOS `9fe8cc20bb5460c6cd74ca48acd74d299deded3c` on `ma
 
 | Role | Current policy or observed value | Candidate evidence |
 | --- | --- | --- |
-| Supported and recommended | 2026.11.5 | The isolated migration and rollback lane passed. Retain this compatibility floor pending promotion review. |
-| Native contract | 2026.11.10 | 2026.12.6 has separate static and live evidence below. |
-| Installer and operator's local CLI | 2026.12.4 | The exact 2026.12.6 package passed fresh bootstrap in a disposable environment. |
+| Supported and recommended | 2026.11.5, certified in the shipped compatibility manifest | The isolated migration and rollback lane passed. Retain this compatibility floor pending promotion review. |
+| Native contract | 2026.11.10, candidate in the shipped compatibility manifest | The archived final runtime evidence names OpenClaw `6ea542fd97e2876aa4c871ccc494ed5419a03c5c` and AgentOS `bddb6d9be00bed9585cdfda36adc56a057f35144`. It does not certify the current tree. 2026.12.6 has no promoted manifest entry. |
+| Installer | 2026.12.4 | The exact 2026.12.6 package passed fresh bootstrap in a disposable environment. |
+| Operator's local CLI and live deployment | Local CLI observed at 2026.12.4. No live deployment version was established. | The candidate Gateway ran in disposable environments only. |
 | Official client and protocol | 2026.11.10 at the starting revision | Both candidate dependencies and the frozen lockfile use 2026.12.6. |
+| OpenClaw AgentOS bridge | Plugin SDK and build metadata 2026.12.1. Declared peer runtimes are 2026.11.5, 2026.11.10 and 2026.12.1. | A separate local bridge build with the 2026.12.6 Plugin SDK passed package and CLI checks. Its published compatibility range was not changed. |
 | Railway image | 2026.11.10 at repository baseline | The public 2026.12.6 OCI index resolves to `sha256:6c0395d7c81417b33d9206ae9a8cfc1554923ba1018da15a4e0dc31fb8d1389a`. Image identity alone is insufficient for deployment. |
 
 ## Contract discovery
@@ -54,7 +56,8 @@ Session sharing and reset, MCP credential ownership, scheduled caller permission
 - The same production build read the operator inventory from a 2026.12.4 Gateway. The shared sign-in status remained unknown because that Gateway did not expose `mcp.authStatus`.
 - The owner HTTP run created a Workspace Manager and verified its native agent identity. It exercised three MCP attach/detach cycles and one fixture tool call. A separate real Gateway run opened and cancelled the native Telegram wizard and rejected member, foreign-origin and closed-session requests. The recovery lane observed ten completed Missions, five verified cancellations and five delegated child runs. The generic service actor was denied workspace and connector administration in the same lane.
 - The Playwright channel acceptance suite now opens the current Connect apps entry point and uses the provider setup wizard and explicit Discord Disconnect button. All six fixture cases passed, including all 26 Telegram steps, credential handling, and removal of the Discord binding while preserving inherited routing. Live Telegram and Discord credentials were outside the fixture.
-- The macOS arm64 packaged CLI and desktop smoke passed. The locally built Linux arm64 Railway image used the pinned target runtime and returned HTTP 200 for AgentOS auth status and OpenClaw readiness. Inside the candidate image the dedicated worker profile passed browser persistence, recovery after stopping the worker, and revocation. The initial Chromium launch under the default Docker container profile failed. Linux amd64, Windows and published binaries require separate evidence.
+- The macOS arm64 packaged CLI and desktop smoke passed. Locally built Linux arm64 and emulated Linux amd64 Railway images used the exact target runtime and returned HTTP 200 for AgentOS auth status and OpenClaw readiness. The dedicated browser worker passed profile persistence, worker restart and access revocation on both architectures under the existing isolated worker configuration. The initial Chromium launch under the default Docker container profile failed. Windows, physical Linux amd64 deployment and published binaries require separate evidence.
+- On the hardened build with the 20-agent canvas fixture, an emulated Chromium operator opened Connect apps after panning. Emulated WebKit still placed the control outside the viewport in the equivalent test. Mobile acceptance under that load remains open.
 - A local candidate ClawPack built with the exact 2026.12.6 Plugin SDK passed the artifact boundary, the pinned ClawHub inspector, native command registration, CLI delegation and the bundled skill smoke on macOS. The separate browser policy passed the exact runtime's plugin lint. These were local artifacts. Public bridge version declarations still describe the published release.
 - The local Ollama `gpt-oss:20b` lane used the hardened AgentOS build and the exact 2026.12.6 Gateway. A chat response streamed and persisted in 20.40 seconds. A Mission completed with the expected native session answer in 19.23 seconds. These timings include local inference.
 
