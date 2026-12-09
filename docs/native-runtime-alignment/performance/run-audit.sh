@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -lt 3 ]]; then
-  echo 'Usage: run-audit.sh <isolated AgentOS checkout> <OpenClaw 2026.11.10 package root> <empty output dir> [full|remaining|sustained|short|ui|startup|ollama|profile|smoke|owner|matrix]' >&2
+  echo 'Usage: run-audit.sh <isolated AgentOS checkout> <exact OpenClaw package root> <empty output dir> [full|remaining|sustained|soak|idle|short|ui|startup|ollama|profile|smoke|owner|matrix]' >&2
   exit 2
 fi
 

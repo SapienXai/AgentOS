@@ -15,9 +15,10 @@ const output = path.resolve(process.env.AGENTOS_AUDIT_OUTPUT || './performance-r
 const mode = process.argv[2] || 'sustained';
 const matrixScenario = process.env.AGENTOS_AUDIT_SCENARIO;
 let browserServer;
-const durationSeconds = Number(process.env.AGENTOS_AUDIT_SECONDS || 3600);
+const durationSeconds = Number(process.env.AGENTOS_AUDIT_SECONDS || (mode === 'soak' ? 900 : 3600));
 const roundPeriodSeconds = Number(process.env.AGENTOS_AUDIT_ROUND_SECONDS || 30);
 const rounds = Number(process.env.AGENTOS_AUDIT_ROUNDS || 5);
+const concurrencyMax = Number(process.env.AGENTOS_AUDIT_CONCURRENCY_MAX || 20);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const now = () => performance.timeOrigin + performance.now();
 const runId = Date.now().toString(36);
@@ -26,10 +27,12 @@ const { createDisposableOpenClawEnvironment } = require(path.join(repo, 'scripts
 const { createOpenClawRuntimeProviderFixture } = require(path.join(repo, 'scripts/openclaw-runtime-provider-fixture.ts'));
 
 assert(process.env.AGENTOS_AUDIT_OPENCLAW && process.env.AGENTOS_AUDIT_OUTPUT, 'Exact OpenClaw package and an explicit output directory are required');
-assert(['sustained', 'short', 'ui', 'ollama', 'smoke', 'startup', 'profile', 'owner', 'matrix'].includes(mode), 'Specify sustained, short, ui, ollama, startup, profile, or smoke');
+assert(['sustained', 'soak', 'idle', 'short', 'ui', 'ollama', 'smoke', 'startup', 'profile', 'owner', 'matrix'].includes(mode), 'Specify a supported audit lane');
 assert(mode !== 'matrix' || process.platform === 'darwin', 'Physical-footprint matrix requires macOS');
 assert(Number.isFinite(durationSeconds) && durationSeconds > 0 && Number.isFinite(roundPeriodSeconds) && roundPeriodSeconds >= 5);
 assert(mode !== 'sustained' || durationSeconds >= 3600, 'The sustained label requires at least 60 minutes');
+assert(mode !== 'soak' || durationSeconds <= 1800, 'The representative soak window is limited to 30 minutes');
+assert(concurrencyMax === 20 || (mode === 'short' && concurrencyMax === 50), 'Use the existing 20-agent limit or explicitly select a 50-agent short trial');
 assert(Number.isSafeInteger(rounds) && rounds > 0);
 const versions = JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
 const buildId = readFileSync(path.join(repo, '.next/BUILD_ID'), 'utf8').trim();
@@ -386,9 +389,10 @@ async function runSustained(agents) {
     }
   })().catch(error => { if (!streamController.signal.aborted) streamError = error.message; });
   phase = 'idle';
-  print('Idle baseline: 90 seconds, one open delta stream, no submitted turns');
-  await delay(90000);
-  if (process.env.AGENTOS_AUDIT_IDLE_ONLY === '1') {
+  const idleSeconds = mode === 'idle' ? 900 : 90;
+  print('Idle baseline: ' + idleSeconds + ' seconds, one open delta stream, no submitted turns');
+  await delay(idleSeconds * 1000);
+  if (mode === 'idle' || process.env.AGENTOS_AUDIT_IDLE_ONLY === '1') {
     phase = 'after-idle-diagnostics';
     for (const method of ['diagnostics.lanes', 'system']) {
       try {
@@ -401,10 +405,10 @@ async function runSustained(agents) {
     return;
   }
   const conversationIds = agents.map(() => randomUUID());
-  phase = 'sustained';
+  phase = mode;
   const started = now();
   let batch = 0;
-  print('Sustained window started for ' + durationSeconds + ' seconds; four workspaces, five concurrent turns per round');
+  print(mode + ' window started for ' + durationSeconds + ' seconds; four workspaces, five concurrent turns per round');
   write({ kind: 'windowStart', started, requestedSeconds: durationSeconds, roundPeriodSeconds, activePerRound: 5 });
   try {
     while (!stopped && now() < started + durationSeconds * 1000) {
@@ -430,6 +434,7 @@ async function runShort(agents) {
   await Promise.all(agents.slice(0, 5).map(agent => safeTurn(agent)));
   const workloads = [['one', [0]], ['five', [0, 1, 2, 3, 4]], ['ten-one-workspace', Array.from({ length: 10 }, (_, i) => i)],
     ['twenty', Array.from({ length: 20 }, (_, i) => i)], ['multiworkspace', [0, 10, 14, 17]]];
+  if (concurrencyMax === 50) workloads.push(['fifty', Array.from({ length: 50 }, (_, i) => i)]);
   for (const [workload, indexes] of workloads) {
     phase = workload;
     await delay(1200);
@@ -637,7 +642,7 @@ async function run() {
   const provider = await instrumentedProvider();
   for (const dir of [home, state, spaces]) mkdirSync(dir, { recursive: true, mode: 0o700 });
   const minimal = ['ollama', 'smoke', 'startup', 'owner'].includes(mode);
-  const agentCount = minimal ? 1 : 20;
+  const agentCount = minimal ? 1 : concurrencyMax;
   const ids = Array.from({ length: agentCount }, (_, i) => i ? 'employee-' + (i + 1) : 'main');
   const workspaceNumber = i => mode === 'short' ? (i < 10 ? 1 : i < 14 ? 2 : i < 17 ? 3 : 4) : 1 + Math.floor(i / 5);
   const workspaces = Array.from({ length: minimal ? 1 : 4 }, (_, index) => path.join(spaces, 'workspace-' + (index + 1)));
@@ -650,7 +655,7 @@ async function run() {
     gateway: { mode: 'local', bind: 'loopback', auth: { mode: 'token', token }, ...(resourceProfile ? { resources: { profile: resourceProfile, memoryBudgetMiB } } : {}) },
     cron: { enabled: false },
     ...(['short', 'owner'].includes(mode) ? { tools: { alsoAllow: ['group:mcp'] } } : {}),
-    agents: { ownership: 'explicit', defaults: { workspace: workspaces[0], model: { primary: providerName + '/' + provider.model }, maxConcurrent: 20 },
+    agents: { ownership: 'explicit', defaults: { workspace: workspaces[0], model: { primary: providerName + '/' + provider.model }, maxConcurrent: concurrencyMax },
       entries: Object.fromEntries(ids.map((id, i) => [id, { name: 'Benchmark agent ' + (i + 1), workspace: workspaces[workspaceNumber(i) - 1], ...(mode === 'short' && i === 0 ? { subagents: { allowAgents: ['employee-2'] } } : {}) }])) },
     models: { mode: 'merge', providers: { [providerName]: { baseUrl: provider.baseUrl, apiKey: mode === 'ollama' ? 'ollama-local' : 'fixture-only', api: mode === 'ollama' ? 'ollama' : 'openai-completions',
       timeoutSeconds: 90, models: [{ id: provider.model, name: provider.model, reasoning: false, input: ['text'],
@@ -671,7 +676,7 @@ async function run() {
     runtime: os.release(), platform: os.platform(), hardware: os.cpus()[0].model, logicalCpu: os.cpus().length, ramBytes: os.totalmem(),
     openclaw: versions.version, ollamaContext: mode === 'ollama' ? Number(process.env.AGENTOS_AUDIT_OLLAMA_CONTEXT || 32768) : null, scenario: matrixScenario ?? null, resourceProfile: resourceProfile ?? 'native default', memoryBudgetMiB: memoryBudgetMiB ?? null, gatewaySemiSpaceMiB: semiSpaceMiB ?? null, sourcePatchSha256: process.env.AGENTOS_AUDIT_SOURCE_PATCH_SHA256 ?? null, next: require(path.join(repo, 'node_modules/next/package.json')).version,
     model: provider.model, provider: mode === 'ollama' ? 'local-ollama' : 'loopback-deterministic',
-    warmup: mode === 'sustained' || mode === 'short' ? '5 parallel synthetic turns' : 'See phase labels', processSamplingMs: mode === "matrix" ? 1000 : 5000,
+    warmup: ['sustained', 'soak', 'idle', 'short'].includes(mode) ? '5 parallel synthetic turns' : 'See phase labels', processSamplingMs: mode === "matrix" ? 1000 : 5000,
     eventLoopResolutionMs: 10, resourceScope: 'service process trees, excluding benchmark harness/provider proxy', agentCount, workspaceCount: workspaces.length });
   monitor = setInterval(watchResources, mode === "matrix" ? 1000 : 5000);
   const gwArgs = [...profileFlags('gateway'), openclaw, 'gateway', 'run', '--port', String(gwPort), '--bind', 'loopback', '--allow-unconfigured', '--auth', 'token', '--token', token, '--verbose', '--ws-log', 'compact'];
@@ -694,7 +699,7 @@ async function run() {
   watchResources();
   print('Isolated gateway and production web server ready');
   if (mode === 'matrix') await runMatrix(ids);
-  if (mode === 'sustained') await runSustained(ids);
+  if (['sustained', 'soak', 'idle'].includes(mode)) await runSustained(ids);
   if (mode === 'profile') await runProfile(ids);
   if (mode === 'short') {
     await runShort(ids);
