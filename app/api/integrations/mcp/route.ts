@@ -27,6 +27,12 @@ const serverFields = {
   transport: z.enum(["streamable-http", "sse"]),
   enabled: z.boolean()
 };
+const mcpAuthStatus = z.object({
+  servers: z.array(z.object({
+    serverName: z.string(),
+    state: z.enum(["authorized", "requires-authorization", "pending-authorization", "unauthenticated"])
+  })).max(1000)
+});
 const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), name, endpoint, ...serverFields, oauth: z.boolean() }).strict(),
   z.object({ action: z.literal("edit"), name, endpoint: endpoint.optional(), ...serverFields }).strict(),
@@ -94,11 +100,20 @@ export async function GET(request: Request) {
   });
   if ("response" in access) return access.response;
   try {
-    const snapshot = await getOpenClawAdapter().call<OpenClawConfigSnapshotPayload>("config.get", {}, {
-      signal: request.signal, allowCliFallback: false
-    });
+    const adapter = getOpenClawAdapter();
+    const options = { signal: request.signal, allowCliFallback: false };
+    const snapshot = await adapter.call<OpenClawConfigSnapshotPayload>("config.get", {}, options);
+    const servers = projectServers(readServers(snapshot));
+    const sharedAuth = servers.some((server) => server.auth === "shared")
+      ? mcpAuthStatus.safeParse(await adapter.call("mcp.authStatus", {}, options).catch(() => null))
+      : null;
+    const signInByServer = new Map(sharedAuth?.success
+      ? sharedAuth.data.servers.map(({ serverName, state }) => [serverName, state] as const)
+      : []);
     return NextResponse.json({
-      servers: projectServers(readServers(snapshot)),
+      servers: servers.map((server) => server.auth === "shared"
+        ? { ...server, sharedSignIn: signInByServer.get(server.name) ?? null }
+        : server),
       controlUiUrl: localControlUiUrl(request, snapshot)
     }, { headers });
   } catch {

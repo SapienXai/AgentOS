@@ -339,22 +339,8 @@ function reconcileRuntimeProjection() {
             ? []
             : [{ method: "tasks.list" as const, promise: adapter.listTasks({}, { timeoutMs: 5_000 }) }])
         ];
-        const optionalRefreshes: Array<Promise<unknown>> = [];
-        if (adapter.listTaskSuggestions) {
-          optionalRefreshes.push(adapter.listTaskSuggestions({}, { timeoutMs: 5_000 }));
-        }
-        if (adapter.listWorktrees) {
-          optionalRefreshes.push(adapter.listWorktrees({ timeoutMs: 5_000 }));
-        }
-        if (adapter.listNativeExecApprovals) {
-          optionalRefreshes.push(adapter.listNativeExecApprovals({ status: "pending", limit: 100 }, { timeoutMs: 5_000 }));
-        }
-        if (adapter.listNativePluginApprovals) {
-          optionalRefreshes.push(adapter.listNativePluginApprovals({}, { timeoutMs: 5_000 }));
-        }
-        if (adapter.listQuestions) {
-          optionalRefreshes.push(adapter.listQuestions({ timeoutMs: 5_000 }));
-        }
+        // Those projections are read on demand through their own authorized
+        // services. Recovery only verifies the native runtime inventory.
         const results = await Promise.allSettled(refreshes.map((refresh) => refresh.promise));
         const rejectedRequiredRefresh = results.find((result, index) =>
           result.status === "rejected" && refreshes[index]?.method === "sessions.list"
@@ -366,7 +352,6 @@ function reconcileRuntimeProjection() {
         if (taskRefresh?.status === "rejected" && normalizeClientError(taskRefresh.reason).kind !== "unsupported") {
           throw taskRefresh.reason;
         }
-        await Promise.allSettled(optionalRefreshes);
         if (bridgeGeneration !== generation) {
           return;
         }

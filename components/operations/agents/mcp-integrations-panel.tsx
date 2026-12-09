@@ -11,7 +11,15 @@ type Server = {
   transport: "streamable-http" | "sse" | "stdio" | "unknown";
   enabled: boolean;
   auth: "none" | "shared" | "per-requester";
+  sharedSignIn?: keyof typeof sharedSignInLabels | null;
   editable: boolean;
+};
+
+const sharedSignInLabels = {
+  authorized: "Shared sign-in verified at last refresh.",
+  "requires-authorization": "Shared sign-in needs authorization.",
+  "pending-authorization": "Shared sign-in is awaiting approval.",
+  unauthenticated: "Shared sign-in is required."
 };
 
 type EffectiveTool = { id: string; available: boolean; serverName?: string };
@@ -163,11 +171,18 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
                           {server.host ? `${server.host} · ` : ""}{server.transport} · {server.enabled ? "Enabled" : "Disabled"}
                         </p>
                         {disconnected ? <p className="text-muted-foreground">Disconnected from this agent</p> : null}
-                        {server.auth === "shared" ? <p className="text-muted-foreground">
-                          {inventory?.controlUiUrl ? <a className="underline underline-offset-2" href={inventory.controlUiUrl}
-                            target="_blank" rel="noopener noreferrer">Open OpenClaw MCP settings (opens in a new tab)</a>
-                            : "Open MCP settings in the OpenClaw Control UI to sign in to this server."}
-                        </p> : null}
+                        {server.auth === "shared" ? (
+                          <>
+                            <p className="text-muted-foreground">
+                              {server.sharedSignIn ? sharedSignInLabels[server.sharedSignIn] : "Shared sign-in status unavailable."}
+                            </p>
+                            <p className="text-muted-foreground">
+                              {inventory?.controlUiUrl ? <a className="underline underline-offset-2" href={inventory.controlUiUrl}
+                                target="_blank" rel="noopener noreferrer">Open OpenClaw MCP settings (opens in a new tab)</a>
+                                : "Manage this sign-in in the OpenClaw Control UI."}
+                            </p>
+                          </>
+                        ) : null}
                         {server.auth === "per-requester" ? <p className="text-muted-foreground">
                           OpenClaw authorizes each requester in their native session.
                         </p> : null}

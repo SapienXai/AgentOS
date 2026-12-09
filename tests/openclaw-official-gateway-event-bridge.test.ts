@@ -95,6 +95,9 @@ test("official-backed event bridge coalesces sequence gaps into bounded reconcil
     assert.ok(taskReconciliations >= 1);
     assert.ok(sessionReconciliations <= 2);
     assert.ok(taskReconciliations <= 2);
+    for (const method of ["taskSuggestions.list", "worktrees.list", "exec.approval.list", "plugin.approval.list", "question.list"]) {
+      assert.equal(countRequests(method), 0, method);
+    }
     assert.equal(getOpenClawEventBridgeStreamStatus().reconciliationState, "idle");
     assert.equal(getOpenClawEventBridgeStreamStatus().expectedSeq, 2);
     assert.equal(getOpenClawEventBridgeStreamStatus().receivedSeq, 3);

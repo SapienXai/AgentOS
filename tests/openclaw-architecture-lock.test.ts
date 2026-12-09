@@ -99,10 +99,10 @@ test("OpenClaw SDK pins match the candidate while updates retain the certified b
   const packageJson = JSON.parse(await source("package.json")) as { dependencies?: Record<string, string> };
   const lockfile = await source("pnpm-lock.yaml");
 
-  assert.equal(packageJson.dependencies?.["@openclaw/gateway-client"], "2026.11.10");
-  assert.equal(packageJson.dependencies?.["@openclaw/gateway-protocol"], "2026.11.10");
-  assert.match(lockfile, /'@openclaw\/gateway-client':\n\s+specifier: 2026\.11\.10\n\s+version: 2026\.11\.10/);
-  assert.match(lockfile, /'@openclaw\/gateway-protocol':\n\s+specifier: 2026\.11\.10\n\s+version: 2026\.11\.10/);
+  assert.equal(packageJson.dependencies?.["@openclaw/gateway-client"], "2026.12.6");
+  assert.equal(packageJson.dependencies?.["@openclaw/gateway-protocol"], "2026.12.6");
+  assert.match(lockfile, /'@openclaw\/gateway-client':\n\s+specifier: 2026\.12\.6\n\s+version: 2026\.12\.6/);
+  assert.match(lockfile, /'@openclaw\/gateway-protocol':\n\s+specifier: 2026\.12\.6\n\s+version: 2026\.12\.6/);
   assert.equal(OPENCLAW_RECOMMENDED_VERSION, "2026.11.5");
   assert.equal(OPENCLAW_NATIVE_CONTRACT_VERSION, "2026.11.10");
   assert.equal(OPENCLAW_SUPPORTED_BASELINE_VERSION, "2026.11.5");
