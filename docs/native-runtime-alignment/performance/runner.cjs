@@ -375,6 +375,7 @@ async function runSustained(agents) {
   let streamError;
   const stream = (async () => {
     const response = await fetch(address + '/api/stream?delta=1', { headers, signal: streamController.signal });
+    if (!response.ok || !response.body) throw new Error('Delta stream returned HTTP ' + response.status);
     let remainder = '', totalBytes = 0;
     for await (const chunk of response.body) {
       totalBytes += chunk.length;
@@ -387,11 +388,14 @@ async function runSustained(agents) {
         write({ kind: 'sse', event, bytes: Buffer.byteLength(frame), totalBytes });
       }
     }
+    if (!streamController.signal.aborted) throw new Error('Delta stream ended during the benchmark');
   })().catch(error => { if (!streamController.signal.aborted) streamError = error.message; });
   phase = 'idle';
   const idleSeconds = mode === 'idle' ? 900 : 90;
+  const idleStarted = now();
   print('Idle baseline: ' + idleSeconds + ' seconds, one open delta stream, no submitted turns');
   await delay(idleSeconds * 1000);
+  write({ kind: 'idleWindow', elapsedMs: now() - idleStarted, requestedSeconds: idleSeconds, streamError: streamError ?? null });
   if (mode === 'idle' || process.env.AGENTOS_AUDIT_IDLE_ONLY === '1') {
     phase = 'after-idle-diagnostics';
     for (const method of ['diagnostics.lanes', 'system']) {
@@ -402,31 +406,39 @@ async function runSustained(agents) {
     }
     streamController.abort();
     await stream;
+    assert(!streamError, 'Idle delta stream failed: ' + streamError);
     return;
   }
   const conversationIds = agents.map(() => randomUUID());
   phase = mode;
   const started = now();
+  const deadline = started + durationSeconds * 1000;
+  const scheduledRounds = Math.ceil(durationSeconds / roundPeriodSeconds);
   let batch = 0;
+  let failedTurns = 0;
   print(mode + ' window started for ' + durationSeconds + ' seconds; four workspaces, five concurrent turns per round');
   write({ kind: 'windowStart', started, requestedSeconds: durationSeconds, roundPeriodSeconds, activePerRound: 5 });
   try {
-    while (!stopped && now() < started + durationSeconds * 1000) {
+    while (!stopped && batch < scheduledRounds && now() < deadline) {
       const next = started + (batch + 1) * roundPeriodSeconds * 1000;
       const offset = (batch % 4) * 5;
       const indexes = Array.from({ length: 5 }, (_, index) => (offset + index) % agents.length);
       const turns = await Promise.all(indexes.map(index => safeTurn(agents[index], { conversationId: conversationIds[index] })));
+      failedTurns += turns.filter(result => !result.ok || !result.fixtureVerified).length;
       write({ kind: 'batch', batch, attempts: turns.length, successful: turns.filter(result => result.ok).length });
       batch++;
       if (batch % 10 === 0) print('Sustained batches completed: ' + batch);
-      const waiting = Math.min(next, started + durationSeconds * 1000) - now();
-      if (waiting > 0) await delay(waiting);
+      const waiting = Math.min(next, deadline) - now();
+      if (waiting > 0) await delay(Math.ceil(waiting));
     }
   } finally {
-    write({ kind: 'windowEnd', elapsedMs: now() - started, batches: batch, interrupted: stopped, streamError: streamError ?? null });
+    write({ kind: 'windowEnd', elapsedMs: now() - started, batches: batch, failedTurns, interrupted: stopped, streamError: streamError ?? null });
     streamController.abort();
     await stream;
   }
+  assert(!stopped && !streamError, 'The workload or delta stream ended unexpectedly');
+  assert.equal(batch, scheduledRounds, 'Every scheduled round must complete');
+  assert.equal(failedTurns, 0, 'Every scheduled turn must complete and have a verified fixture reply');
 }
 
 async function runShort(agents) {
