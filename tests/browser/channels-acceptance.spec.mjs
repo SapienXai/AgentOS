@@ -14,31 +14,13 @@ async function openMissionControl(page, fixture) {
   await expect(page.getByText("Key 2 Lead", { exact: true }).first()).toBeVisible({ timeout: 45_000 });
 }
 
-async function openAgentConnections(page, provider = null) {
+async function openAgentConnections(page, provider) {
   await page.getByRole("button", { name: "Open connection menu for Key 2 Lead" }).click();
-  await page.getByRole("menuitem", { name: /^Channels/ }).click();
+  await page.getByRole("menuitem", { name: /^Connect apps/ }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Key 2 Lead connections");
-  if (provider) {
-    if (await dialog.locator("select").count() === 0) {
-      await dialog.getByRole("button", { name: /^(Connect channel|Add group)$/ }).click();
-    }
-    const providerSelect = dialog.locator("select").first();
-    await expect(providerSelect.locator(`option[value="${provider}"]`)).toBeAttached();
-    await providerSelect.selectOption(provider);
-  }
+  await dialog.getByRole("button", { name: `Open ${provider}`, exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: provider, exact: true })).toBeVisible();
   return dialog;
-}
-
-async function selectAccount(dialog, accountId) {
-  const selectors = dialog.locator("select");
-  for (let index = 0; index < await selectors.count(); index += 1) {
-    const selector = selectors.nth(index);
-    if (await selector.locator(`option[value="${accountId}"]`).count() > 0) {
-      await selector.selectOption(accountId);
-      return;
-    }
-  }
 }
 
 async function closeDialog(page) {
@@ -62,19 +44,20 @@ test("Telegram online human acceptance completes all 26 steps", async ({ page })
   await step(3, async () => expect(page.getByRole("button", { name: "Open connection menu for Key 2 Lead" })).toBeVisible());
   await step(4, async () => {
     await page.getByRole("button", { name: "Open connection menu for Key 2 Lead" }).click();
-    await expect(page.getByRole("menuitem", { name: /^Channels/ })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: /^Connect apps/ })).toBeVisible();
   });
   await step(5, async () => {
-    await page.getByRole("menuitem", { name: /^Channels/ }).click();
-    await expect(page.getByRole("dialog")).toContainText("Key 2 Lead connections");
+    await page.getByRole("menuitem", { name: /^Connect apps/ }).click();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: "Connect apps" })).toBeVisible();
   });
   const dialog = page.getByRole("dialog");
-  await step(6, async () => expect(dialog.getByRole("button", { name: "Connect channel", exact: true })).toBeVisible());
+  const telegram = dialog.getByRole("button", { name: "Open Telegram", exact: true });
+  await step(6, async () => expect(telegram).toBeVisible());
   await step(7, async () => {
-    await dialog.getByRole("button", { name: "Connect channel", exact: true }).click();
-    await expect(dialog.locator("select").first()).toHaveValue("telegram");
+    await telegram.click();
+    await expect(dialog.getByRole("heading", { name: "Telegram", exact: true })).toBeVisible();
   });
-  await step(8, async () => await selectAccount(dialog, ids.telegramAccountId));
+  await step(8, async () => expect(dialog.getByText("Telegram · Support Bot", { exact: true })).toBeVisible());
   await step(9, async () => expect(dialog).toContainText("Online"));
   await step(10, async () => expect(dialog.getByText("Support Group", { exact: true })).toBeVisible());
   await step(11, async () => expect(dialog.getByText("Reservations Group", { exact: true })).toBeVisible());
@@ -94,9 +77,8 @@ test("Telegram online human acceptance completes all 26 steps", async ({ page })
   await step(19, async () => await page.getByRole("button", { name: "Open Telegram connections for Key 2 Lead" }).click());
   await step(20, async () => {
     const reopened = page.getByRole("dialog");
-    await expect(reopened).toContainText("Support Group");
-    await reopened.getByRole("button", { name: /^(Connect channel|Add group)$/ }).click();
-    await expect(reopened.locator("select").first()).toHaveValue("telegram");
+    await expect(reopened.getByRole("heading", { name: "Telegram", exact: true })).toBeVisible();
+    await expect(reopened.getByText("Telegram · Support Bot", { exact: true })).toBeVisible();
   });
   await step(21, async () => expect(page.getByRole("dialog")).toContainText("Support Group"));
   await step(22, async () => {
@@ -110,8 +92,7 @@ test("Telegram online human acceptance completes all 26 steps", async ({ page })
   await step(24, async () => {
     await page.goto("/mission-control");
     await expect(page.getByText("Key 2 Lead", { exact: true }).first()).toBeVisible();
-    const reopened = await openAgentConnections(page, "telegram");
-    await selectAccount(reopened, ids.telegramAccountId);
+    const reopened = await openAgentConnections(page, "Telegram");
     await expect(reopened).toContainText("Support Group");
   });
   await step(25, async () => {
@@ -143,8 +124,7 @@ test("Telegram online human acceptance completes all 26 steps", async ({ page })
 test("Telegram STOPPED start is issued once and progresses to ONLINE", async ({ page }) => {
   const fixture = new ChannelAcceptanceFixture({ scenario: "telegram-stopped" });
   await openMissionControl(page, fixture);
-  const dialog = await openAgentConnections(page, "telegram");
-  await selectAccount(dialog, ids.telegramAccountId);
+  const dialog = await openAgentConnections(page, "Telegram");
   await expect(dialog).toContainText("Stopped");
   await dialog.getByRole("button", { name: "Start and continue" }).click();
   await expect(dialog.getByText("Support Group", { exact: true })).toBeVisible({ timeout: 20_000 });
@@ -155,8 +135,7 @@ test("Telegram STOPPED start is issued once and progresses to ONLINE", async ({ 
 test("Telegram group permissions use native policy presets and reload from OpenClaw state", async ({ page }) => {
   const fixture = new ChannelAcceptanceFixture({ scenario: "telegram-online" });
   await openMissionControl(page, fixture);
-  const connections = await openAgentConnections(page, "telegram");
-  await selectAccount(connections, ids.telegramAccountId);
+  const connections = await openAgentConnections(page, "Telegram");
 
   await connections.getByRole("button", { name: "Open permissions for Support Group" }).click();
   const permissions = page.getByRole("dialog").last();
@@ -198,15 +177,16 @@ test("Telegram token setup never projects the credential and continues to the di
     }
   });
   await openMissionControl(page, fixture);
-  const dialog = await openAgentConnections(page, "telegram");
-  await selectAccount(dialog, ids.telegramAccountId);
-  await expect(dialog).toContainText("Needs setup");
-  await dialog.getByLabel("Account name").fill("Support Bot");
-  await dialog.getByLabel("Bot token").fill(CHANNEL_FIXTURE_TOKEN);
-  await dialog.getByRole("button", { name: "Connect account" }).click();
+  const dialog = await openAgentConnections(page, "Telegram");
+  await dialog.getByRole("button", { name: "Start setup" }).click();
+  const token = dialog.getByLabel("Telegram bot token");
+  await expect(token).toHaveAttribute("type", "password");
+  await token.fill(CHANNEL_FIXTURE_TOKEN);
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("button", { name: "Start and continue" }).click();
   await expect(dialog.getByText("Support Group", { exact: true })).toBeVisible({ timeout: 20_000 });
-  expect(fixture.accountCreates).toEqual([{ provider: "telegram", name: "Support Bot" }]);
-  expect(fixture.startRequests).toHaveLength(1);
+  expect(fixture.accountCreates).toEqual([{ provider: "telegram" }]);
+  expect(fixture.startRequests).toEqual([{ provider: "telegram", accountId: fixture.createdTelegramAccountId }]);
   expect(consoleMessages.join("\n")).not.toContain(CHANNEL_FIXTURE_TOKEN);
   expect(responseBodies.join("\n")).not.toContain(CHANNEL_FIXTURE_TOKEN);
   expect(await page.locator("body").innerText()).not.toContain(CHANNEL_FIXTURE_TOKEN);
@@ -219,8 +199,7 @@ test("Telegram token setup never projects the credential and continues to the di
 test("Discord hierarchy keeps thread routing inherited from #support", async ({ page }) => {
   const fixture = new ChannelAcceptanceFixture({ scenario: "discord" });
   await openMissionControl(page, fixture);
-  const dialog = await openAgentConnections(page, "discord");
-  await selectAccount(dialog, ids.discordAccountId);
+  const dialog = await openAgentConnections(page, "Discord");
   await expect(dialog.getByText("SapienX Server", { exact: true })).toBeVisible();
   await expect(dialog.getByText("#support", { exact: true })).toBeVisible();
   await expect(dialog.getByText("#sales", { exact: true })).toBeVisible();
@@ -246,11 +225,11 @@ test("Discord hierarchy keeps thread routing inherited from #support", async ({ 
 
   await page.goto("/mission-control");
   await expect(page.getByText("Key 2 Lead", { exact: true }).first()).toBeVisible();
-  const reopened = await openAgentConnections(page, "discord");
-  await selectAccount(reopened, ids.discordAccountId);
+  const reopened = await openAgentConnections(page, "Discord");
   await expect(reopened.getByText("#support", { exact: true }).first()).toBeVisible();
-  await expect(reopened.getByRole("button", { name: "Remove override" })).toHaveCount(1);
-  await reopened.getByRole("button", { name: "Remove override" }).click();
+  const disconnect = reopened.getByRole("button", { name: "Disconnect", exact: true });
+  await expect(disconnect).toHaveCount(1);
+  await disconnect.click();
   await expect.poll(() => fixture.routeMutations.length).toBe(2);
   expect(fixture.routeMutations[1]).toMatchObject({
     route: {

@@ -71,7 +71,16 @@ export class ChannelAcceptanceFixture {
     }
 
     if (url.pathname === "/api/openclaw/channels/center" && method === "GET") {
-      await this.json(route, this.center());
+      const catalog = url.searchParams.get("view") === "catalog";
+      await this.json(route, catalog ? {
+        source: "openclaw-gateway",
+        catalogVersion: OPENCLAW_VERSION,
+        complete: true,
+        channels: [
+          { id: "telegram", label: "Telegram", docsUrl: null, installed: true, origin: "runtime" },
+          { id: "discord", label: "Discord", docsUrl: null, installed: true, origin: "runtime" }
+        ]
+      } : this.center());
       return;
     }
 
@@ -110,8 +119,8 @@ export class ChannelAcceptanceFixture {
       return;
     }
 
-    if (url.pathname.endsWith("/channels") && method === "POST" && url.pathname.startsWith("/api/workspaces/")) {
-      await this.json(route, this.createAccount(request));
+    if (url.pathname === "/api/openclaw/channels/setup-wizard" && method === "POST") {
+      await this.channelSetup(route, parseRequestJson(request));
       return;
     }
 
@@ -353,22 +362,31 @@ export class ChannelAcceptanceFixture {
     return provider === "discord" ? DISCORD_ONLINE : TELEGRAM_ONLINE;
   }
 
-  createAccount(request) {
-    const body = parseRequestJson(request);
-    const provider = String(body.type ?? "");
-    if (provider !== "telegram" || typeof body.token !== "string" || body.token.length === 0) {
-      return { error: "Fixture requires a Telegram bot token." };
+  async channelSetup(route, body) {
+    const sessionId = "91b34599-613b-4b41-b102-0f3b83bd2a0f";
+    const stepId = "telegram-bot-token";
+    if (body.action === "start" && body.provider === "telegram") {
+      await this.json(route, {
+        sessionId,
+        result: { done: false, status: "running", step: { id: stepId, type: "text", title: "Telegram bot token", sensitive: true } }
+      });
+      return;
     }
-    this.accountCreates.push({ provider, name: String(body.name ?? "") });
+    if (body.action !== "next" || body.sessionId !== sessionId ||
+      body.answer?.stepId !== stepId || body.answer.value !== CHANNEL_FIXTURE_TOKEN) {
+      await this.json(route, { error: "The setup request does not match the Telegram fixture." }, 400);
+      return;
+    }
+    this.accountCreates.push({ provider: "telegram" });
     this.createdTelegramAccountId = "telegram-support-bot-created";
     this.revision += 1;
-    return {
-      account: {
-        id: this.createdTelegramAccountId,
-        accountId: this.createdTelegramAccountId,
-        name: String(body.name ?? "Support Bot")
+    await this.json(route, {
+      result: {
+        done: true,
+        status: "done",
+        accounts: [{ channel: "telegram", accountId: this.createdTelegramAccountId }]
       }
-    };
+    });
   }
 
   directory(searchParams) {
