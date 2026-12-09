@@ -91,6 +91,10 @@ export type OpenClawReleaseContractDiff = {
   fromVersion: string;
   targetVersion: string;
   fileEvidenceScope?: "complete-repository" | "gateway-contract-paths" | "incomplete";
+  currentMethodCount?: number | null;
+  targetMethodCount?: number | null;
+  currentRegisteredMethodCount?: number | null;
+  targetRegisteredMethodCount?: number | null;
   changedFiles: string[];
   changedServerMethodFiles: string[];
   changedProtocolFiles: string[];

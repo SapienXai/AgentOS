@@ -265,6 +265,45 @@ test("malformed or unsupported descriptor rows fail closed", () => {
   );
 });
 
+// Reduced from OpenClaw d2bdde99bd3e4ff2907e70c001901982f83492ce,
+// src/gateway/methods/core-descriptors{,.appended}.ts. The upstream spread is row 560.
+const coreWithAppendix = `
+  import { CORE_GATEWAY_METHOD_SPECS_APPENDED } from "./core-descriptors.appended.js";
+  export const CORE_GATEWAY_METHOD_SPECS = [
+    ["health", "health", "operator.read", "<=2026.7"],
+    ...CORE_GATEWAY_METHOD_SPECS_APPENDED,
+  ] as const satisfies readonly CoreGatewayMethodSpecRow[];
+`;
+const appendedDescriptors = `
+  import { OWN_SESSION_WRITE } from "./core-descriptor-options.js";
+  export const CORE_GATEWAY_METHOD_SPECS_APPENDED = [
+    ["chat.steerNow", "chat", "operator.write", "2026.11", OWN_SESSION_WRITE],
+    ["mcp.authStatus", "mcp-auth-status", "operator.read", "2026.11"],
+  ] as const satisfies readonly CoreGatewayMethodSpecRow[];
+`;
+const appendedPolicies = `
+  export const OWN_SESSION_WRITE = { sessionAccess: { mode: "write", allowOwnSessionScope: true } } as const;
+`;
+
+test("the 2026.12.6 manifest expands the imported tail with independently scoped policies", () => {
+  const specs = parseOpenClawCoreMethodSpecs(coreWithAppendix, appendedPolicies, appendedDescriptors);
+  assert.deepEqual(specs.map((spec) => [spec.name, spec.scope]), [
+    ["health", "operator.read"], ["chat.steerNow", "operator.write"], ["mcp.authStatus", "operator.read"]
+  ]);
+  assert.ok(specs[1]?.sessionAccess);
+});
+
+test("descriptor tail discovery rejects missing, ambiguous and unsupported inputs", () => {
+  const parse = (core: string, appendix?: string) => parseOpenClawCoreMethodSpecs(core, appendedPolicies, appendix);
+  assert.throws(() => parse(coreWithAppendix), /one final spread/);
+  assert.throws(() => parse(coreWithAppendix.replace('from "./core-descriptors.appended.js"', 'from "./unknown.js"'), appendedDescriptors), /exact import/);
+  assert.throws(() => parse(coreWithAppendix.replace("...CORE_GATEWAY_METHOD_SPECS_APPENDED,", "...CORE_GATEWAY_METHOD_SPECS_APPENDED, ...CORE_GATEWAY_METHOD_SPECS_APPENDED,"), appendedDescriptors), /one final spread/);
+  assert.throws(() => parse(coreWithAppendix, appendedDescriptors.replace('["mcp.authStatus", "mcp-auth-status", "operator.read", "2026.11"]', '["health", "health", "operator.read", "2026.11"]')), /duplicate method health/);
+  assert.throws(() => parse(coreWithAppendix, appendedDescriptors.replace('["mcp.authStatus", "mcp-auth-status", "operator.read", "2026.11"]', "...UNRESOLVED")), /unsupported shape/);
+  assert.throws(() => parse(coreWithAppendix, appendedDescriptors + appendedDescriptors), /ambiguous/);
+  assert.throws(() => parse(coreWithAppendix, appendedDescriptors.replace("] as const", "].concat(otherRows) as const")), /unsupported array suffix/);
+});
+
 test("required method removal and privilege escalation block update preflight evidence", async () => {
   resetOpenClawServerMethodContractDiffCache();
   const report = await getOpenClawServerMethodContractDiff(

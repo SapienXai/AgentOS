@@ -14,8 +14,11 @@ import type {
 
 const OPENCLAW_REPOSITORY = "openclaw/openclaw";
 const CORE_DESCRIPTOR_PATH = "src/gateway/methods/core-descriptors.ts";
+const APPENDED_DESCRIPTOR_PATH = "src/gateway/methods/core-descriptors.appended.ts";
 const CORE_DESCRIPTOR_OPTIONS_PATH = "src/gateway/methods/core-descriptor-options.ts";
 const CORE_DESCRIPTOR_OPTIONS_IMPORT = /^\s*import\s*\{([^{}]*)\}\s*from\s*["']\.\/core-descriptor-options\.js["']\s*;/m;
+const APPENDED_DESCRIPTOR_IMPORT = /^\s*import\s*\{\s*CORE_GATEWAY_METHOD_SPECS_APPENDED\s*\}\s*from\s*["']\.\/core-descriptors\.appended\.js["']\s*;/m;
+const APPENDED_DESCRIPTOR_SPREAD = "...CORE_GATEWAY_METHOD_SPECS_APPENDED";
 const SERVER_METHODS_PREFIX = "src/gateway/server-methods/";
 const GATEWAY_CONTRACT_TREE_PATHS = [
   "src/gateway/server-methods",
@@ -169,14 +172,51 @@ export async function getOpenClawServerMethodContractDiff(
   return value;
 }
 
-export function parseOpenClawCoreMethodSpecs(source: string, optionsSource?: string): OpenClawCoreMethodSpec[] {
-  if (source.length > MAX_SOURCE_BYTES || (optionsSource?.length ?? 0) > MAX_SOURCE_BYTES) {
+export function parseOpenClawCoreMethodSpecs(
+  source: string,
+  optionsSource?: string,
+  appendedSource?: string
+): OpenClawCoreMethodSpec[] {
+  if ([source, optionsSource, appendedSource].some((value) => (value?.length ?? 0) > MAX_SOURCE_BYTES)) {
     throw new Error("OpenClaw contract source exceeded the safe response size limit.");
   }
 
-  const declaration = /\b(?:export\s+)?const\s+CORE_GATEWAY_METHOD_SPECS\b/.exec(source);
+  const core = readCoreDescriptorRows(source, "CORE_GATEWAY_METHOD_SPECS");
+  const hasAppendix = APPENDED_DESCRIPTOR_IMPORT.test(stripJavaScriptComments(core.prefix));
+  const coreConstants = readDescriptorConstants(core.prefix, optionsSource);
+  const rows = core.rows.map((row) => ({ row, constants: coreConstants }));
+  if (hasAppendix || appendedSource !== undefined || core.rows.includes(APPENDED_DESCRIPTOR_SPREAD)) {
+    if (!hasAppendix || !appendedSource || core.rows.at(-1) !== APPENDED_DESCRIPTOR_SPREAD ||
+        core.rows.indexOf(APPENDED_DESCRIPTOR_SPREAD) !== core.rows.length - 1) {
+      throw new Error("OpenClaw appended Gateway method table requires its exact import and one final spread.");
+    }
+    const appended = readCoreDescriptorRows(appendedSource, "CORE_GATEWAY_METHOD_SPECS_APPENDED");
+    const constants = readDescriptorConstants(appended.prefix, optionsSource);
+    rows.pop();
+    rows.push(...appended.rows.map((row) => ({ row, constants })));
+  }
+  if (rows.length > MAX_DESCRIPTOR_ROWS) {
+    throw new Error("OpenClaw core Gateway method descriptor table exceeded the safe row limit.");
+  }
+  const specs = rows.map(({ row, constants }, index) => parseCoreMethodRow(row, index + 1, constants));
+  const seen = new Set<string>();
+  for (const spec of specs) {
+    if (seen.has(spec.name)) {
+      throw new Error(`OpenClaw core Gateway method descriptor table contains duplicate method ${spec.name}.`);
+    }
+    seen.add(spec.name);
+  }
+  return specs;
+}
+
+function readCoreDescriptorRows(source: string, identifier: "CORE_GATEWAY_METHOD_SPECS" | "CORE_GATEWAY_METHOD_SPECS_APPENDED") {
+  const declarations = [...maskJavaScriptCommentsAndStrings(source).matchAll(new RegExp(`\\bconst\\s+${identifier}\\b`, "g"))];
+  const [declaration] = declarations;
   if (!declaration) {
     throw new Error("OpenClaw core Gateway method descriptor table was not found.");
+  }
+  if (declarations.length !== 1) {
+    throw new Error("OpenClaw core Gateway method descriptor table is ambiguous.");
   }
 
   const equalsIndex = source.indexOf("=", declaration.index);
@@ -189,6 +229,10 @@ export function parseOpenClawCoreMethodSpecs(source: string, optionsSource?: str
   }
 
   const closeIndex = findMatchingDelimiter(source, openIndex, "[", "]");
+  const tail = stripJavaScriptComments(source.slice(closeIndex + 1));
+  if (!/^\s*(?:as\s+const\s*)?(?:satisfies\s+readonly\s+\w+\[\]\s*)?(?:;|$)/.test(tail)) {
+    throw new Error("OpenClaw core Gateway method descriptor table has an unsupported array suffix.");
+  }
   const table = source.slice(openIndex + 1, closeIndex);
   const rows = splitTopLevel(stripJavaScriptComments(table));
   if (rows.length === 0) {
@@ -198,8 +242,12 @@ export function parseOpenClawCoreMethodSpecs(source: string, optionsSource?: str
     throw new Error("OpenClaw core Gateway method descriptor table exceeded the safe row limit.");
   }
 
-  const constants = extractSharedPolicyConstants(source, declaration.index);
-  const imported = readCoreDescriptorOptionsImport(source.slice(0, declaration.index));
+  return { rows, prefix: source.slice(0, declaration.index) };
+}
+
+function readDescriptorConstants(prefix: string, optionsSource?: string) {
+  const constants = extractSharedPolicyConstants(prefix, prefix.length);
+  const imported = readCoreDescriptorOptionsImport(prefix);
   if (imported && optionsSource) {
     const sharedConstants = extractSharedPolicyConstants(optionsSource, optionsSource.length);
     for (const name of imported.split(",").map((entry) => entry.trim()).filter(Boolean)) {
@@ -210,16 +258,7 @@ export function parseOpenClawCoreMethodSpecs(source: string, optionsSource?: str
       constants.set(name, expression);
     }
   }
-  const specs = rows.map((row, index) => parseCoreMethodRow(row, index + 1, constants));
-  const seen = new Set<string>();
-  for (const spec of specs) {
-    if (seen.has(spec.name)) {
-      throw new Error(`OpenClaw core Gateway method descriptor table contains duplicate method ${spec.name}.`);
-    }
-    seen.add(spec.name);
-  }
-
-  return specs;
+  return constants;
 }
 
 function parseCoreMethodRow(
@@ -786,10 +825,14 @@ function readCoreDescriptorOptionsImport(source: string) {
 
 async function readCoreMethodSpecs(version: string, fetchImpl: FetchLike) {
   const source = await fetchText(rawSourceUrl(version, CORE_DESCRIPTOR_PATH), fetchImpl);
-  const optionsSource = readCoreDescriptorOptionsImport(source)
+  const appendedSource = APPENDED_DESCRIPTOR_IMPORT.test(stripJavaScriptComments(source))
+    ? await fetchText(rawSourceUrl(version, APPENDED_DESCRIPTOR_PATH), fetchImpl)
+    : undefined;
+  const optionsSource = readCoreDescriptorOptionsImport(source) ||
+      (appendedSource !== undefined && readCoreDescriptorOptionsImport(appendedSource))
     ? await fetchText(rawSourceUrl(version, CORE_DESCRIPTOR_OPTIONS_PATH), fetchImpl)
     : undefined;
-  return parseOpenClawCoreMethodSpecs(source, optionsSource);
+  return parseOpenClawCoreMethodSpecs(source, optionsSource, appendedSource);
 }
 
 async function buildContractDiff(input: {
