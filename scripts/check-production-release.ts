@@ -29,9 +29,9 @@ const acceptanceSchema = z.object({
     runId: z.number().int().positive(),
     id: z.number().int().positive(),
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
-    cliArchiveProofs: z.record(z.string().regex(/^[0-9a-f]{64}$/)).default({})
+    cliArchiveProofs: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/)).default({})
   }).optional(),
-  checks: z.record(z.record(z.object({
+  checks: z.record(z.string(), z.record(z.string(), z.object({
     status: z.enum(["PASS", "FAIL", "BLOCKED"]),
     evidence: z.string().url().refine((value) => new URL(value).protocol === "https:")
   })))

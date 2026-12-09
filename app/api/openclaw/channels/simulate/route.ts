@@ -15,7 +15,7 @@ const routeSchema = z.object({
   kind: z.enum(["dm", "group", "channel", "thread", "topic", "role", "peer"]),
   routeId: z.string().trim().min(1).max(256),
   parentRouteId: z.string().trim().max(256).nullable(),
-  metadata: z.record(z.unknown()).optional()
+  metadata: z.record(z.string(), z.unknown()).optional()
 }).strict();
 
 const inputSchema = z.object({

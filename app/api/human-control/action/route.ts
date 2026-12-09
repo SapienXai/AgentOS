@@ -19,7 +19,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const answerSchema = z.object({
-  answers: z.record(z.array(z.string().trim().min(1).max(1024)).min(1).max(8))
+  answers: z.record(z.string(), z.array(z.string().trim().min(1).max(1024)).min(1).max(8))
 }).strict();
 
 const chatScope = z.object({

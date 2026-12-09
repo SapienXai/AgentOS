@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const confirmationSchema = z.object({
-  previousAddress: z.string().ip({ version: "v4" }),
-  nextAddress: z.string().ip({ version: "v4" }),
+  previousAddress: z.ipv4(),
+  nextAddress: z.ipv4(),
   port: z.number().int().min(1).max(65_535)
 }).strict();
 

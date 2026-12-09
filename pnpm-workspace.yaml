@@ -1,5 +1,10 @@
 packages:
   - "packages/*"
+overrides:
+  "@babel/core@<7.29.6": "7.29.17"
+  "@openclaw/gateway-client@2026.12.6>ws": "8.23.2"
+  "browserslist@>=4.0.0 <4.28.7": "4.29.6"
+  "source-map-js@<1.2.2": "1.2.2"
 allowBuilds:
   sharp: true
   unrs-resolver: true

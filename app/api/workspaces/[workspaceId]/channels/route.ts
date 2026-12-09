@@ -37,7 +37,7 @@ const createChannelSchema = z.object({
   type: z.string().min(1),
   name: z.string().min(1),
   workspacePath: z.string().min(1),
-  config: z.record(z.any()).optional(),
+  config: z.record(z.string(), z.any()).optional(),
   token: z.string().optional(),
   botToken: z.string().optional(),
   appToken: z.string().optional(),
