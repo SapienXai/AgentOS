@@ -53,19 +53,21 @@ def process_totals(samples, groups, mach_ratio):
         for group in groups:
             pids = usage_by_service(sample, group)
             rss = sum(v[0] for v in pids.values()) / MIB if pids else None
+            footprint = sum(v[4] for v in pids.values()) / MIB if pids and all(len(v) > 4 for v in pids.values()) else None
             elapsed = delta(sample.get("time"), prior.get("time")) if prior and prior.get("phase") == sample.get("phase") else None
             prev = usage_by_service(prior, group) if elapsed and prior else {}
             linked = set(pids) & set(prev)
             def counter_diff(index):
                 return sum(max(0, pids[pid][index] - prev[pid][index]) for pid in linked) if linked else None
             cpu = counter_diff(1)
-            metrics[group] = {"rssMiB": rounded(rss), "cpuPct": rounded(cpu * mach_ratio * 100000 / elapsed) if finite(cpu) else None,
+            metrics[group] = {"rssMiB": rounded(rss), "physicalFootprintMiB": rounded(footprint),
+                              "cpuPct": rounded(cpu * mach_ratio * 100000 / elapsed) if finite(cpu) else None,
                               "diskReadBytes": counter_diff(2), "diskWriteBytes": counter_diff(3), "processes": len(pids)}
         component = [metrics[group] for group in groups if group in ("agentos", "openclaw")]
         def combine(key):
             return rounded(sum(row[key] for row in component)) if all(finite(row[key]) for row in component) else None
         result.append({"time": sample["time"], "phase": sample["phase"], "loadAverage": sample.get("loadAverage"),
-                       "services": metrics, "combined": {key: combine(key) for key in ("rssMiB", "cpuPct", "diskReadBytes", "diskWriteBytes")}})
+                       "services": metrics, "combined": {key: combine(key) for key in ("rssMiB", "physicalFootprintMiB", "cpuPct", "diskReadBytes", "diskWriteBytes")}})
         prior = sample
     return result
 
@@ -153,7 +155,7 @@ def profile_summary(data_dir):
 
 def summarize(root, mach_ratio):
     data_dir = root / "raw"
-    lane_names = ["sustained", "short", "ui", "startup", "ollama", "profile", "smoke", "owner"]
+    lane_names = ["sustained", "short", "ui", "startup", "ollama", "profile", "smoke", "owner", "idle", "soak"]
     raw = {
         lane: {source: read_records(data_dir / (lane + suffix + ".ndjson")) for source, suffix in
                [("events", ""), ("resources", "-resources"), ("eventloop", "-eventloop")]}
@@ -222,9 +224,11 @@ def summarize(root, mach_ratio):
     all_joined = {}
     all_streams = {}
     concurrency = []
-    for name in ("sustained", "short", "ollama"):
+    for name in ("sustained", "short", "ollama", "soak"):
         lane = lanes.get(name, {})
         events = lane.get("events", [])
+        if name == "soak" and not events:
+            continue
         if name == "short":
             events = events + lanes.get("owner", {}).get("events", [])
         receipt_map = defaultdict(list)
@@ -239,8 +243,10 @@ def summarize(root, mach_ratio):
         all_streams[name] = dict(receipt_map)
         allowed = {
             "short": ["one", "five", "ten-one-workspace", "twenty", "multiworkspace", "local-read", "queued-followup", "recovery", "manager-chat"],
-            "sustained": ["sustained"], "ollama": ["first-local-model-turn", "warm-local-model-turn"]
+            "sustained": ["sustained"], "soak": ["soak"], "ollama": ["first-local-model-turn", "warm-local-model-turn"]
         }[name]
+        if name == "short" and "fifty" in groups:
+            allowed.append("fifty")
         for phase in allowed:
             rows = groups.get(phase, [])
             good = [r for r in rows if r.get("ok") and r["providerRequests"] > 0
@@ -318,7 +324,7 @@ def summarize(root, mach_ratio):
     resource_cards = []
     resource_percentiles = {}
     streamed = {}
-    for lane_name in ("sustained", "short", "profile", "startup", "ollama"):
+    for lane_name in ("sustained", "short", "profile", "startup", "ollama", "idle", "soak"):
         lane = lanes.get(lane_name, {})
         series = process_totals(lane.get("resources", []), ["agentos", "openclaw"], mach_ratio)
         resource_percentiles[lane_name] = series
@@ -332,12 +338,16 @@ def summarize(root, mach_ratio):
                 rss = [dict(time=r["time"], rssMiB=observed(r)["rssMiB"]) for r in rows if finite(observed(r)["rssMiB"])]
                 first_rss = [r["rssMiB"] for r in rss[:12]]
                 last_rss = [r["rssMiB"] for r in rss[-12:]]
-                key = "resources." + phase + "." + ("total" if group == "combined" else group)
+                metric_phase = lane_name + "-" + phase if lane_name in ("idle", "soak") and phase != lane_name else phase
+                if lane_name == "idle" and phase == "idle":
+                    metric_phase = "idle-15m"
+                key = "resources." + metric_phase + "." + ("total" if group == "combined" else group)
                 rss_stats = add(key + "Rss", (r["rssMiB"] for r in rss), phase + " · " + group + " RSS", "MiB", "Resources")
                 cpu_stats = add(key + "Cpu", (observed(r)["cpuPct"] for r in rows), phase + " · " + group + " CPU", "% core", "Resources",
                                 "100% = one core; intervals omit CPU for processes that exited between samples")
+                footprint_stats = distribution(observed(r)["physicalFootprintMiB"] for r in rows)
                 resource_cards.append({
-                    "lane": lane_name, "phase": phase, "group": group, "rss": rss_stats, "cpu": cpu_stats,
+                    "lane": lane_name, "phase": phase, "group": group, "rss": rss_stats, "physicalFootprint": footprint_stats, "cpu": cpu_stats,
                     "diskReadBytes": sum(observed(r)["diskReadBytes"] or 0 for r in rows),
                     "diskWriteBytes": sum(observed(r)["diskWriteBytes"] or 0 for r in rows),
                     "rssDeltaFirstLastMiB": rounded(statistics.median(last_rss) - statistics.median(first_rss)) if len(rss) >= 24 else None,
@@ -421,14 +431,22 @@ def summarize(root, mach_ratio):
             "rafGapsAbove1p5x": sum(interval > ideal * 1.5 for interval in values) if ideal else None,
             "longTaskCount": len(row["longTasks"]) if row["longTasksSupported"] else None})
 
-    sustained = lanes.get("sustained", {})
-    unfinished = next((r for r in sustained.get("events", []) if r.get("kind") == "windowStart"), {})
-    window = next((r for r in reversed(sustained.get("events", [])) if r.get("kind") == "windowEnd"), None)
-    counted = next((r for r in concurrency if r["workload"] == "sustained"), {})
-    stability = {"startedAt": unfinished.get("started"), "window": window, "attempts": counted.get("attempts", 0),
-                 "verified": counted.get("verified", 0), "successPct": counted.get("successPct"), "cleanup": sustained.get("cleanup"),
-                 "serviceCrashesDuringWindow": sum(r.get("kind") == "processExit" and r.get("phase") == "sustained"
-                     and bool(window and r["time"] < window["time"]) for r in sustained.get("events", []))}
+    def measured_stability(name):
+        lane = lanes.get(name, {})
+        events = lane.get("events", [])
+        start = next((r for r in events if r.get("kind") == "windowStart"), {})
+        end = next((r for r in reversed(events) if r.get("kind") == "windowEnd"), None)
+        counted = next((r for r in concurrency if r["workload"] == name), {})
+        return {"startedAt": start.get("started"), "window": end, "attempts": counted.get("attempts", 0),
+                "verified": counted.get("verified", 0), "successPct": counted.get("successPct"), "cleanup": lane.get("cleanup"),
+                "serviceCrashesDuringWindow": sum(r.get("kind") == "processExit" and r.get("phase") == name
+                    and bool(end and r["time"] < end["time"]) for r in events)}
+
+    stability = measured_stability("sustained")
+    if "soak" in lanes:
+        stability["soak"] = measured_stability("soak")
+    if "idle" in lanes:
+        stability["idle"] = next((r for r in reversed(lanes["idle"]["events"]) if r.get("kind") == "idleWindow"), None)
     scored = build_scorecard(stats, concurrency, stability)
     from reports import findings_for
     findings = findings_for({"stats": stats, "concurrency": concurrency, "resourceSummary": resource_cards, "streamed": streamed, "frames": frame_runs})

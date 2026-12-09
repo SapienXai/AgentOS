@@ -92,8 +92,13 @@ async function runNativeTurn(agent, cohort, round, ctx) {
     await retryPendingSession(() => nativeCall('chat.send', request, 'mutation'), marker, ctx);
     const queued = now();
     for (let attempt = 0; attempt < 72; attempt++) {
-      const history = await retryPendingSession(() => nativeCall('chat.history', { sessionKey: key, limit: 8 }), marker, ctx);
-      const entries = history.messages ?? [];
+      const history = await retryPendingSession(() => nativeCall('chat.history', { sessionKey: key, limit: 8 }), marker, ctx)
+        .catch(error => {
+          if (error.message !== 'session run changed while reading history; reload the conversation') throw error;
+          write({ kind: 'nativeSessionLookupRetry', marker, attempt: attempt + 1, reason: 'history-run-changed' });
+          return null;
+        });
+      const entries = history?.messages ?? [];
       const own = entries.findLastIndex(entry => entry.role === 'user' && JSON.stringify(entry.content).includes(marker));
       if (own >= 0 && entries.slice(own + 1).some(entry => entry.role === 'assistant' && JSON.stringify(entry.content).includes(fixtureReply))) {
         write({ kind: 'matrixTurn', agent, round, marker, ok: true, durationMs: now() - started, admissionMs: queued - started });

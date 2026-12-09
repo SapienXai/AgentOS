@@ -7,6 +7,8 @@
 
 The exact-package migration harness verified the source backup, database changes, Gateway reconnect, normalized OpenClaw policy and recovered state. The fixtures included workspaces, agent settings, persisted assistant history, skills, memory, cron and synthetic account and provider configuration. After native migration and an idempotent recovery pass, the harness restored the source backup and original package together and verified the assistant transcript and original schema versions. Both isolated fixture roots were cleaned up. The operator Gateway and data were outside these experiments.
 
+The native Gateway `update.run` also completed 2026.12.4 to 2026.12.6 in approximately 55 seconds in a disposable Linux arm64 foreground service. The genuine OpenClaw run record observed package staging and validation, activation, restart and plugin checks. The target build reported healthy and its configuration passed validation. A packaged foreground service exercises a different path from a service-manager handoff. The isolated macOS fixture could not complete managed installation because OpenClaw refused to register the service with the fixture's temporary HOME and state paths. The existing managed-update certification requirement remains open.
+
 ## Operator sequence after approval
 
 1. Record the running CLI and Gateway build, the configured data and workspace locations, the wrapper and image identity, and the currently running AgentOS source. Confirm the Gateway can read the sessions and workspace data you intend to preserve.
