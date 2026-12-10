@@ -23,6 +23,8 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         let unknown = false;
         let requested = null;
         let runState = null;
+        let ownerPhase = null;
+        const runStarted = Date.now();
         let completeUpdate;
         const pendingUpdate = new Promise((resolve) => { completeUpdate = resolve; });
         let completeReleaseCheck;
@@ -31,14 +33,20 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
           const now = Date.now();
           const done = runState === "succeeded";
           const rollbackPending = runState === "rollback-pending";
+          const disconnected = runState === "disconnected";
+          const verifying = runState === "verifying";
           const payload = {
-            observedAt: new Date(now).toISOString(), connected: !rollbackPending, currentVersion: done ? "2026.12.7" : "2026.12.4",
+            observedAt: new Date(now).toISOString(), connected: !rollbackPending && !disconnected, currentVersion: done || verifying ? "2026.12.7" : "2026.12.4",
             verification: { status: done ? "verified" : "pending" },
-            run: runState ? { runId: "fixture-run", createdAtMs: now, updatedAtMs: now, status: rollbackPending ? "rolled-back" : runState,
-              phase: done || rollbackPending || runState === "rolled-back" ? "finished" : "activating", targetVersion: "2026.12.7", beforeVersion: "2026.12.4",
-              reason: runState === "rolled-back" ? "OpenClaw restored the previous runtime after verification failed." : undefined, steps: [] } : null
+            ownerActivity: ownerPhase ? { targetVersion: "2026.12.7", phase: ownerPhase, startedAtMs: now, updatedAtMs: now } : null,
+            run: runState && !disconnected ? { runId: "fixture-run", createdAtMs: runStarted, updatedAtMs: now,
+              status: rollbackPending ? "rolled-back" : verifying ? "running" : runState,
+              phase: done || rollbackPending || runState === "rolled-back" ? "finished" : verifying ? "verifying" : "activating",
+              targetVersion: "2026.12.7", beforeVersion: "2026.12.4", finishedAtMs: done ? now : null,
+              reason: runState === "rolled-back" ? "OpenClaw restored the previous runtime after verification failed." : undefined,
+              steps: [{ step: "activate-package", status: verifying || done ? "succeeded" : "running" }] } : null
           };
-          await route.fulfill({ contentType: "text/event-stream", body: `event: progress\ndata: ${JSON.stringify(payload)}\n\n` });
+          await route.fulfill({ contentType: "text/event-stream", body: `retry: 250\nevent: progress\ndata: ${JSON.stringify(payload)}\n\n` });
         });
         await page.route("**/api/openclaw/updates?official=1&beta=*", async (route) => {
           const beta = new URL(route.request().url()).searchParams.get("beta") === "1";
@@ -108,8 +116,14 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         await card.getByRole("button", { name: "Update now" }).click();
         await expect(card.getByRole("heading", { name: "Preparing update" })).toBeVisible();
         await expect(card.getByRole("list", { name: "Update stages" }).locator('[aria-current="step"]')).toHaveText("Prepare");
+        const progressBar = card.getByRole("progressbar", { name: "OpenClaw update progress" });
+        await expect(progressBar).toHaveAttribute("aria-valuenow", "0");
+        ownerPhase = "backup";
+        await expect(card.getByText(/Creating and verifying a backup/)).toBeVisible();
+        await expect(card.getByText(/elapsed/)).toBeVisible();
         await expect(page.getByRole("dialog")).toHaveCount(0);
         if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `prepare-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
+        ownerPhase = null;
         completeUpdate();
         await expect(page.getByText("The reviewed package identity changed.")).toBeVisible();
         expect(requested).toMatchObject({ action: "update.run", unverifiedAcknowledged: true });
@@ -138,12 +152,40 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         runState = "running";
         await page.reload();
         await expect(card.getByRole("list", { name: "Update stages" }).locator('[aria-current="step"]')).toHaveText("Install");
+        await expect(progressBar).toHaveAttribute("aria-valuenow", "1");
+        await card.getByText("Update activity", { exact: true }).click();
+        await expect(card.getByRole("listitem").filter({ hasText: "activate package" })).toBeVisible();
         await expect(page.getByRole("dialog")).toHaveCount(0);
         if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `install-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
-        runState = "succeeded";
+        runState = "disconnected";
+        await expect(card.getByRole("heading", { name: "Reconnecting to OpenClaw" })).toBeVisible();
+        await expect(progressBar).toHaveAttribute("aria-valuenow", "1");
+        await expect(card.getByRole("listitem").filter({ hasText: "activate package" })).toBeVisible();
+        if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `reconnecting-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
         await page.reload();
+        await expect(card.getByRole("heading", { name: "Reconnecting to OpenClaw" })).toBeVisible();
+        await expect(progressBar).toHaveAttribute("aria-valuenow", "1");
+        runState = "verifying";
+        await expect(card.getByRole("heading", { name: "Verifying update" })).toBeVisible();
+        await expect(progressBar).toHaveAttribute("aria-valuenow", "3");
+        await expect(card.getByRole("heading", { name: "Update complete" })).toHaveCount(0);
+        runState = "succeeded";
+        await expect(card.getByRole("heading", { name: "Update complete" })).toBeVisible();
+        await expect(card).toContainText("Gateway reconnection was verified.");
+        await expect(card.getByText("4 of 4 stages complete")).toBeVisible();
+        const confetti = card.getByTestId("update-confetti");
+        if (reducedMotion === "reduce") await expect(confetti).toBeHidden();
+        else await expect(confetti).toBeVisible();
+        if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `success-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
+        await page.reload();
+        await expect(card.getByRole("heading", { name: "Update complete" })).toBeVisible();
+        await expect(confetti).toHaveCount(0);
+        await card.getByRole("button", { name: "Done" }).press("Enter");
         await expect(page.getByRole("heading", { name: "You’re up to date" })).toBeVisible();
         await expect(page.getByText("v2026.12.7", { exact: true })).toBeVisible();
+        await page.reload();
+        await expect(page.getByRole("heading", { name: "You’re up to date" })).toBeVisible();
+        await expect(card.getByRole("heading", { name: "Update complete" })).toHaveCount(0);
         runState = "rollback-pending";
         await page.reload();
         await expect(page.getByRole("heading", { name: "Rollback needs verification" })).toBeVisible();

@@ -46,31 +46,98 @@
   border-color: hsl(var(--agentos-operational-accent) / 0.4);
 }
 
-.stageTrack {
+.progressTrack {
   position: relative;
-  height: 3px;
+  height: 9px;
   overflow: hidden;
   border-radius: 999px;
-  background: hsl(var(--border));
+  background: hsl(var(--border) / 0.78);
 }
 
-.stageTrack::after {
+.progressFill {
   position: absolute;
   inset: 0;
-  content: "";
-  background: var(--update-accent);
-  transform: scaleX(0);
+  background: linear-gradient(90deg, hsl(var(--agentos-operational-accent) / 0.72), var(--update-accent));
+  transform: scaleX(var(--update-completed));
   transform-origin: left;
 }
 
-.stageTrack[data-state="current"]::after {
-  transform: scaleX(1);
+.progressCurrent {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 25%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: hsl(var(--agentos-operational-accent) / 0.34);
 }
 
-.stageTrack[data-state="complete"]::after {
-  opacity: 0.5;
+.progressCurrent[data-paused="true"] {
+  background: hsl(var(--status-warning) / 0.35);
+}
 
-  transform: scaleX(1);
+.progressCurrent::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, var(--update-accent), transparent);
+}
+
+.connectionDot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: hsl(var(--muted-foreground));
+}
+
+.connectionDot[data-live="true"] {
+  background: hsl(var(--status-success));
+  box-shadow: 0 0 0 3px hsl(var(--status-success) / 0.12);
+}
+
+.completedBody {
+  background: radial-gradient(ellipse at 50% 2%, hsl(var(--status-success) / 0.10), transparent 68%);
+}
+
+.successSeal {
+  color: hsl(var(--status-success-foreground));
+  background: linear-gradient(155deg, hsl(var(--status-success) / 0.22), hsl(var(--card)));
+  box-shadow: inset 0 0 0 1px hsl(var(--status-success) / 0.22), 0 6px 20px -7px hsl(var(--status-success) / 0.32);
+}
+
+.confetti {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 6px;
+  height: 9px;
+  border-radius: 2px;
+  opacity: 0;
+  background: hsl(var(--status-success));
+}
+
+.confetti i:nth-child(3n + 1) { background: var(--update-accent); }
+.confetti i:nth-child(3n + 2) { background: hsl(var(--status-warning)); }
+.confetti i:nth-child(even) { width: 5px; height: 5px; }
+
+@keyframes progressSweep {
+  from { opacity: 0; transform: translateX(-105%); }
+  20%, 70% { opacity: 0.8; }
+  to { opacity: 0; transform: translateX(105%); }
+}
+
+@keyframes celebrate {
+  0% { opacity: 0; transform: scale(0.4); }
+  18% { opacity: 0.9; }
+  70% { opacity: 0.8; }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--turn)); }
 }
 
 .action {
@@ -78,7 +145,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .glyph {
+  .glyph,
+  .successSeal {
     animation: settle 260ms var(--update-ease) both;
   }
 
@@ -96,11 +164,19 @@
   }
 
   .chevron,
-  .stageTrack::after,
+  .progressFill,
   .link svg,
   .action svg {
     transition: transform 210ms var(--update-ease);
   }
+
+  .progressCurrent[data-paused="false"]::after {
+    animation: progressSweep 1450ms ease-in-out 3;
+  }
+
+  .confetti { display: block; }
+  .confetti i { animation: celebrate 1050ms var(--update-ease) both; }
+  .confetti i:nth-child(even) { animation-delay: 90ms; }
 
   @media (hover: hover) {
     .action:hover:not(:disabled, [aria-disabled="true"]) svg:last-child {

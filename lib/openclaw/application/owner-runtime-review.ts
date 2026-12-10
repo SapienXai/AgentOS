@@ -155,6 +155,7 @@ export async function runOwnerOpenClawUpdate(input: {
   version: string;
   fingerprint: string;
   verifyCurrent: () => Promise<boolean>;
+  onActivity?: (phase: import("./update-progress-service").OwnerUpdateActivity["phase"]) => void;
 }) {
   const { runtime, fromVersion, version } = input;
   if (!isLocalOpenClawOwnerRuntime(runtime, fromVersion)) throw new Error("OpenClaw is not a verified local service managed by this AgentOS.");
@@ -162,12 +163,14 @@ export async function runOwnerOpenClawUpdate(input: {
   return withReviewedOpenClawPackage(version, input.fingerprint, async (verifiedNpmConfig, archiveSpec) => {
     const options = { executable: runtime.binaryPath ?? undefined, verifiedNpmConfig, disableFileLogging: true };
     const args = ["update", "--tag", version, "--json"];
+    input.onActivity?.("preflight");
     const preview = await runOpenClawJsonForRuntime<Record<string, unknown>>([...args, "--dry-run"], environment, {
       ...options, timeoutMs: 30_000
     });
     if (!validateOwnerUpdateDryRun(preview, fromVersion, version)) {
       throw new Error("OpenClaw did not confirm the exact npm update or reported a failed preflight. Use its native diagnostics.");
     }
+    input.onActivity?.("backup");
     const backupDirectory = path.join(resolveAgentOsRuntimeDir(), "openclaw-backups");
     await mkdir(backupDirectory, { recursive: true, mode: 0o700 });
     const backups = await realpath(backupDirectory);
@@ -175,8 +178,10 @@ export async function runOwnerOpenClawUpdate(input: {
       executable: options.executable, timeoutMs: 5 * 60_000, disableFileLogging: true
     });
     if (JSON.parse(backup.stdout).verified !== true) throw new Error("OpenClaw did not verify the backup. No update was started.");
+    input.onActivity?.("confirming");
     if (!await input.verifyCurrent()) throw new Error("The Gateway changed during preparation. Check its status and review again.");
     // Upstream owns admission, draining, migration, rollback and the durable run ledger.
+    input.onActivity?.("handoff");
     return runOpenClawJsonForRuntime<Record<string, unknown>>(["update", "--tag", archiveSpec, "--json", "--yes"], environment, {
       ...options, timeoutMs: 10 * 60_000
     });

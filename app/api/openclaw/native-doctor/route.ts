@@ -14,6 +14,7 @@ import {
   reconcileNativeDoctorMutation
 } from "@/lib/openclaw/application/native-doctor-service";
 import { runOwnerOpenClawUpdate } from "@/lib/openclaw/application/owner-runtime-review";
+import { trackOwnerUpdateActivity } from "@/lib/openclaw/application/update-progress-service";
 import { isOwnerRuntimeVersion } from "@/lib/openclaw/upstream/release-discovery";
 import { getOpenClawLifecycleService } from "@/lib/openclaw/lifecycle/service";
 import { getNormalOpenClawUpdatePolicy } from "@/lib/openclaw/application/normal-update-policy-service";
@@ -155,6 +156,7 @@ export async function POST(request: Request) {
     } : undefined);
 
   let releaseUpdateAdmission: (() => void) | null = null;
+  let ownerActivity: ReturnType<typeof trackOwnerUpdateActivity> | null = null;
   try {
     const adapter = getOpenClawAdapter();
     const current = await getNativeDoctorSnapshot({
@@ -266,6 +268,9 @@ export async function POST(request: Request) {
     if (input.action === "update.run" && (!reviewedVersion || !reviewedFingerprint || !sourceVersion || !runtime)) {
       return NextResponse.json({ error: "Review the exact package and verified local Gateway before updating." }, { status: 409 });
     }
+    if (input.action === "update.run" && reviewedVersion) {
+      ownerActivity = trackOwnerUpdateActivity(permission.actor.actorId, reviewedVersion);
+    }
     const mutation = await (async () => {
       if (input.action === "update.run") {
         if (!runtime || !reviewedVersion || !reviewedFingerprint || !sourceVersion) {
@@ -273,6 +278,7 @@ export async function POST(request: Request) {
         }
         const nativeResult = await runOwnerOpenClawUpdate({
           runtime, version: reviewedVersion, fingerprint: reviewedFingerprint, fromVersion: sourceVersion,
+          onActivity: ownerActivity?.report,
           verifyCurrent: async () => {
             const owner = await requireAgentOsProductPermission(request, "updates.manage");
             if ("response" in owner || owner.actor.actorId !== permission.actor.actorId ||
@@ -339,6 +345,7 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   } finally {
+    ownerActivity?.close();
     releaseUpdateAdmission?.();
   }
 }

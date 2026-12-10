@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import styles from "./updates-card.module.css";
 import { useOpenClawUpdateProgress } from "@/hooks/use-openclaw-update-progress";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
-import type { NativeDoctorConfirmation, NativeDoctorSnapshot } from "@/lib/openclaw/application/native-doctor-service";
+import type { NativeDoctorConfirmation, NativeDoctorSnapshot, NativeUpdateRunProjection } from "@/lib/openclaw/application/native-doctor-service";
 import { formatNativeChannel, type NormalOpenClawUpdatePolicy, type OpenClawProductUpdateState } from "@/lib/openclaw/update-presentation";
 import { isUpdateTargetRunning, matchesUpdateAttempt, parseUpdateAttempt, type OpenClawUpdateAttempt } from "@/lib/openclaw/update-progress";
 import { cn } from "@/lib/utils";
@@ -34,6 +34,7 @@ type MutationResponse = {
 };
 
 const attemptKey = "agentos:openclaw-update-attempt:v1";
+const dismissedRunKey = "agentos:openclaw-update-dismissed-run";
 const disclosureSummary = cn(styles.summary, "flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-sm text-sm font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring");
 const disclosureChevron = cn(styles.chevron, "size-4 shrink-0 text-muted-foreground");
 const disclosureLink = cn(styles.link, "inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring");
@@ -59,6 +60,9 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   const [appOptions, setAppOptions] = useState(false);
   const [attemptRestored, setAttemptRestored] = useState(false);
   const [attempt, setAttempt] = useState<OpenClawUpdateAttempt | null>(null);
+  const attemptRef = useRef<OpenClawUpdateAttempt | null>(null);
+  const [completion, setCompletion] = useState<{ run: NativeUpdateRunProjection; celebrate: boolean } | null>(null);
+  const [dismissedRunId, setDismissedRunId] = useState<string | null>(null);
   const requestInFlight = useRef(false);
   const latestRead = useRef(0);
   const checkingRelease = useRef(false);
@@ -72,6 +76,7 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   const tracking = useOpenClawUpdateProgress();
 
   const persistAttempt = useCallback((next: OpenClawUpdateAttempt | null) => {
+    attemptRef.current = next;
     setAttempt(next);
     try {
       if (next) localStorage.setItem(attemptKey, JSON.stringify(next));
@@ -80,7 +85,12 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   }, []);
 
   useEffect(() => {
-    try { setAttempt(parseUpdateAttempt(localStorage.getItem(attemptKey))); } catch { /* Storage is optional. */ }
+    try {
+      const restored = parseUpdateAttempt(localStorage.getItem(attemptKey));
+      attemptRef.current = restored;
+      setAttempt(restored);
+      setDismissedRunId(sessionStorage.getItem(dismissedRunKey));
+    } catch { /* Storage is optional. */ }
     setAttemptRestored(true);
   }, []);
 
@@ -154,17 +164,25 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
 
   useEffect(() => {
     if (!attemptRestored || !progress) return;
+    if (verified && progress.run && (!attempt || matchingRun || isUpdateTargetRunning(progress, attempt))) {
+      const run = progress.run;
+      if (attempt || Date.now() - (run.finishedAtMs ?? run.updatedAtMs) < 86_400_000) {
+        setCompletion((previous) => previous?.run.runId === run.runId ? previous : { run, celebrate: Boolean(matchingRun) });
+      }
+    }
     if (attempt) {
       if ((matchingRun && (failedRun || verified)) || (!submitting && isUpdateTargetRunning(progress, attempt))) {
         settledRun.current = matchingRun?.runId ?? null;
         persistAttempt(null);
         void readStatus();
         void refresh();
+      } else if (matchingRun?.status === "running" && (attempt.runId !== matchingRun.runId || attempt.lastPhase !== matchingRun.phase)) {
+        persistAttempt({ ...attempt, runId: matchingRun.runId, lastPhase: matchingRun.phase });
       }
     } else if (activeRun && activeRun.runId !== settledRun.current) {
       persistAttempt({
         runId: activeRun.runId, startedAtMs: activeRun.createdAtMs,
-        beforeVersion: activeRun.beforeVersion, targetVersion: activeRun.targetVersion, previousRunIds: []
+        beforeVersion: activeRun.beforeVersion, targetVersion: activeRun.targetVersion, lastPhase: activeRun.phase, previousRunIds: []
       });
     }
   }, [activeRun, attempt, attemptRestored, failedRun, matchingRun, persistAttempt, progress, readStatus, refresh, submitting, verified]);
@@ -249,7 +267,8 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
         });
         void readStatus();
       } else if (result?.result?.runId) {
-        persistAttempt({ ...next, runId: result.result.runId });
+        const pending = attemptRef.current;
+        if (pending?.startedAtMs === next.startedAtMs) persistAttempt({ ...pending, runId: result.result.runId });
       }
     } catch {
       // The Gateway may already be restarting. The native ledger will settle the attempt.
@@ -296,6 +315,9 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   const rollbackVerified = progress?.connected === true && Boolean(failedRun?.beforeVersion) &&
     normalizeVersion(progress.currentVersion) === normalizeVersion(failedRun?.beforeVersion);
   const displayProgress = busy;
+  const displayCompletion = !busy && !confirming && !message && !tracking.accessDenied && completion && completion.run.runId !== dismissedRunId &&
+    completion.run.runId === observedRun?.runId && normalizeVersion(completion.run.targetVersion) === currentVersion
+    ? completion : null;
   const trackRun = activeRun ?? matchingRun;
   const before = normalizeVersion(trackRun?.beforeVersion ?? attempt?.beforeVersion);
   const target = normalizeVersion(trackRun?.targetVersion ?? attempt?.targetVersion);
@@ -362,15 +384,23 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
           {channel !== "Unknown" && <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground" title="Saved channel">{channel}</span>}
         </header>
 
-        <div className="px-5 py-6 sm:px-8 sm:py-8">
-          {displayProgress ? (
+        <div className={cn("px-5 py-6 sm:px-8 sm:py-8", displayCompletion && styles.completedBody)}>
+          {displayProgress || displayCompletion ? (
             <OpenClawUpdateProgressPanel
               progress={progress}
               run={trackRun}
               attempt={attempt}
               streamConnected={tracking.streamConnected}
               accessDenied={tracking.accessDenied}
-              onCheck={refreshStatus}
+              onCheck={tracking.reconnect}
+              checking={tracking.checking}
+              completion={displayCompletion}
+              onDone={() => {
+                if (!displayCompletion) return;
+                setDismissedRunId(displayCompletion.run.runId);
+                try { sessionStorage.setItem(dismissedRunKey, displayCompletion.run.runId); } catch { /* Dismissal still applies on this page. */ }
+                cardHeading.current?.focus();
+              }}
             >
               {versionComparison}
             </OpenClawUpdateProgressPanel>
@@ -393,7 +423,7 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
             {versionComparison}
           </>}
 
-          {policy?.latestOfficialVersion && !displayProgress && !confirming &&
+          {policy?.latestOfficialVersion && !displayProgress && !displayCompletion && !confirming &&
             policy.latestOfficialVersion !== displayTarget && policy.latestOfficialVersion !== displayCurrent && (
               <p className="mt-2.5 text-xs text-muted-foreground">Latest stable <span className="font-mono">v{policy.latestOfficialVersion}</span></p>
             )}
@@ -432,7 +462,7 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
             </div>
           )}
 
-          {!displayProgress && (
+          {!displayProgress && !displayCompletion && (
             <div className="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-6">
               {confirming ? <>
                 <Button type="button" variant="secondary" className={styles.action} onClick={cancelReview}>Back</Button>
@@ -475,7 +505,7 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
         </div>
 
         {!confirming && <div className="divide-y divide-border/70 border-t border-border/70 px-5 sm:px-8">
-          {status?.permissions?.canManageUpdates && !displayProgress && (
+          {status?.permissions?.canManageUpdates && !displayProgress && !displayCompletion && (
             <details className={styles.disclosure} onToggle={(event) => {
               if (event.currentTarget.open && !versions && !loadingVersions) void loadVersions(includeBeta);
             }}>

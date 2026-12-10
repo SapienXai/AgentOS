@@ -8,9 +8,12 @@ export function useOpenClawUpdateProgress() {
   const [progress, setProgress] = useState<OpenClawUpdateProgress | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [streamConnected, setStreamConnected] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   useEffect(() => {
     const stream = new EventSource("/api/openclaw/update-progress");
     stream.addEventListener("progress", (event) => {
+      setChecking(false);
       try {
         const next = JSON.parse(event.data) as OpenClawUpdateProgress;
         if (!next.observedAt || typeof next.connected !== "boolean" || !next.verification) return;
@@ -18,10 +21,14 @@ export function useOpenClawUpdateProgress() {
         setStreamConnected(true);
       } catch { setStreamConnected(false); }
     });
-    stream.addEventListener("forbidden", () => { stream.close(); setProgress(null); setStreamConnected(false); setAccessDenied(true); });
-    stream.addEventListener("unavailable", () => setStreamConnected(false));
-    stream.onerror = () => setStreamConnected(false);
+    const disconnected = () => { setStreamConnected(false); setChecking(false); };
+    stream.addEventListener("forbidden", () => { stream.close(); setProgress(null); disconnected(); setAccessDenied(true); });
+    stream.addEventListener("unavailable", disconnected);
+    stream.onerror = disconnected;
     return () => stream.close();
-  }, []);
-  return { progress, streamConnected, accessDenied };
+  }, [connectionAttempt]);
+  return { progress, streamConnected, accessDenied, checking, reconnect: () => {
+    setChecking(true);
+    setConnectionAttempt((attempt) => attempt + 1);
+  } };
 }

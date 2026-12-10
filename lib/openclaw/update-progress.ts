@@ -8,6 +8,7 @@ export type OpenClawUpdateAttempt = {
   beforeVersion?: string | null;
   previousRunIds: string[];
   runId?: string;
+  lastPhase?: NativeUpdateRunProjection["phase"];
 };
 
 export function matchesUpdateAttempt(run: NativeUpdateRunProjection | null, attempt: OpenClawUpdateAttempt) {
@@ -43,6 +44,7 @@ export function parseUpdateAttempt(value: string | null, now = Date.now()): Open
       !attempt.previousRunIds.every((id) => typeof id === "string" && id.length <= 128) ||
       (attempt.beforeVersion !== undefined && attempt.beforeVersion !== null && (typeof attempt.beforeVersion !== "string" || !/^v?\d{4}\.\d+\.\d+(?:-[\w.-]+)?$/.test(attempt.beforeVersion))) ||
       (attempt.runId !== undefined && (typeof attempt.runId !== "string" || attempt.runId.length > 128)) ||
+      (attempt.lastPhase !== undefined && !["requested", "staging", "validating", "repairing", "activating", "restarting", "verifying", "finished"].includes(attempt.lastPhase)) ||
       (attempt.targetVersion !== null && (typeof attempt.targetVersion !== "string" || !/^v?\d{4}\.\d+\.\d+(?:-[\w.-]+)?$/.test(attempt.targetVersion)))) return null;
     return attempt;
   } catch { return null; }
