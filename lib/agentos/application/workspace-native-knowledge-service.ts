@@ -2,8 +2,11 @@ import "server-only";
 
 import { realpath } from "node:fs/promises";
 import path from "node:path";
+import { isGatewayProtocolResponseError } from "@openclaw/gateway-client";
+import { ErrorCodes } from "@openclaw/gateway-protocol/gateway-error-details";
 import { isAssignableDocument, MAX_KNOWLEDGE_ASSIGNMENT_CHANGES, type KnowledgeAssignmentChange } from "@/lib/agentos/domains/knowledge-import-formats";
 import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
+import { NativeGatewayRequestError, OpenClawGatewayClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import { isLoopbackHost } from "@/lib/security/local-operator";
 import { getMissionControlSnapshot } from "@/lib/openclaw/application/mission-control-service";
 import { readWorkspaceManagedFileForPath } from "@/lib/openclaw/application/workspace-file-service";
@@ -334,11 +337,28 @@ async function connectWorkspaceKnowledge(input: {
 
   const baseHash = snapshot.hash ?? snapshot.configRevisionHash ?? snapshot.appliedConfigHash;
   if (!baseHash) throw new WorkspaceNativeKnowledgeBindingError("OpenClaw did not provide a config revision.");
-  const mutation = readConfigMutation(await adapter.setConfig(
-    buildWorkspaceNativeKnowledgeConfigPath(agentId),
-    [...extraPaths, { ...AGENTOS_NATIVE_KNOWLEDGE_EXTRA_PATH }],
-    { ...options, baseHash, strictJson: true }
-  ));
+  let mutation;
+  try {
+    mutation = readConfigMutation(await adapter.setConfig(
+      buildWorkspaceNativeKnowledgeConfigPath(agentId),
+      [...extraPaths, { ...AGENTOS_NATIVE_KNOWLEDGE_EXTRA_PATH }],
+      { ...options, baseHash, strictJson: true }
+    ));
+  } catch (error) {
+    const request = error instanceof OpenClawGatewayClientError ? error.cause : error;
+    const gatewayError = request instanceof NativeGatewayRequestError && request.method === "config.patch" ? request.cause : null;
+    // The Gateway can confirm the write while its active revision still needs recovery.
+    if (isGatewayProtocolResponseError(gatewayError) && gatewayError.gatewayCode === ErrorCodes.UNAVAILABLE &&
+        isRecord(gatewayError.details) && isRecord(gatewayError.details.persistedConfig) &&
+        isRecord(gatewayError.details.persistedConfig.config)) {
+      const saved = readNativeAgentEntries(gatewayError.details.persistedConfig.config)[agentId];
+      if (isRecord(saved) && saved.workspace === entry.workspace &&
+          readNativeExtraPaths(saved, agentId).some(isAgentOsNativeKnowledgePath)) {
+        return "pending";
+      }
+    }
+    throw error;
+  }
   if (mutation.pending || mutation.restartRequired !== false) return "pending";
 
   const confirmed = await readNativeConfigSnapshot(adapter, options);
