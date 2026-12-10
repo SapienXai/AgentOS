@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildOwnerRuntimeReview, isLocalOpenClawOwnerRuntime, validateOwnerUpdateDryRun } from "@/lib/openclaw/application/owner-runtime-review";
-import { verifyOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
+import { readLatestOwnerNpmRelease, verifyOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
 import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import type { OpenClawRuntimeAudit } from "@/lib/openclaw/upstream/types";
+import { parseOpenClawVersion } from "@/lib/openclaw/cli";
 import type { GatewayRuntimeDescriptor } from "@/lib/openclaw/lifecycle/types";
 
 const version = "2026.12.7";
@@ -20,6 +21,28 @@ const flagged: OpenClawRuntimeAudit = {
     { id: 2, severity: "critical", package: "tar", versions: ["7.5.22"] }
   ]
 };
+
+test("owner setup discovers a future stable npm release independently of the development target", async () => {
+  const future = "2099.1.1";
+  const futureTarball = `https://registry.npmjs.org/openclaw/-/openclaw-${future}.tgz`;
+  const registry = async (input: string | URL | Request) => {
+    if (input === "https://registry.npmjs.org/-/package/openclaw/dist-tags") {
+      return Response.json({ latest: future, beta: "2099.1.2-beta.1" });
+    }
+    assert.equal(input, `https://registry.npmjs.org/openclaw/${future}`);
+    return Response.json({ name: "openclaw", version: future, dist: { integrity: packageIntegrity, tarball: futureTarball } });
+  };
+
+  const latest = await readLatestOwnerNpmRelease(registry);
+  assert.equal(latest, future);
+  assert.deepEqual(await verifyOwnerNpmRelease(future, registry), {
+    version: future, packageIntegrity, tarball: futureTarball
+  });
+  assert.equal(await readLatestOwnerNpmRelease(async () => Response.json({ latest: future + "-beta.1" })), null);
+  await assert.rejects(readLatestOwnerNpmRelease(async () => new Response(null, { status: 503 })));
+  assert.equal(parseOpenClawVersion(`OpenClaw ${future} (717efdc)`), future);
+  assert.equal(parseOpenClawVersion(`OpenClaw ${future}-beta.1 (717efdc)`), future + "-beta.1");
+});
 
 test("the exact official runtime can be verified using only the npm registry", async () => {
   const metadata = { name: "openclaw", version, dist: { integrity: packageIntegrity, tarball } };

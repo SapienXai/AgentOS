@@ -79,8 +79,8 @@ test("system onboarding keeps setup rows compact and the log collapsed", () => {
   assert.doesNotMatch(source, /<p className="mt-0\.5 text-\[12px\] leading-4 text-muted-foreground">\{step\.description\}/);
   assert.match(source, /const \[detailsOpen, setDetailsOpen\] = useState\(false\)/);
   assert.match(source, /aria-controls="onboarding-setup-log-details"/);
-  assert.match(source, /OpenClaw setup target:/);
-  assert.match(source, /v\{OPENCLAW_TARGET_VERSION\}/);
+  assert.match(source, /Version to install/);
+  assert.doesNotMatch(source, /OPENCLAW_TARGET_VERSION/);
   assert.doesNotMatch(source, /What happens next\?/);
 });
 
@@ -165,7 +165,7 @@ test("browser ChatGPT auth keeps onboarding focused and callback recovery compac
   assert.match(onboardingSource, /const isChatGptAuthSurface = visualStage === "models" && Boolean\(chatGptBrowserAuth\);/);
   assert.match(onboardingSource, /workforce-setup-card[\s\S]*sm:max-w-\[58rem\]/);
   assert.match(onboardingSource, /<OnboardingProgress/);
-  assert.match(onboardingSource, /\(showSiwc \|\| isChatGptAuthSurface\) && "!hidden"/);
+  assert.match(onboardingSource, /\(showOwner \|\| showSiwc \|\| isChatGptAuthSurface\) && "!hidden"/);
   assert.match(stagesSource, /open=\{run\.runState === "running" && modelSwitchFeedback\.phase === "idle" && \(!chatGptBrowserAuth \|\| isChatGptPreparation\)\}/);
   assert.match(stagesSource, /role=\{browserAuthError \? "alert" : "status"\}/);
   assert.match(stagesSource, /Refreshing ChatGPT models/);

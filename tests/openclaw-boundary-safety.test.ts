@@ -986,7 +986,8 @@ test("system setup verifies the installed CLI before advancing to Gateway setup"
   const installBody = source.slice(installFunctionStart, installFunctionEnd);
 
   assert.match(installBody, /Finalizing the OpenClaw CLI installation/);
-  assert.match(installBody, /return await waitForInstalledOpenClawBin\(\);/);
+  assert.match(installBody, /await waitForInstalledOpenClawBin\(\)/);
+  assert.match(installBody, /parseOpenClawVersion\(installed.stdout \|\| installed.stderr\) !== version/);
   assert.match(source, /const cliPostInstallResolveTimeoutMs = 30_000;/);
   assert.match(source, /await repairOpenClawWindowsNpmShims\(\)\.catch\(\(\) => null\);/);
   assert.match(source, /await delay\(cliPostInstallResolveIntervalMs\);/);
@@ -1052,7 +1053,7 @@ test("system setup action shows a loader until lightweight status resolves", () 
   const source = readFileSync(path.join(rootDir, "components/mission-control/openclaw-onboarding.tsx"), "utf8");
 
   assert.match(source, /const isPrimaryActionResolving =/);
-  assert.match(source, /cliInstalled == null \|\| \(gatewayReachable == null && gatewayRegistered == null\)/);
+  assert.match(source, /cliInstalled == null \|\| \(systemHasCli && gatewayReachable == null && gatewayRegistered == null\)/);
   assert.match(source, /"Checking\.\.\."/);
 });
 

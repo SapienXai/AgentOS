@@ -1874,6 +1874,7 @@ export type OpenClawOnboardingStreamEvent =
       stdout: string;
       stderr: string;
       snapshot?: MissionControlSnapshot;
+      installedVersion?: string;
       manualCommand?: string;
       docsUrl?: string;
     };

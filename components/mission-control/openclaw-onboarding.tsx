@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Image from "next/image";
+import Link from "next/link";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Cpu, Info, Layers3, LoaderCircle, MoonStar, Sparkles, SquareTerminal, SunMedium, X, XCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Cpu, Layers3, LoaderCircle, MoonStar, Sparkles, SquareTerminal, SunMedium, X, XCircle } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 
+import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
 import { OnboardingOwnerForm } from "@/components/auth/instance-protection-dialog";
 import { useInstanceProtection } from "@/components/auth/instance-protection-provider";
 import { isTauriDesktopRuntime } from "@/lib/desktop/open-external-auth-url";
@@ -48,9 +50,7 @@ import {
   type WizardStage
 } from "@/components/mission-control/openclaw-onboarding.utils";
 import { hasAgentOSWorkspaceSetup } from "@/components/mission-control/mission-control-shell.utils";
-import {
-  OPENCLAW_TARGET_VERSION
-} from "@/lib/openclaw/versions";
+import { compareOpenClawReleaseVersions } from "@/lib/openclaw/upstream/release-discovery";
 import {
   LaunchpadStage,
   ModelStage,
@@ -61,6 +61,14 @@ import { OnboardingProgress } from "@/components/workforce/onboarding-progress";
 import { SiwcWelcome } from "@/components/mission-control/siwc-welcome";
 
 type OnboardingVisualStage = WizardStage | "finish";
+
+type SetupRelease = {
+  version: string;
+  confirmation?: string | null;
+  expiresAt?: number | null;
+  review?: { version: string; reason: string; highOrCriticalCount?: number | null };
+  error?: string;
+};
 
 export function OpenClawOnboarding({
   snapshot,
@@ -93,6 +101,7 @@ export function OpenClawOnboarding({
   onSelectedThinkingChange,
   onClearModelSwitchFeedback,
   onSnapshotChange,
+  verifiedInstalledVersion,
   onRunSystemSetup,
   onStartSiwc,
   onLeaveSiwc,
@@ -145,7 +154,8 @@ export function OpenClawOnboarding({
   onSelectedThinkingChange: (value: OpenClawThinkingLevel) => void;
   onClearModelSwitchFeedback: () => void;
   onSnapshotChange?: (snapshot: MissionControlSnapshot) => void;
-  onRunSystemSetup: () => void | Promise<void>;
+  verifiedInstalledVersion?: string | null;
+  onRunSystemSetup: (approval?: { confirmation: string; version: string }) => void | Promise<void>;
   onStartSiwc?: () => void;
   onLeaveSiwc?: () => void;
   resumeSiwc?: boolean;
@@ -214,7 +224,7 @@ export function OpenClawOnboarding({
   const reduceMotion = useReducedMotion();
   const { status: instanceStatus } = useInstanceProtection();
   const stepContent = useRef<HTMLDivElement>(null);
-  const systemHasCli = cliInstalled ?? snapshot.diagnostics.installed;
+  const systemHasCli = Boolean(verifiedInstalledVersion) || (cliInstalled ?? snapshot.diagnostics.installed);
   const systemPhaseForSteps = onboardingSystemReady ? "ready" : systemPhase;
   const systemSteps = buildSystemSteps(snapshot, systemPhaseForSteps, {
     forcePending: systemSetupRequired,
@@ -223,7 +233,7 @@ export function OpenClawOnboarding({
     gatewayRegistered,
     gatewayReady,
     runtimeWritable,
-    cliInstalled
+    cliInstalled: verifiedInstalledVersion ? true : cliInstalled
   });
   const availableModels = snapshot.models.filter((model) => model.available !== false && !model.missing);
   const selectedModelLabel =
@@ -271,7 +281,7 @@ export function OpenClawOnboarding({
   const isPrimaryActionResolving =
     visualStage === "system" &&
     !onboardingSystemReady &&
-    (cliInstalled == null || (gatewayReachable == null && gatewayRegistered == null));
+    (cliInstalled == null || (systemHasCli && gatewayReachable == null && gatewayRegistered == null));
   const resumeModelSetup = resumeSiwc && selectedVisualStage !== "system" && snapshot.diagnostics.installed &&
     !systemSetupRequired && (systemRun.runState === "idle" || systemRun.runState === "success");
   const showSiwc = !showLegacySetup && Boolean(onStartSiwc && onEnterAfterSiwc) && (
@@ -280,11 +290,63 @@ export function OpenClawOnboarding({
   const needsOwnerAccount = instanceStatus?.protectionEnabled === false &&
     portalRoot !== null && !isTauriDesktopRuntime() &&
     ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
-  const showOwner = showSiwc && needsOwnerAccount;
+  const [requestOwner, setRequestOwner] = useState(false);
+  const [releaseAttempt, setReleaseAttempt] = useState(0);
+  const [releaseResult, setReleaseResult] = useState<{ key: string; release: SetupRelease } | null>(null);
+  const [installReview, setInstallReview] = useState<SetupRelease | null>(null);
+  const [installingVersion, setInstallingVersion] = useState<string | null>(null);
+  const installButton = useRef<HTMLButtonElement>(null);
+  const showOwner = needsOwnerAccount && (showSiwc || (visualStage === "system" && requestOwner));
+  const releaseMode = systemHasCli ? "installed" : "install";
+  const releaseKey = `${releaseMode}:${releaseAttempt}`;
+  const release = releaseResult?.key === releaseKey ? releaseResult.release : null;
+  const canDiscoverRelease = portalRoot !== null && visualStage === "system" && !systemStatusChecking && cliInstalled != null &&
+    !needsOwnerAccount && Boolean(instanceStatus) && systemRun.runState !== "running";
+  const installedVersion = systemHasCli
+    ? verifiedInstalledVersion ?? snapshot.diagnostics.localCliVersion ?? snapshot.diagnostics.version ?? null
+    : null;
+  const latestVersion = release?.error ? null : release?.version ?? null;
+  const activeVersion = snapshot.diagnostics.rpcOk ? snapshot.diagnostics.version ?? installedVersion : installedVersion;
+  const hasUpdate = activeVersion && latestVersion && compareOpenClawReleaseVersions(latestVersion, activeVersion) > 0;
+
+  useEffect(() => {
+    if (!canDiscoverRelease) return;
+    const controller = new AbortController();
+    const url = releaseMode === "installed" ? "/api/onboarding?discover=1" : "/api/onboarding";
+    void (async () => {
+      try {
+        const response = await fetch(url, { cache: "no-store", signal: controller.signal });
+        const result = await response.json() as SetupRelease;
+        if (!response.ok || !result.version || (releaseMode === "install" && (!result.confirmation || result.review?.version !== result.version))) {
+          throw new Error(result.error ?? result.review?.reason ?? "The official OpenClaw release could not be checked.");
+        }
+        if (!controller.signal.aborted) setReleaseResult({ key: releaseKey, release: result });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setReleaseResult({ key: releaseKey, release: {
+            version: "", error: error instanceof Error && error.name !== "TypeError" && error.name !== "SyntaxError"
+              ? error.message : "The official OpenClaw release could not be checked. Try again."
+          } });
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [canDiscoverRelease, releaseKey, releaseMode]);
+
+  const retryRelease = () => setReleaseAttempt((attempt) => attempt + 1);
+  const confirmInstall = () => {
+    if (!installReview?.confirmation) return;
+    setInstallReview(null);
+    retryRelease();
+    if (!installReview.expiresAt || installReview.expiresAt <= Date.now()) return;
+    setInstallingVersion(installReview.version);
+    void onRunSystemSetup({ confirmation: installReview.confirmation, version: installReview.version });
+  };
   const activeStepNumber = showOwner ? 2 : showSiwc ? 3 : visualStage === "finish" ? 4 : visualStage === "models" ? 3 : 1;
   const showSecurityStep = needsOwnerAccount || instanceStatus?.credentialConfigured === true;
 
   const goBackToSystem = () => {
+    setRequestOwner(false);
     setSelectedVisualStage("system");
     onBackToSystem();
   };
@@ -436,8 +498,13 @@ export function OpenClawOnboarding({
                     checking={Boolean(systemStatusChecking)}
                     ready={onboardingSystemReady}
                     reduced={Boolean(reduceMotion)}
-                    installedVersion={systemHasCli ? snapshot.diagnostics.version ?? null : null}
-                    showInstallTarget={!systemHasCli}
+                    installedVersion={installedVersion}
+                    latestVersion={latestVersion}
+                    installingVersion={systemRun.runState === "running" ? installingVersion : null}
+                    releaseError={release?.error ?? null}
+                    releasePending={canDiscoverRelease && !release}
+                    hasUpdate={Boolean(hasUpdate)}
+                    onRetryRelease={retryRelease}
                     nextIsSecurity={needsOwnerAccount && !showLegacySetup}
                     gatewayAuthNeedsSetup={gatewayAuthNeedsSetup}
                     statusCopy={stageStatusCopy}
@@ -479,7 +546,7 @@ export function OpenClawOnboarding({
                 className={cn(
                   "mx-auto mt-5 max-w-lg",
                   isModelSwitchActive && "!hidden",
-                  (showSiwc || isChatGptAuthSurface) && "!hidden"
+                  (showOwner || showSiwc || isChatGptAuthSurface) && "!hidden"
                 )}
               >
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -586,6 +653,7 @@ export function OpenClawOnboarding({
 
                       {visualStage === "models" && !advancedProviderFlowOpen ? null : <Button
                         type="button"
+                        ref={visualStage === "system" ? installButton : undefined}
                         onClick={() => {
                           if (visualStage === "system") {
                             if (primaryAction.kind === "dismiss") {
@@ -599,6 +667,12 @@ export function OpenClawOnboarding({
                               return;
                             }
 
+                            if (!systemHasCli) {
+                              if (needsOwnerAccount) setRequestOwner(true);
+                              else if (release?.confirmation && release.expiresAt && release.expiresAt > Date.now()) setInstallReview(release);
+                              else retryRelease();
+                              return;
+                            }
                             onRunSystemSetup();
                             return;
                           }
@@ -618,11 +692,12 @@ export function OpenClawOnboarding({
                         disabled={
                           stageRun.runState === "running" ||
                           isPrimaryActionResolving ||
+                          (visualStage === "system" && !systemHasCli && !needsOwnerAccount && !release) ||
                           primaryAction.kind === "select-model"
                         }
                         className="onboarding-primary-action"
                       >
-                        {stageRun.runState === "running" || isPrimaryActionResolving ? (
+                        {stageRun.runState === "running" || isPrimaryActionResolving || (visualStage === "system" && !systemHasCli && !needsOwnerAccount && !release) ? (
                           <>
                             <LoaderCircle className="mr-1.5 h-3 w-3 motion-safe:animate-spin" />
                             {stageRun.runState === "running" ? "Working..." : "Checking..."}
@@ -631,7 +706,9 @@ export function OpenClawOnboarding({
                           <>
                               {visualStage === "system" && primaryAction.kind === "continue"
                                 ? needsOwnerAccount && !showLegacySetup ? "Continue to security" : "Connect your AI"
-                                : primaryAction.label}
+                                : visualStage === "system" && !systemHasCli
+                                  ? needsOwnerAccount ? "Create owner account" : release?.error ? "Try again" : "Install"
+                                  : primaryAction.label}
                             <ArrowRight className="ml-1.5 h-3 w-3" />
                           </>
                         )}
@@ -645,6 +722,33 @@ export function OpenClawOnboarding({
           </div>
         </div>
       </motion.div>
+      {installReview ? (
+        <MissionControlDialogShell
+          open
+          onOpenChange={(open) => { if (!open) setInstallReview(null); }}
+          title={`Install OpenClaw v${installReview.version}?`}
+          description="This is the official stable package from npm."
+          variant="quiet"
+          surfaceTheme={surfaceTheme}
+          overlayClassName="!z-[1100]"
+          contentClassName="!z-[1101] sm:h-auto sm:w-[min(92vw,28rem)]"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            installButton.current?.focus();
+          }}
+          footer={<>
+            <Button type="button" variant="secondary" onClick={() => setInstallReview(null)}>Cancel</Button>
+            <Button type="button" onClick={confirmInstall}>Install</Button>
+          </>}
+        >
+          <div className="space-y-3 text-sm text-muted-foreground">
+            <p>{installReview.review?.highOrCriticalCount
+              ? `The dependency check reported ${installReview.review.highOrCriticalCount} high or critical advisories. ${installReview.review.reason}`
+              : installReview.review?.reason}</p>
+            <p>Install this version only if you accept the security risks.</p>
+          </div>
+        </MissionControlDialogShell>
+      ) : null}
     </OnboardingDialog>,
     portalRoot
   );
@@ -755,7 +859,12 @@ function SetupSystemStage({
   ready,
   reduced,
   installedVersion,
-  showInstallTarget,
+  latestVersion,
+  installingVersion,
+  releaseError,
+  releasePending,
+  hasUpdate,
+  onRetryRelease,
   nextIsSecurity,
   gatewayAuthNeedsSetup,
   statusCopy,
@@ -769,7 +878,12 @@ function SetupSystemStage({
   ready: boolean;
   reduced: boolean;
   installedVersion: string | null;
-  showInstallTarget: boolean;
+  latestVersion: string | null;
+  installingVersion: string | null;
+  releaseError: string | null;
+  releasePending: boolean;
+  hasUpdate: boolean;
+  onRetryRelease: () => void;
   nextIsSecurity: boolean;
   gatewayAuthNeedsSetup: boolean;
   statusCopy: string;
@@ -803,12 +917,24 @@ function SetupSystemStage({
         title={isRuntimeVerification ? "Verifying OpenClaw runtime" : "Setting up OpenClaw"}
         description={isRuntimeVerification ? "Checking the connection to AgentOS." : "Preparing this computer for your agents."}
       />
-      {!checking && (installedVersion || (!ready && showInstallTarget)) ? (
-        <p className="mt-4 inline-flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
-          {ready ? <Check aria-hidden="true" className="size-3.5 text-primary" /> : null}
-          <span>{installedVersion ? "Installed version" : "Clean install"}</span>
-          <span className="font-semibold text-foreground">v{installedVersion || OPENCLAW_TARGET_VERSION}</span>
-        </p>
+      {!checking && (installedVersion || latestVersion || installingVersion) ? (
+        <dl className="mt-4 flex flex-wrap gap-x-5 gap-y-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm">
+          {installedVersion ? <div><dt className="text-xs text-muted-foreground">Installed version</dt><dd className="font-semibold tabular-nums">v{installedVersion}</dd></div> : null}
+          {installingVersion && !installedVersion
+            ? <div><dt className="text-xs text-muted-foreground">Installing</dt><dd className="font-semibold tabular-nums">v{installingVersion}</dd></div>
+            : latestVersion ? <div><dt className="text-xs text-muted-foreground">{installedVersion ? "Latest stable" : "Version to install"}</dt><dd className="font-semibold tabular-nums">v{latestVersion}</dd></div> : null}
+          {hasUpdate && !isSetupRunning ? <Link href="/updates" className="ml-auto self-center text-sm font-medium text-primary underline-offset-4 hover:underline">Review update</Link> : null}
+        </dl>
+      ) : null}
+      {releasePending ? <p role="status" className="mt-3 text-sm text-muted-foreground">Checking the latest stable release…</p> : null}
+      {releaseError ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-muted-foreground">{releaseError}</p>
+          {installedVersion ? <Button type="button" variant="ghost" size="sm" onClick={onRetryRelease}>Try again</Button> : null}
+        </div>
+      ) : null}
+      {isSetupRunning && run.statusMessage ? (
+        <p role="status" className="mt-3 text-sm text-muted-foreground">{run.statusMessage}</p>
       ) : null}
 
       {run.runState === "error" || gatewayAuthNeedsSetup ? (
@@ -857,7 +983,6 @@ function SetupSystemStage({
             <SetupTaskRow key={step.id} index={index} step={step} runState={run.runState} surfaceTheme={surfaceTheme} />
           ))}
           <SetupRunDetailsPanel surfaceTheme={surfaceTheme} statusCopy={statusCopy} phaseLabel={phaseLabel} run={run} />
-          <SetupStatusPanel surfaceTheme={surfaceTheme} />
         </div>
       </details>
     </div>
@@ -1154,28 +1279,4 @@ function resolveTaskStatusLabel(state: StepState, runState: StageRunDetails["run
   }
 
   return "Pending";
-}
-
-function SetupStatusPanel({ surfaceTheme }: { surfaceTheme: SurfaceTheme }) {
-  return (
-    <div
-      className={cn(
-        "mt-3 rounded-[12px] border px-3 py-2 shadow-[0_10px_24px_rgba(15,23,42,0.06)]",
-        surfaceTheme === "light"
-          ? "border-primary/20 bg-[#f8f5ff]"
-          : "border-primary/25 bg-slate-900 shadow-[0_12px_28px_rgba(0,0,0,0.24)]"
-      )}
-    >
-      <div className="flex min-w-0 items-start gap-2">
-        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Info className="h-3.5 w-3.5" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[11px] font-medium text-muted-foreground">
-            OpenClaw setup target: <span className="font-semibold text-primary">v{OPENCLAW_TARGET_VERSION}</span>
-          </p>
-        </div>
-      </div>
-    </div>
-  );
 }

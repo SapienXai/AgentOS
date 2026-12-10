@@ -374,7 +374,7 @@ Several operations spawn local processes, inspect transcript files, or write to 
 AgentOS `0.11.1` is the engineering candidate. Start with a clean AgentOS
 installation and keep any existing OpenClaw files and workspaces in place.
 
-OpenClaw development target: [exact stable version](lib/openclaw/runtime-target.json). Clean setup installs this version when OpenClaw is absent. Existing installations stay under their owner’s control. Production release eligibility is checked separately.
+OpenClaw development target: [exact stable version](lib/openclaw/runtime-target.json). When OpenClaw is absent, clean setup discovers the latest stable release on npm and installs the exact version the owner approves. Existing installations stay under their owner’s control. Production release eligibility is checked separately.
 
 All supported installations also require:
 

@@ -7,7 +7,6 @@ import path from "node:path";
 import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
 import { resolveOpenClawBin } from "@/lib/openclaw/cli";
 import { readOpenClawRuntimeIdentity } from "@/lib/openclaw/migration-engine/paths";
-import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type { OpenClawRuntimeIdentity } from "@/lib/openclaw/client/types";
 import type {
   GatewayDeploymentMode,
@@ -267,7 +266,7 @@ function resolveInitialReason(
 ) {
   if (ownership === "unknown") return "Gateway lifecycle ownership could not be determined safely.";
   if (ownership === "unavailable") return "Gateway lifecycle is unavailable in the current deployment.";
-  if (!binaryPath && ownership === "agentos-managed") return `OpenClaw ${OPENCLAW_TARGET_VERSION} binary could not be resolved.`;
+  if (!binaryPath && ownership === "agentos-managed") return "OpenClaw could not be found on this computer.";
   if (!socketInfo && ownership === "external-supervisor") return "External supervisor endpoint is not available.";
   if (!probed) return "Gateway readiness has not been probed.";
   return null;

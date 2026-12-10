@@ -5354,9 +5354,8 @@ function UpdateRegistryPanel({
           compact
         />
         <Metric
-          label="Required baseline"
-          value={`v${OPENCLAW_TARGET_VERSION}+`}
-          badge="Required"
+          label="Development target"
+          value={`v${OPENCLAW_TARGET_VERSION}`}
           surfaceTheme={surfaceTheme}
           dark={surfaceTheme === "dark"}
           compact
@@ -5384,8 +5383,8 @@ function UpdateRegistryPanel({
         {updateInfo ? <p className="mt-1.5 opacity-90">{updateInfo}</p> : null}
         {updateCompatibility ? (
           <p className="mt-1.5 opacity-90">
-            Manifest source: {formatManifestSource(updateCompatibility.manifestSource)}. Recommended status:{" "}
-            {formatUpdateCompatibilityStatus(updateCompatibility.recommendedDecision.status)}. OpenClaw {OPENCLAW_TARGET_VERSION}+ required.
+            Manifest source: {formatManifestSource(updateCompatibility.manifestSource)}. Development target status:{" "}
+            {formatUpdateCompatibilityStatus(updateCompatibility.recommendedDecision.status)}.
           </p>
         ) : null}
         {latestDecision ? (

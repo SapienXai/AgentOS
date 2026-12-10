@@ -12,7 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { formatOpenClawCommand, resetOpenClawBinCache, resolveOpenClawBin } from "@/lib/openclaw/cli";
+import { formatOpenClawCommand, parseOpenClawVersion, resetOpenClawBinCache, resolveOpenClawBin } from "@/lib/openclaw/cli";
 import { createDefaultOpenClawBinarySelection, writeOpenClawBinarySelection } from "@/lib/openclaw/binary-selection";
 import {
   probeLocalGatewayConfiguration,
@@ -32,7 +32,6 @@ import {
   buildOpenClawPathSetupSummary,
   ensureOpenClawLocalBinOnPath,
   getOpenClawInstallCommand,
-  getOpenClawLocalPrefix,
   getOpenClawLocalPrefixBinPath,
   repairOpenClawWindowsNpmShims,
   resolveOpenClawSpawnInvocation
@@ -73,6 +72,7 @@ export const dynamic = "force-dynamic";
 const onboardingSchema = z.object({
   intent: z.enum(["auto", "install", "prepare", "start"]),
   installConfirmation: z.string().uuid().optional(),
+  installVersion: z.string().refine(isOwnerRuntimeVersion).optional(),
   installRiskAccepted: z.literal(true).optional()
 });
 
@@ -112,18 +112,23 @@ export async function GET(request: Request) {
   }
   const version = selected ?? await readLatestOwnerNpmRelease().catch(() => null);
   if (!version) return NextResponse.json({ error: "An official stable OpenClaw package could not be verified." }, { status: 503 });
+  if (query.get("discover") === "1") {
+    return NextResponse.json({ version }, { headers: { "Cache-Control": "no-store" } });
+  }
   const review = await getOwnerRuntimeReview(version, query.get("probe") === "1");
   let confirmation: string | null = null;
+  let expiresAt: number | null = null;
   if (review.fingerprint) {
     for (const [actor, entry] of installConfirmations) {
       if (entry.expires <= Date.now() || installConfirmations.size >= 32) installConfirmations.delete(actor);
     }
     confirmation = randomUUID();
+    expiresAt = Date.now() + 2 * 60_000;
     installConfirmations.set(permission.actor.actorId, {
-      id: confirmation, version, fingerprint: review.fingerprint, expires: Date.now() + 2 * 60_000
+      id: confirmation, version, fingerprint: review.fingerprint, expires: expiresAt
     });
   }
-  return NextResponse.json({ review, confirmation }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ version, review, confirmation, expiresAt }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {
@@ -141,7 +146,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { intent, installConfirmation, installRiskAccepted } = parsed;
+  const { intent, installConfirmation, installRiskAccepted, installVersion } = parsed;
   const stream = new TransformStream();
   const writer = stream.writable.getWriter();
   const encoder = new TextEncoder();
@@ -337,10 +342,15 @@ export async function POST(request: Request) {
         }
       }
 
+      if (openClawBin && intent === "install") {
+        await fail("installing-cli", "OpenClaw is already installed. Continue with the existing installation.", { snapshot: await loadSnapshot(true) });
+        return;
+      }
+
       if (!openClawBin) {
         const approval = installConfirmations.get(permission.actor.actorId);
         if (intent !== "install" || installRiskAccepted !== true || !requireOwnerProductPermission(permission.actor, "lifecycle.manage") ||
-            !approval || approval.id !== installConfirmation || approval.expires <= Date.now()) {
+            !approval || approval.id !== installConfirmation || approval.version !== installVersion || approval.expires <= Date.now()) {
           await fail("installing-cli", "Review and confirm the exact OpenClaw release before installing.", { snapshot: await loadSnapshot(), docsUrl });
           return;
         }
@@ -351,6 +361,11 @@ export async function POST(request: Request) {
           return;
         }
         installConfirmations.delete(permission.actor.actorId);
+        await send({
+          type: "status",
+          phase: "installing-cli",
+          message: `Verifying the OpenClaw v${approval.version} download…`
+        });
         const installedOpenClawBin = await withReviewedOpenClawPackage(approval.version, approval.fingerprint, async (npmConfig, archiveSpec) => {
           const owner = await requireAgentOsProductPermission(request, "lifecycle.manage");
           if ("response" in owner || owner.actor.actorId !== permission.actor.actorId ||
@@ -361,7 +376,11 @@ export async function POST(request: Request) {
           resetOpenClawBinCache();
           if (await resolveOpenClawBin().catch(() => null)) throw new Error("OpenClaw was installed during the review. Check its current status before proceeding.");
           return installOpenClawCli(send, appendOutput, getOpenClawInstallCommand(approval.version, archiveSpec), approval.version, npmConfig);
+        }).catch(async (error) => {
+          await fail("installing-cli", redactErrorMessage(error, "The OpenClaw install could not be verified. Refresh the release and try again."), { docsUrl });
+          return null;
         }).finally(releaseAdmission);
+        if (streamClosed) return;
         if (!installedOpenClawBin) {
           const currentSnapshot = await loadSnapshot();
 
@@ -386,7 +405,8 @@ export async function POST(request: Request) {
           type: "done",
           ok: true,
           phase: "installing-cli",
-          message: "OpenClaw CLI is installed. Prepare the local Gateway next.",
+          message: `OpenClaw v${installVersion} is installed. Preparing the Gateway next.`,
+          installedVersion: installVersion,
           exitCode: 0,
           stdout: aggregatedStdout,
           stderr: aggregatedStderr
@@ -1146,9 +1166,7 @@ async function installOpenClawCli(
   await send({
     type: "status",
     phase: "installing-cli",
-    message: process.platform === "win32"
-      ? `Installing OpenClaw v${version} with the official Windows installer...`
-      : `Installing OpenClaw v${version} into ${getOpenClawLocalPrefix()}...`
+    message: `Installing OpenClaw v${version}…`
   });
 
   const installResult = process.platform === "win32"
@@ -1232,7 +1250,13 @@ async function installOpenClawCli(
     message: "Finalizing the OpenClaw CLI installation..."
   });
 
-  return await waitForInstalledOpenClawBin();
+  const binary = await waitForInstalledOpenClawBin();
+  if (!binary) return null;
+  const installed = await runCommand(binary, ["--version"], send, { timeoutMs: 10_000, streamOutput: false });
+  if (installed.code !== 0 || parseOpenClawVersion(installed.stdout || installed.stderr) !== version) {
+    throw new Error(`AgentOS could not verify OpenClaw v${version} after installation. Check the installed version before retrying setup.`);
+  }
+  return binary;
 }
 
 async function waitForInstalledOpenClawBin() {

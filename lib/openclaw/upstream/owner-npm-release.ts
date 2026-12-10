@@ -27,8 +27,8 @@ async function readRegistry(path: string, fetchImpl: ReleaseWatcherFetch = fetch
   return response.json();
 }
 
-export async function readLatestOwnerNpmRelease() {
-  const tags = await readRegistry("/-/package/openclaw/dist-tags");
+export async function readLatestOwnerNpmRelease(fetchImpl?: ReleaseWatcherFetch) {
+  const tags = await readRegistry("/-/package/openclaw/dist-tags", fetchImpl);
   const version = tags?.latest;
   return isOwnerRuntimeVersion(version) && isStableOpenClawRelease(version) ? version : null;
 }

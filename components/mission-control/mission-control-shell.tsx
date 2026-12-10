@@ -483,7 +483,7 @@ export function MissionControlShell({
   const [updateTargetVersion, setUpdateTargetVersion] = useState<string | null>(null);
   const [updateMode, setUpdateMode] = useState<"recommended" | "candidate" | "advanced">("recommended");
   const [onboardingRunState, setOnboardingRunState] = useState<OperationRunState>("idle");
-  const installReviewRef = useRef<{ confirmation: string; version: string; expires: number } | null>(null);
+  const [onboardingInstalledVersion, setOnboardingInstalledVersion] = useState<string | null>(null);
   const [onboardingPhase, setOnboardingPhase] = useState<OpenClawOnboardingPhase | null>(null);
   const [onboardingStatusMessage, setOnboardingStatusMessage] = useState<string | null>(null);
   const [onboardingResultMessage, setOnboardingResultMessage] = useState<string | null>(null);
@@ -1131,7 +1131,7 @@ export function MissionControlShell({
     snapshot.diagnostics.modelReadiness.authProviders.some(({ provider, connected }) => provider === "openai" && !connected);
   const openClawInstallSummary = resolveOpenClawInstallSummary(snapshot);
   const onboardingAction = resolveOnboardingAction(snapshot, {
-    cliInstalled,
+    cliInstalled: onboardingInstalledVersion ? true : cliInstalled,
     gatewayRegistered,
     gatewayConfigured,
     gatewayReady,
@@ -1880,6 +1880,7 @@ export function MissionControlShell({
   };
 
   const resetOnboardingProgressState = () => {
+    setOnboardingInstalledVersion(null);
     setOnboardingRunState("idle");
     setOnboardingPhase(null);
     setOnboardingStatusMessage(null);
@@ -2346,15 +2347,17 @@ export function MissionControlShell({
   };
 
   const runOpenClawOnboarding = async (
-    requestedIntent?: "install" | "prepare" | "start"
+    requestedIntent?: "prepare" | "start",
+    installApproval?: { confirmation: string; version: string }
   ): Promise<void> => {
-    const setupIntent = requestedIntent ?? (
+    const setupIntent = installApproval ? "install" : requestedIntent ?? (
       onboardingAction.label === "Install OpenClaw"
         ? "install"
         : onboardingAction.label === "Prepare local gateway"
           ? "prepare"
           : "start"
     );
+    if (setupIntent === "install" && !installApproval) return;
     const isContinuation = requestedIntent != null;
     const setupStepNumber = setupIntent === "install" ? 1 : setupIntent === "prepare" ? 2 : 3;
     const setupStepLabel = setupIntent === "install"
@@ -2392,33 +2395,6 @@ export function MissionControlShell({
     }
 
     try {
-      let installConfirmation: string | undefined;
-      if (setupIntent === "install") {
-        const ready = installReviewRef.current;
-        installReviewRef.current = null;
-        if (!ready || ready.expires <= Date.now()) {
-          setOnboardingStatusMessage("Reviewing the official stable OpenClaw package…");
-          const preflight = await fetch("/api/onboarding", { cache: "no-store" });
-          const result = await preflight.json() as {
-            error?: string; confirmation?: string; review?: { version: string; reason: string }
-          };
-          if (!preflight.ok || !result.review) throw new Error(result.error || "OpenClaw release review is unavailable.");
-          setOnboardingStatusMessage(null);
-          if (!result.confirmation) {
-            setOnboardingRunState("error");
-            setOnboardingResultMessage(result.review.reason);
-            setOnboardingDocsUrl("https://docs.openclaw.ai/install");
-            return;
-          }
-          installReviewRef.current = {
-            confirmation: result.confirmation, version: result.review.version, expires: Date.now() + 90_000
-          };
-          setOnboardingRunState("idle");
-          setOnboardingResultMessage(`OpenClaw v${result.review.version}. ${result.review.reason} Choose Install OpenClaw again to accept these risks and install this exact version.`);
-          return;
-        }
-        installConfirmation = ready.confirmation;
-      }
       const response = await fetch("/api/onboarding", {
         method: "POST",
         headers: {
@@ -2426,8 +2402,9 @@ export function MissionControlShell({
         },
         body: JSON.stringify({
           intent: setupIntent,
-          installConfirmation,
-          installRiskAccepted: installConfirmation ? true : undefined
+          installConfirmation: installApproval?.confirmation,
+          installVersion: installApproval?.version,
+          installRiskAccepted: installApproval ? true : undefined
         })
       });
 
@@ -2472,6 +2449,7 @@ export function MissionControlShell({
               appendOnboardingLog(event.text);
             } else {
               sawDone = true;
+              if (event.installedVersion) setOnboardingInstalledVersion(event.installedVersion);
               const stepCompleted = event.ok && event.phase !== "ready";
               if (stepCompleted) {
                 nextSetupIntent = setupIntent === "install"
@@ -2530,6 +2508,7 @@ export function MissionControlShell({
 
         if (event.type === "done") {
           sawDone = true;
+          if (event.installedVersion) setOnboardingInstalledVersion(event.installedVersion);
           const stepCompleted = event.ok && event.phase !== "ready";
           if (stepCompleted) {
             nextSetupIntent = setupIntent === "install"
@@ -4115,7 +4094,8 @@ export function MissionControlShell({
           onSelectedThinkingChange={setSelectedOnboardingThinking}
           onClearModelSwitchFeedback={() => setModelSwitchFeedback(initialModelSwitchFeedback)}
           onSnapshotChange={setSnapshot}
-          onRunSystemSetup={runOpenClawOnboarding}
+          verifiedInstalledVersion={onboardingInstalledVersion}
+          onRunSystemSetup={(approval) => runOpenClawOnboarding(undefined, approval)}
           onStartSiwc={beginSiwcOnboarding}
           onLeaveSiwc={leaveSiwcOnboarding}
           resumeSiwc={resumeSiwc}
@@ -5448,7 +5428,8 @@ export function MissionControlShell({
             onSelectedThinkingChange={setSelectedOnboardingThinking}
             onClearModelSwitchFeedback={() => setModelSwitchFeedback(initialModelSwitchFeedback)}
             onSnapshotChange={setSnapshot}
-            onRunSystemSetup={runOpenClawOnboarding}
+            verifiedInstalledVersion={onboardingInstalledVersion}
+            onRunSystemSetup={(approval) => runOpenClawOnboarding(undefined, approval)}
             onStartSiwc={beginSiwcOnboarding}
             onLeaveSiwc={leaveSiwcOnboarding}
             resumeSiwc={resumeSiwc}

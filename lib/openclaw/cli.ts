@@ -548,7 +548,7 @@ export function parseOpenClawVersion(output: string) {
     return null;
   }
 
-  const versionMatch = trimmed.match(/\b(\d+(?:\.\d+)+)\b/);
+  const versionMatch = trimmed.match(/\b(\d+(?:\.\d+)+(?:-[A-Za-z0-9]+(?:[.-][A-Za-z0-9]+)*)?)\b/);
 
   return versionMatch?.[1] ?? null;
 }
