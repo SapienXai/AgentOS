@@ -172,6 +172,18 @@ test("blocked OpenClaw version is rejected with the manifest reason", () => {
   assert.match(decision.reason, /Known Gateway regression/);
 });
 
+test("a security-blocked release cannot be installed through the advanced update path or a local override", () => {
+  for (const version of ["2026.12.6", "2026.12.7"]) {
+    const effective = resolveEffectiveOpenClawCompatibilityManifest({
+      overrideManifest: { schemaVersion: 1, source: "override", recommendedVersion: version, versions: [{ version, status: "certified" }] }
+    });
+    assert.equal(effective.recommendedVersion, OPENCLAW_RECOMMENDED_VERSION);
+    const decision = resolveOpenClawUpdateDecision({ manifest: effective, agentOsVersion: "0.11.1", mode: "advanced", targetVersion: version });
+    assert.equal(decision.status, "blocked");
+    assert.equal(decision.allowed, false);
+  }
+});
+
 test("minimum AgentOS version blocks OpenClaw update", () => {
   const decision = resolveOpenClawUpdateDecision({
     manifest,

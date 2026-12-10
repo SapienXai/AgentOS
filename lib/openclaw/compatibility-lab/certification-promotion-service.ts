@@ -48,8 +48,8 @@ export async function promoteOpenClawCompatibilityCertification(input: {
     scorecard
   });
 
-  await persistOpenClawCompatibilityManifestOverride(redactSecrets(manifest));
   await persistOpenClawCompatibilityCertificationPromotion(promotion);
+  await persistOpenClawCompatibilityManifestOverride(redactSecrets(manifest));
 
   return {
     promotion,
@@ -70,6 +70,11 @@ export function validatePromotionEvidence(
   report: OpenClawCompatibilityLabReport,
   scorecard: OpenClawCertificationScorecardReport
 ) {
+  const target = normalizeVersion(report.targetOpenClawVersion);
+  if (LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.versions.some(({ version, status }) => version === target && status === "blocked")) {
+    throw new Error("The shipped compatibility policy blocks this OpenClaw release.");
+  }
+
   const nonPolicyBlockers = report.areas.filter((area) =>
     area.id !== "manifest-policy" &&
       area.blocksCertification &&
@@ -80,15 +85,27 @@ export function validatePromotionEvidence(
     throw new Error("OpenClaw compatibility lab report still has certification blockers.");
   }
 
-  if (!scorecard.artifact) {
+  if (!scorecard.artifact?.roundTripEvidence || !Array.isArray(scorecard.artifact.hardBlockers)) {
     throw new Error("Certification scorecard artifact is missing.");
   }
 
-  if (scorecard.hardBlockers.length > 0) {
+  const baseline = normalizeVersion(report.currentCertifiedBaseline);
+  const identityRecords = [scorecard, scorecard.roundTripEvidence, scorecard.artifact, scorecard.artifact.roundTripEvidence];
+  if (!target || !baseline || identityRecords.some((record) =>
+    normalizeVersion(record.targetVersion) !== target || normalizeVersion(record.baselineVersion) !== baseline
+  )) {
+    throw new Error("Certification evidence does not match the requested target and baseline.");
+  }
+  if (scorecard.artifact.generatedAt !== scorecard.generatedAt ||
+      scorecard.artifact.status !== scorecard.status) {
+    throw new Error("The stored certification artifact disagrees with the scorecard.");
+  }
+
+  if (scorecard.hardBlockers.length > 0 || scorecard.artifact.hardBlockers.length > 0) {
     throw new Error("Certification scorecard still has hard blockers.");
   }
 
-  if (scorecard.roundTripEvidence.status !== "passed") {
+  if (scorecard.roundTripEvidence.status !== "passed" || scorecard.artifact.roundTripEvidence.status !== "passed") {
     throw new Error("Round-trip certification evidence has not passed.");
   }
 

@@ -21,7 +21,7 @@ Run `pnpm check:production-release --check-runtime-policy` to diagnose repositor
 
 ## Transition status
 
-**NO-GO.** The contract and Railway pin are 2026.11.10. The historical supported minimum and recommendation are 2026.11.5. The installer and observed local CLI are 2026.12.4. The application Gateway packages are 2026.12.6. The bridge uses the 2026.12.1 SDK and declares peer compatibility with 2026.11.5, 2026.11.10 and 2026.12.1. These are the existing transition settings. No stable artifact met the security gate and the single-runtime operating policy is therefore pending activation. Historical contract paths and authorized recovery remain necessary during this transition.
+**NO-GO.** The contract and Railway pin are 2026.11.10. The historical supported minimum and recommendation are 2026.11.5. The installer and observed local CLI are 2026.12.4. The application Gateway packages are 2026.12.6. The bridge uses the 2026.12.1 SDK and declares peer compatibility with 2026.11.5, 2026.11.10 and 2026.12.1. These are the existing transition settings. The shipped manifest blocks managed updates to 2026.12.6 and 2026.12.7. Local scorecards and manifest overrides cannot clear those blocks. No stable artifact met the security gate and the single-runtime operating policy is therefore pending activation. Historical contract paths and authorized recovery remain necessary during this transition.
 
 The following production scans used fresh local arm64 npm installs with lifecycle scripts disabled. A package entry can inherit vulnerability status through dependencies. Unique advisories are deduplicated by the npm advisory identifier.
 

@@ -56,14 +56,16 @@ const acceptanceSchema = z.object({
 async function requireSingleRuntimeAlignment(repoRoot: string) {
   const target = OPENCLAW_NATIVE_CONTRACT_VERSION;
   if (!/^\d{4}\.\d+\.\d+$/.test(target)) throw new Error("The production runtime must be an exact stable version.");
-  const [rootPackageText, bridgePackageText, lockfile, image] = await Promise.all([
+  const [rootPackageText, bridgePackageText, bridgeReleaseText, lockfile, image] = await Promise.all([
     readFile(join(repoRoot, "package.json"), "utf8"),
     readFile(join(repoRoot, "packages/openclaw-agentos/package.json"), "utf8"),
+    readFile(join(repoRoot, "packages/openclaw-agentos/release.json"), "utf8"),
     readFile(join(repoRoot, "pnpm-lock.yaml"), "utf8"),
     readOpenClawProductionConfigPin({ configPath: join(repoRoot, "Dockerfile.railway") })
   ]);
   const gatewayDependencies = JSON.parse(rootPackageText).dependencies;
   const bridge = JSON.parse(bridgePackageText);
+  const bridgeTestVersions = JSON.parse(bridgeReleaseText).openClawTestVersions;
   const manifest = LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST;
   const certified = manifest.versions.filter(({ status }) => status === "certified");
   const pins = {
@@ -77,6 +79,7 @@ async function requireSingleRuntimeAlignment(repoRoot: string) {
     "bridge build SDK": bridge.openclaw?.build?.pluginSdkVersion,
     "bridge peer runtime": bridge.peerDependencies?.openclaw,
     "bridge plugin API": bridge.openclaw?.compat?.pluginApi,
+    "bridge test runtime": Array.isArray(bridgeTestVersions) ? bridgeTestVersions.join(", ") : null,
     "Railway image": image.status === "found" && image.digest ? image.version : null,
     "compatibility manifest recommendation": manifest.recommendedVersion,
     "compatibility manifest certification": certified.length === 1 ? certified[0].version : null

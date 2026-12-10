@@ -70,3 +70,24 @@ The standalone load/recovery probe recorded 108/108 verified turns on the baseli
 Use `run-audit.sh` in [the existing benchmark directory](performance/README.md) with the pre-upgrade AgentOS revision and exact 2026.12.4 package for the baseline. Use the hardened candidate and exact 2026.12.6 package for the candidate. Set `AGENTOS_AUDIT_OPENCLAW_VERSION` to the runtime being measured. Use separate output directories for each trial.
 
 Run `sustained` for the historical 60-minute workload, `idle` for the 15-minute idle window and `soak` with `AGENTOS_AUDIT_SECONDS=900` for the representative acceptance window. Use `AGENTOS_AUDIT_CONCURRENCY_MAX=50 AGENTOS_AUDIT_ROUNDS=5 AGENTOS_AUDIT_CONCURRENCY_ONLY=1` with the `short` lane to repeat the concurrency comparison. For a report, place each trial's raw NDJSON in the report directory's `raw` subdirectory and use the existing `summarize.py` command. The reports now include 50-agent results, the separate soak and idle windows, and macOS physical-footprint samples when available.
+
+## Bounded serial repeat
+
+Both runs used one AgentOS production build (`WdUOrRtdhQ4F-xWBj7tBG`), Node 24.22.1, Next.js 16.5.1, five warm-up turns and the same loopback deterministic provider. OpenClaw 2026.12.4 ran first and was shut down before starting 2026.12.6. The build used code based on `c60d96be` with the mobile framing patch. No other AgentOS benchmark ran during the pair. Median host one-minute load still differed materially, at 9.92 versus 3.28. Treat the results as observations under those host conditions.
+
+| Workload measure | 2026.12.4 | 2026.12.6 |
+| --- | ---: | ---: |
+| Single-agent verified unique replies | 60/60 | 60/60 |
+| Single-agent p50 / p95, ms | 321 / 355 | 324 / 345 |
+| 10-minute verified unique replies | 100/100 | 100/100 |
+| Completion p50 / p95 / p99, ms | 1,781 / 4,115 / 4,672 | 600 / 1,171 / 1,618 |
+| Native admission p95, ms | 293 | 171 |
+| First visible text p95, ms | 3,900 | 1,051 |
+| Combined RSS median, MiB | 2,213 | 2,655 |
+| Combined physical footprint median / peak, MiB | 2,947 / 3,627 | 2,580 / 3,040 |
+| Combined CPU median, % of one core | 7.49 | 8.65 |
+| Combined physical footprint median, first / last minute, MiB | 2,499 / 2,979 | 2,512 / 2,604 |
+
+Each sustained window completed 20 batches with no stream interruption and clean service shutdown. The earlier single-agent p95 regression did not repeat. Median RSS rose 20.0%, mostly in the OpenClaw process tree, while physical footprint fell 12.4%. Host load and RSS page accounting limit attribution. The performance promotion gate remains inconclusive. These results do not establish longer-term memory behavior.
+
+Reproduce the one-agent repeat with `AGENTOS_AUDIT_SINGLE_AGENT_ONLY=1 AGENTOS_AUDIT_ROUNDS=60` and the `short` lane. Use `AGENTOS_AUDIT_SECONDS=600` and the `soak` lane on each exact package in sequence. Keep the full raw logs outside Git. The benchmark harness records native receipts, the server build, workload configuration and any interrupted window.

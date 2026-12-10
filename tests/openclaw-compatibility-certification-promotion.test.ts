@@ -89,6 +89,22 @@ test("certification promotion rejects non-passing round trip evidence", () => {
   );
 });
 
+test("certification promotion rejects a security-blocked target or mismatched stored evidence", () => {
+  const scorecard = createEligibleScorecard();
+  assert.throws(
+    () => validatePromotionEvidence(createReport({ targetOpenClawVersion: "2026.12.7" }), scorecard),
+    /shipped compatibility policy blocks/
+  );
+  assert.throws(
+    () => validatePromotionEvidence(createReport(), { ...scorecard, artifact: { ...scorecard.artifact!, targetVersion: "2026.7.1" } }),
+    /does not match/
+  );
+  assert.throws(
+    () => validatePromotionEvidence(createReport(), { ...scorecard, artifact: { ...scorecard.artifact!, generatedAt: "2026-06-17T11:00:00.000Z" } }),
+    /disagrees/
+  );
+});
+
 function createReport(
   overrides: Partial<OpenClawCompatibilityLabReport> = {}
 ): OpenClawCompatibilityLabReport {

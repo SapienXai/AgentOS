@@ -57,14 +57,17 @@ export function resolveEffectiveOpenClawCompatibilityManifest(input: {
   }
   for (const entry of overrideManifest.versions) {
     const version = normalizeVersion(entry.version);
-    if (version) {
-      // An explicit operator decision wins for the same version only.
+    if (version && entries.get(version)?.status !== "blocked") {
+      // An operator decision can refine compatibility but cannot clear a shipped block.
       entries.set(version, { ...entry, version });
     }
   }
 
   const localRecommendedVersion = normalizeVersion(localManifest.recommendedVersion);
-  const overrideRecommendedVersion = normalizeVersion(overrideManifest.recommendedVersion);
+  const overrideCandidate = normalizeVersion(overrideManifest.recommendedVersion);
+  const overrideRecommendedVersion = overrideCandidate && entries.get(overrideCandidate)?.status !== "blocked"
+    ? overrideCandidate
+    : null;
   const recommendedVersion = maxVersion(localRecommendedVersion, overrideRecommendedVersion)
     ?? localManifest.recommendedVersion;
 
@@ -99,7 +102,12 @@ export const LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST: OpenClawCompatibilityManifes
       minRequiredAgentOsVersion: "0.9.0",
       notes: `Exact ${OPENCLAW_NATIVE_CONTRACT_VERSION} native contract target; final certification is pending.`,
       reason: "Candidate updates require explicit opt-in and compatibility preflight until final certification passes."
-    }])
+    }]),
+    ...["2026.12.6", "2026.12.7"].map((version): OpenClawCompatibilityManifestVersion => ({
+      version,
+      status: "blocked",
+      reason: "This OpenClaw release has unresolved high-severity findings in its production dependency audit."
+    }))
   ]
 };
 
