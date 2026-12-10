@@ -130,18 +130,33 @@ async function runBrowser({ repo, address, headers, output, write, setPhase, ids
 
 async function runMobileConnectorProof({ repo, address, headers, write, setPhase }) {
   const { chromium, webkit, devices } = require(path.join(repo, 'node_modules/@playwright/test'));
-  for (const [profile, engine, device] of [
+  const response = await fetch(address + '/api/snapshot?force=true', { headers, signal: AbortSignal.timeout(25000) });
+  if (!response.ok) throw new Error('Fixture snapshot returned HTTP ' + response.status);
+  const snapshot = await response.json();
+  const workspace = snapshot.workspaces.find(item => item.agentIds.includes('main'));
+  if (!workspace) throw new Error('The fixture has no workspace for the main agent');
+  const workspaceUrl = new URL('/mission-control', address);
+  workspaceUrl.searchParams.set('workspaceId', workspace.id);
+  const engines = [
     ['mobile-chromium', chromium, devices['Pixel 7']],
     ['mobile-webkit', webkit, devices['iPhone 13']]
-  ]) {
+  ];
+  const profiles = engines.flatMap(([engineName, engine, device]) =>
+    ['light', 'dark'].map(colorScheme => ({ profile: engineName + '-' + colorScheme, engine, device, colorScheme }))
+  );
+  for (const { profile, engine, device, colorScheme } of profiles) {
     setPhase(profile);
     const browser = await engine.launch({ headless: true });
     try {
-      const page = await browser.newPage({ ...device, extraHTTPHeaders: headers });
-      await stablePage(page, address + '/mission-control');
+      const page = await browser.newPage({ ...device, colorScheme, extraHTTPHeaders: headers });
+      await stablePage(page, workspaceUrl.href);
+      await page.waitForURL(url => !url.searchParams.has('workspaceId'), { timeout: 12000 });
+      await page.waitForFunction(dark => document.documentElement.classList.contains('dark') === dark, colorScheme === 'dark');
+      await page.getByRole('button', { name: 'Fit canvas to view' }).tap();
       const manager = page.locator('.react-flow__node-agent[data-id="main"]');
       const connections = manager.getByRole('button', { name: /^Open connection menu for / });
       await connections.waitFor({ state: 'visible', timeout: 15000 });
+      if (await connections.getAttribute('aria-expanded') !== 'false') throw new Error('Fitting the canvas opened a connector menu');
       const bounds = await connections.boundingBox();
       const hit = await connections.evaluate(element => {
         const box = element.getBoundingClientRect();
@@ -151,16 +166,14 @@ async function runMobileConnectorProof({ repo, address, headers, write, setPhase
           hitClass: target?.getAttribute('class'), hitTag: target?.tagName };
       });
       write({ kind: 'mobileConnectorHit', profile, bounds, ...hit });
-      if (hit.isControl) await page.touchscreen.tap(hit.center.x, hit.center.y);
-      else {
-        try { await connections.click({ timeout: 10000 }); }
-        catch (error) {
-          write({ kind: 'mobileConnectorClickError', profile, action: error.message.split('Call log:').at(-1).slice(-1000) });
-          throw error;
-        }
+      try {
+        await connections.tap({ timeout: 10000 });
+      } catch (error) {
+        write({ kind: 'mobileConnectorTapError', profile, action: error.message.split('Call log:').at(-1).slice(-1200) });
+        throw error;
       }
       const menu = page.getByRole('menu', { name: / connections$/i });
-      await menu.getByRole('menuitem', { name: /Connect apps/i }).click({ timeout: 10000 });
+      await menu.getByRole('menuitem', { name: /Connect apps/i }).tap({ timeout: 10000 });
       const dialog = page.getByRole('dialog', { name: /Connect apps/i });
       await dialog.waitFor({ timeout: 12000 });
       const actions = await dialog.getByRole('button').count();

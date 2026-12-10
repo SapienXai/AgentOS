@@ -18,6 +18,7 @@ let browserServer;
 const durationSeconds = Number(process.env.AGENTOS_AUDIT_SECONDS || (mode === 'soak' ? 900 : 3600));
 const roundPeriodSeconds = Number(process.env.AGENTOS_AUDIT_ROUND_SECONDS || 30);
 const rounds = Number(process.env.AGENTOS_AUDIT_ROUNDS || 5);
+const singleAgentOnly = process.env.AGENTOS_AUDIT_SINGLE_AGENT_ONLY === '1';
 const concurrencyMax = Number(process.env.AGENTOS_AUDIT_CONCURRENCY_MAX || 20);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const now = () => performance.timeOrigin + performance.now();
@@ -34,6 +35,7 @@ assert(mode !== 'sustained' || durationSeconds >= 3600, 'The sustained label req
 assert(mode !== 'soak' || durationSeconds <= 1800, 'The representative soak window is limited to 30 minutes');
 assert(concurrencyMax === 20 || (mode === 'short' && concurrencyMax === 50), 'Use the existing 20-agent limit or explicitly select a 50-agent short trial');
 assert(Number.isSafeInteger(rounds) && rounds > 0);
+assert(!singleAgentOnly || mode === 'short', 'The single-agent workload requires the short lane');
 const versions = JSON.parse(readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
 const buildId = readFileSync(path.join(repo, '.next/BUILD_ID'), 'utf8').trim();
 const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
@@ -447,17 +449,19 @@ async function runShort(agents) {
   const workloads = [['one', [0]], ['five', [0, 1, 2, 3, 4]], ['ten-one-workspace', Array.from({ length: 10 }, (_, i) => i)],
     ['twenty', Array.from({ length: 20 }, (_, i) => i)], ['multiworkspace', [0, 10, 14, 17]]];
   if (concurrencyMax === 50) workloads.push(['fifty', Array.from({ length: 50 }, (_, i) => i)]);
-  for (const [workload, indexes] of workloads) {
+  for (const [workload, indexes] of singleAgentOnly ? workloads.slice(0, 1) : workloads) {
     phase = workload;
     await delay(1200);
     for (let count = 0; count < rounds; count++) {
       const t0 = now();
       const results = await Promise.all(indexes.map(index => safeTurn(agents[index], { label: workload })));
+      if (singleAgentOnly) assert(results.every(result => result.ok && result.fixtureVerified), 'Single-agent turn failed verification');
       write({ kind: 'batch', batch: count, elapsedMs: now() - t0, attempts: results.length, successful: results.filter(result => result.ok).length });
       print(workload + ' round ' + (count + 1) + ': ' + results.filter(result => result.ok).length + '/' + results.length);
       await delay(500);
     }
   }
+  if (singleAgentOnly) return;
   phase = 'history-cache';
   await httpRead('/api/snapshot', 'snapshot-warm', 15);
   await httpRead('/api/snapshot?force=true', 'snapshot-force', 10);
@@ -715,7 +719,7 @@ async function run() {
   if (mode === 'profile') await runProfile(ids);
   if (mode === 'short') {
     await runShort(ids);
-    if (process.env.AGENTOS_AUDIT_CONCURRENCY_ONLY === '1') return;
+    if (singleAgentOnly || process.env.AGENTOS_AUDIT_CONCURRENCY_ONLY === '1') return;
     const { runControls } = require('./controls.cjs');
     await runControls({ repo, packageRoot, address, headers, state, scratch, model: 'agentos-audit/' + provider.model,
       setPhase: value => { phase = value; }, write, nativeCall, safeTurn, httpRead, delay });

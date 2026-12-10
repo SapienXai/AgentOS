@@ -68,10 +68,11 @@ const CanvasAutomationDetails = dynamic(() => import("@/components/operations/op
 
 function frameCompactWorkspace(
   flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
-  container: HTMLDivElement | null
+  container: HTMLDivElement | null,
+  workspaceId: string
 ) {
-  const workspace = flow?.getNodes().find((node) => node.type === "workspace" && node.data.managerCanvas);
-  if (!flow || !container || !workspace) return false;
+  const workspace = flow?.getNode(workspaceId);
+  if (!flow || !container || workspace?.type !== "workspace" || !workspace.data.managerCanvas) return false;
   const width = workspace.measured?.width ?? workspace.width ?? Number(workspace.style?.width ?? 560);
   const zoom = Math.min(0.96, (container.clientWidth - 24) / width);
   void flow.setViewport({
@@ -251,6 +252,7 @@ export function MissionCanvas({
     : activeWorkspaceId
       ? `workspace:${activeWorkspaceId}`
       : "all";
+  const canvasMinZoom = compactManagerCanvas ? 0.2 : 0.42;
   const canvasScopeKey = compactManagerCanvas ? `${canvasScope}:compact` : canvasScope;
 
   useEffect(() => {
@@ -684,7 +686,7 @@ export function MissionCanvas({
         }
       }
 
-      if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current)) return;
+      if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId)) return;
       if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlow, containerRef.current, managerWorkspaceId)) return;
       reactFlow?.fitView({
         padding: focusedAgentId ? 0.2 : 0.14,
@@ -799,7 +801,7 @@ export function MissionCanvas({
       }
 
       fitTimeoutId = setTimeout(() => {
-        if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container)) return;
+        if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container, compactManagerWorkspaceId)) return;
         if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlowRef.current, container, managerWorkspaceId)) return;
         reactFlowRef.current?.fitView({ padding: 0.14, duration: 260, maxZoom: 0.9 });
       }, 90);
@@ -846,10 +848,10 @@ export function MissionCanvas({
       return;
     }
 
-    const nextZoom = Math.min(1.2, Math.max(0.42, reactFlow.getZoom() + delta));
+    const nextZoom = Math.min(1.2, Math.max(canvasMinZoom, reactFlow.getZoom() + delta));
     setCanvasZoom(nextZoom);
     void reactFlow.zoomTo(nextZoom, { duration: 180 });
-  }, [setCanvasZoom]);
+  }, [canvasMinZoom, setCanvasZoom]);
 
   const fitCanvasToView = useCallback(() => {
     const reactFlow = reactFlowRef.current;
@@ -858,12 +860,14 @@ export function MissionCanvas({
       return;
     }
 
+    if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId)) return;
+
     void reactFlow.fitView({
       padding: focusedAgentId ? 0.2 : 0.14,
       duration: 260,
       maxZoom: focusedAgentId ? 1.05 : 0.9
     });
-  }, [focusedAgentId]);
+  }, [compactManagerWorkspaceId, focusedAgentId]);
 
   const zoomPercent = Math.round(canvasZoom * 100);
   const managerListNodes = nodes.filter((node) => node.type === "manager-action");
@@ -901,7 +905,7 @@ export function MissionCanvas({
 
           onSelectNode(node.id);
         }}
-        minZoom={0.42}
+        minZoom={canvasMinZoom}
         maxZoom={1.2}
         defaultEdgeOptions={{
           type: "simplebezier",
