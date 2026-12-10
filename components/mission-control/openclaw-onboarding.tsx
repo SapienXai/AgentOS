@@ -49,7 +49,7 @@ import {
 } from "@/components/mission-control/openclaw-onboarding.utils";
 import { hasAgentOSWorkspaceSetup } from "@/components/mission-control/mission-control-shell.utils";
 import {
-  OPENCLAW_INSTALL_TARGET_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 import {
   LaunchpadStage,
@@ -807,7 +807,7 @@ function SetupSystemStage({
         <p className="mt-4 inline-flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">
           {ready ? <Check aria-hidden="true" className="size-3.5 text-primary" /> : null}
           <span>{installedVersion ? "Installed version" : "Clean install"}</span>
-          <span className="font-semibold text-foreground">v{installedVersion || OPENCLAW_INSTALL_TARGET_VERSION}</span>
+          <span className="font-semibold text-foreground">v{installedVersion || OPENCLAW_TARGET_VERSION}</span>
         </p>
       ) : null}
 
@@ -1172,7 +1172,7 @@ function SetupStatusPanel({ surfaceTheme }: { surfaceTheme: SurfaceTheme }) {
         </span>
         <div className="min-w-0">
           <p className="text-[11px] font-medium text-muted-foreground">
-            OpenClaw setup target: <span className="font-semibold text-primary">v{OPENCLAW_INSTALL_TARGET_VERSION}</span>
+            OpenClaw setup target: <span className="font-semibold text-primary">v{OPENCLAW_TARGET_VERSION}</span>
           </p>
         </div>
       </div>

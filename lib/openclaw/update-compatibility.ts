@@ -1,7 +1,5 @@
 import {
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 import { compareVersionStrings } from "@/lib/openclaw/domains/control-plane-normalization";
 import type {
@@ -78,29 +76,14 @@ export function resolveEffectiveOpenClawCompatibilityManifest(input: {
 export const LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST: OpenClawCompatibilityManifest = {
   schemaVersion: 1,
   source: "local-fallback",
-  recommendedVersion: OPENCLAW_RECOMMENDED_VERSION,
+  recommendedVersion: OPENCLAW_TARGET_VERSION,
   minRequiredAgentOsVersion: "0.9.0",
-  versions: [
-    {
-      version: OPENCLAW_RECOMMENDED_VERSION,
-      status: "certified",
-      minRequiredAgentOsVersion: "0.9.0",
-      notes: "OpenClaw production baseline for AgentOS 0.9.0.",
-      reason: "Validated against the exact OpenClaw release and a clean Gateway runtime."
-    },
-    ...(String(OPENCLAW_NATIVE_CONTRACT_VERSION) === String(OPENCLAW_RECOMMENDED_VERSION) ? [] : [{
-      version: OPENCLAW_NATIVE_CONTRACT_VERSION,
-      status: "candidate" as const,
-      minRequiredAgentOsVersion: "0.9.0",
-      notes: `Exact ${OPENCLAW_NATIVE_CONTRACT_VERSION} native contract target; final certification is pending.`,
-      reason: "Candidate updates require explicit opt-in and compatibility preflight until final certification passes."
-    }]),
-    ...["2026.12.6", "2026.12.7"].map((version): OpenClawCompatibilityManifestVersion => ({
-      version,
-      status: "blocked",
-      reason: "This OpenClaw release has unresolved high-severity findings in its production dependency audit."
-    }))
-  ]
+  versions: [{
+    version: OPENCLAW_TARGET_VERSION,
+    status: "blocked",
+    notes: "OpenClaw development target.",
+    reason: "Official distribution requires fresh production certification and a passing dependency audit."
+  }]
 };
 
 export function resolveOpenClawUpdateCompatibilitySnapshot(input: {
@@ -113,7 +96,7 @@ export function resolveOpenClawUpdateCompatibilitySnapshot(input: {
   const agentOsVersion = normalizeVersion(input.agentOsVersion) ?? "0.0.0";
   const currentVersion = normalizeVersion(input.currentVersion);
   const latestVersion = normalizeVersion(input.latestVersion);
-  const recommendedVersion = normalizeVersion(manifest.recommendedVersion) ?? OPENCLAW_RECOMMENDED_VERSION;
+  const recommendedVersion = normalizeVersion(manifest.recommendedVersion) ?? OPENCLAW_TARGET_VERSION;
   const versions = normalizeManifestVersions(manifest);
   const recommendedDecision = resolveOpenClawUpdateDecision({
     manifest,
@@ -161,28 +144,12 @@ export function resolveOpenClawUpdateDecision(input: {
   const minRequiredAgentOsVersion =
     normalizeVersion(manifestEntry?.minRequiredAgentOsVersion) ??
     normalizeVersion(manifest.minRequiredAgentOsVersion);
-  const belowSupportedBaseline =
-    compareVersionStrings(targetVersion, OPENCLAW_SUPPORTED_BASELINE_VERSION) < 0;
   const requiresAgentOsUpdate = Boolean(
     minRequiredAgentOsVersion &&
       compareVersionStrings(normalizeVersion(input.agentOsVersion) ?? "0.0.0", minRequiredAgentOsVersion) < 0
   );
   const notes = manifestEntry?.notes?.trim() || null;
   const configuredReason = manifestEntry?.reason?.trim() || null;
-
-  if (belowSupportedBaseline) {
-    return {
-      version: targetVersion,
-      status: "blocked",
-      allowed: false,
-      defaultVisible: false,
-      requiresExplicitOptIn: false,
-      requiresAgentOsUpdate: false,
-      minRequiredAgentOsVersion,
-      reason: `AgentOS requires OpenClaw ${OPENCLAW_SUPPORTED_BASELINE_VERSION} or newer.`,
-      notes: notes || "OpenClaw versions below the AgentOS required baseline are unsupported."
-    };
-  }
 
   if (requiresAgentOsUpdate) {
     return {

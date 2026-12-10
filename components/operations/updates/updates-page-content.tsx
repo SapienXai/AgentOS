@@ -136,7 +136,12 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   const matchingRun = attempt && matchesUpdateAttempt(observedRun, attempt) ? observedRun : null;
   const failedRun = observedRun && ["failed", "rolled-back", "skipped"].includes(observedRun.status) ? observedRun : null;
   const verified = progress?.connected === true && progress.verification.status === "verified" && observedRun?.status === "succeeded";
-  const currentVersion = normalizeVersion(progress?.currentVersion || product?.currentVersion || native?.update.currentVersion || snapshot.diagnostics.version);
+  const gatewayReachable = progress?.connected ?? (native?.status?.readStatus === "available" && native.status.gatewayReachable !== false);
+  const runningVersion = normalizeVersion(
+    gatewayReachable ? progress?.currentVersion || native?.status?.runtimeVersion || native?.update.currentVersion || native?.status?.version : null
+  );
+  const hostVersion = normalizeVersion(snapshot.diagnostics.localCliVersion);
+  const currentVersion = runningVersion ?? normalizeVersion(product?.currentVersion || snapshot.diagnostics.version);
   const targetVersion = normalizeVersion(product?.availableVersion || policy?.nativeAvailableVersion || native?.update.latestVersion);
   const alreadyInstalled = verified && targetVersion !== null && targetVersion === currentVersion;
   const channel = formatNativeChannel(policy?.effectiveChannel || native?.update.effectiveChannel || snapshot.diagnostics.updateChannel);
@@ -309,14 +314,14 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   };
 
   const available = !alreadyInstalled && (state === "available-certified" || state === "available-uncertified");
-  const upToDate = !statusError && (state === "up-to-date" || alreadyInstalled);
+  const upToDate = !statusError && gatewayReachable && Boolean(runningVersion) && (state === "up-to-date" || alreadyInstalled);
   const waiting = !attemptRestored || (checking && !status && !busy);
   const settledFailure = failedRun && (matchingRun || retrying || !targetVersion);
   const rollbackVerified = progress?.connected === true && Boolean(failedRun?.beforeVersion) &&
     normalizeVersion(progress.currentVersion) === normalizeVersion(failedRun?.beforeVersion);
   const displayProgress = busy;
   const displayCompletion = !busy && !confirming && !message && !tracking.accessDenied && completion && completion.run.runId !== dismissedRunId &&
-    completion.run.runId === observedRun?.runId && normalizeVersion(completion.run.targetVersion) === currentVersion
+    completion.run.runId === observedRun?.runId && normalizeVersion(completion.run.targetVersion) === runningVersion
     ? completion : null;
   const trackRun = activeRun ?? matchingRun;
   const before = normalizeVersion(trackRun?.beforeVersion ?? attempt?.beforeVersion);
@@ -333,7 +338,7 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   );
   const note = checking && !waiting ? "Checking the release and its security advisories." : statusError
     ? "Try checking for updates again." : message?.detail ?? (settledFailure ? failedRun.reason : undefined) ??
-      (showUpdateReason(state) ? product?.reason : null);
+      (state === "up-to-date" && !upToDate ? "Check the Gateway connection to confirm the running version." : showUpdateReason(state) ? product?.reason : null);
   const ownerNote = !checking && (available || state === "blocked") && status?.permissions?.canManageUpdates === false
     ? "An instance owner can review and manage updates." : null;
   const releaseUrl = (!checking && !statusError ? review?.releaseUrl : undefined) ?? (reviewedTarget && /^\d{4}\.\d+\.\d+(?:-beta(?:\.\d+)?)?$/.test(reviewedTarget)
@@ -357,7 +362,7 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
     <dl className={cn(styles.versions, "mt-5 grid items-center gap-3 rounded-2xl border border-border/70 p-3 sm:mt-6 sm:gap-5 sm:p-4",
       displayTarget && "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]")}>
       <div className="min-w-0">
-        <dt className="text-xs font-medium text-muted-foreground">{displayProgress ? "Previous version" : "Installed"}</dt>
+        <dt className="text-xs font-medium text-muted-foreground">{displayProgress ? "Previous version" : runningVersion ? "Running version" : "Last detected version"}</dt>
         <dd className="mt-1 break-words font-mono text-sm font-medium tabular-nums sm:text-base">{displayCurrent ? `v${displayCurrent}` : "Unknown"}</dd>
       </div>
       {displayTarget && <>
@@ -547,6 +552,7 @@ export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
               <ChevronDown aria-hidden="true" className={disclosureChevron} />
             </summary>
             <div className={cn(styles.disclosureContent, "space-y-2 pb-5")}>
+              {hostVersion && hostVersion !== runningVersion && <p className="pt-2 text-sm text-muted-foreground">Local CLI <code>v{hostVersion}</code></p>}
               {review?.assessedAt && !checking && <details className={styles.disclosure}>
                 <summary className={disclosureSummary}>Security details <ChevronDown aria-hidden="true" className={disclosureChevron} /></summary>
                 <div className={cn(styles.disclosureContent, "pb-3 text-sm text-muted-foreground")}>

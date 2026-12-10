@@ -3,7 +3,7 @@ import {
   type OpenClawGatewayCompatibilityOperationDefinition
 } from "@/lib/openclaw/client/gateway-compatibility";
 import type { OpenClawCompatibilityLabAreaId } from "@/lib/openclaw/compatibility-lab/types";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type {
   AgentOsOpenClawContract,
   AgentOsOpenClawContractOperation
@@ -90,7 +90,7 @@ const regressionTestsByArea: Record<OpenClawCompatibilityLabAreaId, string[]> = 
 export const AGENTOS_OPENCLAW_CONTRACT: AgentOsOpenClawContract = {
   schemaVersion: 1,
   agentOsContractVersion: "2026.9.1-agentos.1",
-  certifiedOpenClawBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+  certifiedOpenClawBaseline: OPENCLAW_TARGET_VERSION,
   operations: OPENCLAW_GATEWAY_COMPATIBILITY_OPERATIONS.map(toContractOperation)
 };
 

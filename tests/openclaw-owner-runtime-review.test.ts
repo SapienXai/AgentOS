@@ -45,7 +45,7 @@ test("known critical findings and unavailable audits require owner review withou
   assert.deepEqual([reported.status, reported.security, reported.highOrCriticalCount], ["review-required", "findings", 2]);
   assert.equal(reported.securityDetails[1].advisory, "GHSA-37g9-w4hg-h9qr");
   assert.equal(reported.fingerprint, unknown.fingerprint);
-  assert.match(openClawRuntimePromotionBlocker({ version })!, /unresolved high-severity feedback|unresolved high-severity findings/);
+  assert.match(openClawRuntimePromotionBlocker({ version })!, /fresh certification/);
 });
 
 test("a failed package check supplies no challenge and a changed integrity invalidates consent", () => {

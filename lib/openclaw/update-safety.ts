@@ -1,4 +1,4 @@
-import { OPENCLAW_RECOMMENDED_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { compareVersionStrings } from "@/lib/openclaw/domains/control-plane-normalization";
 import type {
   MissionControlSnapshot,
@@ -47,8 +47,8 @@ export function buildOpenClawUpdatePreflightReport(
   const modelReadiness = diagnostics.modelReadiness.ready
     ? "Ready"
     : diagnostics.modelReadiness.issues[0] ?? "Unknown";
-  const installedBelowRequiredBaseline = Boolean(
-    diagnostics.version && compareVersionStrings(diagnostics.version, OPENCLAW_SUPPORTED_BASELINE_VERSION) < 0
+  const installedOutsideTarget = Boolean(
+    diagnostics.version && compareVersionStrings(diagnostics.version, OPENCLAW_TARGET_VERSION) !== 0
   );
   const isCertifiedRecoveryTarget = Boolean(
     diagnostics.version &&
@@ -77,21 +77,21 @@ export function buildOpenClawUpdatePreflightReport(
       id: "installed-version",
       label: "Installed OpenClaw version",
       status: diagnostics.version
-        ? installedBelowRequiredBaseline
+        ? installedOutsideTarget
           ? "warning"
           : "safe"
         : "blocker",
       message: diagnostics.version
-        ? installedBelowRequiredBaseline
-          ? `Current OpenClaw version is v${diagnostics.version}, below the AgentOS required baseline. Updating to v${input.targetVersion} will bring the runtime to the supported baseline.`
+        ? installedOutsideTarget
+          ? `Current OpenClaw version is v${diagnostics.version}, outside the AgentOS development target v${OPENCLAW_TARGET_VERSION}.`
           : `Current OpenClaw version is v${diagnostics.version}.`
         : "AgentOS could not detect the installed OpenClaw version."
     }),
     createCheck({
       id: "recommended-baseline",
-      label: "AgentOS required baseline",
+      label: "AgentOS development target",
       status: "safe",
-      message: `OpenClaw ${OPENCLAW_SUPPORTED_BASELINE_VERSION}+ required. Recommended version: v${OPENCLAW_RECOMMENDED_VERSION}.`
+      message: `AgentOS is developed and tested against OpenClaw v${OPENCLAW_TARGET_VERSION}.`
     }),
     createCheck({
       id: "manifest-decision",
@@ -218,8 +218,8 @@ export function buildOpenClawUpdatePreflightReport(
     generatedAt: (input.generatedAt ?? new Date()).toISOString(),
     targetVersion: input.targetVersion,
     currentVersion: diagnostics.version ?? null,
-    recommendedVersion: OPENCLAW_RECOMMENDED_VERSION,
-    supportedBaselineVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+    recommendedVersion: OPENCLAW_TARGET_VERSION,
+    supportedBaselineVersion: OPENCLAW_TARGET_VERSION,
     decision: input.decision,
     canAttemptUpdate,
     requiresExplicitConfirmation,

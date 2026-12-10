@@ -16,7 +16,7 @@ openclaw agentos version
 openclaw agentos
 ```
 
-The bridge targets OpenClaw **2026.11.5**, **2026.11.10**, and **2026.12.1**. It is built with the **2026.12.1** Plugin SDK. OpenClaw's installer accepts a bounded version range. Verify other versions in that range before relying on them. AgentOS CLI requires Node.js **24.22.1 or later in the 24.x line**, or **26.12.1 or later**. Plugin CLI and AgentOS Core runtime compatibility are assessed independently.
+The bridge builds and tests against the Plugin SDK at the [AgentOS OpenClaw development target](../../lib/openclaw/runtime-target.json). The package declares that same runtime and plugin API version.
 
 ## Run and diagnose
 

@@ -10,9 +10,9 @@ import type { HelloOk } from "@openclaw/gateway-protocol/frame-guards";
 import { normalizeClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import { redactGatewayUrl } from "@/lib/openclaw/compat/targets";
 import { OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT } from "@/lib/openclaw/identity/contract";
-import { OPENCLAW_NATIVE_CONTRACT_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 
-const TARGET_VERSION = process.env.OPENCLAW_OFFICIAL_CERT_TARGET?.trim() || OPENCLAW_NATIVE_CONTRACT_VERSION;
+const TARGET_VERSION = process.env.OPENCLAW_OFFICIAL_CERT_TARGET?.trim() || OPENCLAW_TARGET_VERSION;
 const TARGET_COMMIT = process.env.OPENCLAW_OFFICIAL_CERT_TARGET_COMMIT?.trim() ||
   OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT;
 const GATEWAY_URL = process.env.OPENCLAW_OFFICIAL_CERT_GATEWAY_URL?.trim() || "ws://127.0.0.1:18789";

@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { access, mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 
-import { OPENCLAW_INSTALL_TARGET_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 
 export const OPENCLAW_INSTALL_DOCS_URL = "https://docs.openclaw.ai/install";
 
@@ -141,7 +141,7 @@ export async function repairOpenClawWindowsNpmShims(options: {
   return (await pathExists(commandPath)) ? commandPath : null;
 }
 
-export function getOpenClawInstallCommand(version: string = OPENCLAW_INSTALL_TARGET_VERSION, archiveSpec?: string) {
+export function getOpenClawInstallCommand(version: string = OPENCLAW_TARGET_VERSION, archiveSpec?: string) {
   if (!/^\d{4}\.\d{1,2}\.\d{1,2}(?:-beta(?:\.\d+)?)?$/.test(version)) {
     throw new Error("Choose an exact official OpenClaw package.");
   }

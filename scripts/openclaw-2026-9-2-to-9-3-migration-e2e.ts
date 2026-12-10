@@ -8,12 +8,12 @@ import path from "node:path";
 
 import { createOfficialBackedOpenClawGatewayClient } from "@/lib/openclaw/client/official-gateway-factory";
 import { OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT, OPENCLAW_IDENTITY_CONTRACT_VERSION } from "@/lib/openclaw/identity/contract";
-import { OPENCLAW_RECOMMENDED_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { createOpenClawRuntimeProviderFixture } from "@/scripts/openclaw-runtime-provider-fixture";
 
 const SOURCE_VERSION = "2026.9.2";
 const SOURCE_COMMIT = "3928bad9badfcb6c7d140530435e806fb8092190";
-const TARGET_VERSION = OPENCLAW_RECOMMENDED_VERSION;
+const TARGET_VERSION = OPENCLAW_TARGET_VERSION;
 const TARGET_COMMIT = OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT;
 const OUTPUT_PATH = process.env.OPENCLAW_MIGRATION_9_3_OUTPUT?.trim() ||
   path.resolve("docs/evidence/openclaw-2026.9.2-to-2026.9.3-migration.json");
@@ -49,7 +49,7 @@ async function main() {
         targetCommit: TARGET_COMMIT
       },
       node: process.version,
-      supportedBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+      supportedBaseline: OPENCLAW_TARGET_VERSION,
       nativeContract: OPENCLAW_IDENTITY_CONTRACT_VERSION
     },
     fixture: {

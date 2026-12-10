@@ -29,7 +29,7 @@ RUN mkdir -p /runtime-extras/node_modules/.pnpm && \
 
 RUN pnpm build
 
-FROM ghcr.io/openclaw/openclaw:2026.11.10@sha256:230afbdd8344310cac1e2d8e5dfad67315e82f3757692014310e77653639acb0
+FROM ghcr.io/openclaw/openclaw:2026.12.7@sha256:130ce30aa55de9bd93d766fdfe6a11fc551515c5fd138a1cf2812f668e374cb0
 
 USER root
 

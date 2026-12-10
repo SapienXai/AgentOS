@@ -4,10 +4,8 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
+  OPENCLAW_TARGET_VERSION,
   OPENCLAW_FINAL_CERTIFICATION_PHASE,
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION,
   buildOpenClawVersionRoles,
   getOpenClawFinalCertificationArtifactType,
   getOpenClawFinalCertificationFilename,
@@ -186,7 +184,7 @@ async function main() {
   if (!GATEWAY_PROTOCOL_PACKAGE_INPUT) failures.push("OPENCLAW_FINAL_CERTIFICATION_GATEWAY_PROTOCOL_PACKAGE is not set");
   if (!GATEWAY_PROTOCOL_TARBALL_INPUT) failures.push("OPENCLAW_FINAL_CERTIFICATION_GATEWAY_PROTOCOL_TARBALL is not set");
   if (!UPSTREAM_EVIDENCE_INPUT) failures.push("OPENCLAW_FINAL_CERTIFICATION_UPSTREAM_EVIDENCE is not set");
-  if (OPENCLAW_NATIVE_CONTRACT_VERSION !== TARGET_VERSION || OPENCLAW_IDENTITY_CONTRACT_VERSION !== TARGET_VERSION) {
+  if (OPENCLAW_TARGET_VERSION !== TARGET_VERSION || OPENCLAW_IDENTITY_CONTRACT_VERSION !== TARGET_VERSION) {
     failures.push(`AgentOS native and identity contracts do not target ${TARGET_VERSION}`);
   }
   if (OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT !== TARGET_COMMIT || OPENCLAW_IDENTITY_CONTRACT_BUILD !== TARGET_BUILD || OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL !== TARGET_PROTOCOL || OPENCLAW_IDENTITY_CONTRACT_STATE_SCHEMA !== TARGET_STATE_SCHEMA || OPENCLAW_IDENTITY_CONTRACT_AGENT_SCHEMA !== TARGET_AGENT_SCHEMA) {
@@ -372,10 +370,10 @@ export function buildOpenClawFinalCertificationReport(input: {
         gatewayProtocolPackage: TARGET_VERSION,
         gatewayProtocolIntegrity: TARGET_GATEWAY_PROTOCOL_INTEGRITY
       },
-      supportedBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+      supportedBaseline: OPENCLAW_TARGET_VERSION,
       agentosContract: {
-        recommendedVersion: OPENCLAW_RECOMMENDED_VERSION,
-        nativeContractVersion: OPENCLAW_NATIVE_CONTRACT_VERSION,
+        recommendedVersion: OPENCLAW_TARGET_VERSION,
+        nativeContractVersion: OPENCLAW_TARGET_VERSION,
         identityContractVersion: OPENCLAW_IDENTITY_CONTRACT_VERSION,
         sourceCommit: OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT,
         buildId: OPENCLAW_IDENTITY_CONTRACT_BUILD,
@@ -385,9 +383,9 @@ export function buildOpenClawFinalCertificationReport(input: {
       }
     },
     versionRoles: buildOpenClawVersionRoles({
-      supportedMinimumVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
-      recommendedVersion: OPENCLAW_RECOMMENDED_VERSION,
-      nativeContractVersion: OPENCLAW_NATIVE_CONTRACT_VERSION,
+      supportedMinimumVersion: OPENCLAW_TARGET_VERSION,
+      recommendedVersion: OPENCLAW_TARGET_VERSION,
+      nativeContractVersion: OPENCLAW_TARGET_VERSION,
       packageVersions: {
         openClaw: input.packageIdentity?.version ?? null,
         gatewayClient: input.packageIdentity?.gatewayClientVersion ?? null,
@@ -453,7 +451,7 @@ export function buildOpenClawFinalCertificationReport(input: {
     promotion: {
       recommendedVersion: TARGET_VERSION,
       nativeContractVersion: TARGET_VERSION,
-      supportedBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+      supportedBaseline: OPENCLAW_TARGET_VERSION,
       railwayImagePin: "NOT-PERFORMED",
       decision: completeTestAssessment && validCommitBinding ? "PROMOTE" : "BLOCK",
       decisionKind: "recommendation-only"

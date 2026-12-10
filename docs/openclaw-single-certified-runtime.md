@@ -1,12 +1,12 @@
 # Single Certified OpenClaw Runtime
 
-AgentOS supports one exact official stable OpenClaw release for normal operation once a release meets this policy. OpenClaw owns execution and durable runtime state. AgentOS owns the operator experience and release compatibility policy.
+AgentOS develops and tests against one exact official stable OpenClaw release. Production distribution of that release requires separate certification. OpenClaw owns execution and durable runtime state. AgentOS owns the operator experience and release compatibility policy.
 
 ## Normal operation and recovery
 
-A release changes the supported minimum, recommendation, native contract, installer target, Gateway SDK pair, plugin compatibility declarations and deployment pin together. Use the exact certified package, build and image identities. An upstream packaging constraint needs a documented exception backed by evidence and review.
+The development target aligns the native contract, installer, Gateway SDK pair, plugin declarations and deployment pin. Verify the official package, build and image identities independently. An upstream packaging constraint needs a documented exception backed by evidence and review.
 
-The connected runtime is an observation. Keep its version, identity, protocol and negotiated capabilities separate from the policy target. Normal writes require the certified identity and required native capabilities. A mismatched Gateway stays available for authorized diagnostics and supported recovery. An older runtime is a migration input. A newer, beta or unknown build needs explicit verification before normal operation. AgentOS must never change an external Gateway without authorization.
+The connected runtime is an observation. Keep its version, identity, protocol and negotiated capabilities separate from the policy target. Runtime operations require the applicable authorization and observed native capabilities. Older, newer and beta Gateways remain accessible for those supported operations, diagnostics and recovery. AgentOS must never change an external Gateway without authorization.
 
 Keep a verified previous bundle and its compatible backup for recovery. Restore the runtime and state together. Use the existing [migration and rollback runbook](openclaw-2026.12.6-migration.md) for disposable migration checks and require a secure recovery target before promoting.
 
@@ -33,7 +33,8 @@ Run `pnpm check:production-release --check-runtime-policy` to diagnose repositor
 
 ## Transition status
 
-**SINGLE_RUNTIME_PENDING / PRODUCTION_NO_GO.** The contract and Railway pin are 2026.11.10. The historical supported minimum and recommendation are 2026.11.5. The installer and observed local CLI are 2026.12.4. The application Gateway packages are 2026.12.6. The bridge uses the 2026.12.1 SDK and declares peer compatibility with 2026.11.5, 2026.11.10 and 2026.12.1. These are the existing transition settings. The shipped manifest blocks production promotion of 2026.12.6 and 2026.12.7. No stable artifact met the production gate and the single-runtime operating policy is therefore pending activation. Historical contract paths and authorized recovery remain necessary during this transition.
+**Production promotion remains blocked.** The [runtime descriptor](../lib/openclaw/runtime-target.json) sets the development target for the fresh installer, Gateway SDK, bridge, compatibility checks and Railway image. Production promotion requires fresh certification and a passing runtime dependency audit for that exact artifact. Owner-managed updates follow native verification and informed consent.
+
 
 The following production scans used fresh local arm64 npm installs with lifecycle scripts disabled. A package entry can inherit vulnerability status through dependencies. Unique advisories are deduplicated by the npm advisory identifier.
 

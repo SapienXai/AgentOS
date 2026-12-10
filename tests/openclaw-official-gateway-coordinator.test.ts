@@ -193,9 +193,10 @@ test("official-backed request policy isolates aborts, reports diagnostics, and f
       { safety: "read" }
     );
     await waitFor(() => countRequests(harness, "policy.signal") === 2);
+    const abortObserved = assert.rejects(signalled);
     controller.abort();
     assert.deepEqual(await normal, { value: "normal" });
-    await assert.rejects(signalled);
+    await abortObserved;
     assert.equal(countRequests(harness, "policy.signal"), 2);
 
     await client.call("policy.read", { id: "ambiguous" });

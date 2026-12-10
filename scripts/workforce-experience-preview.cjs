@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { targetVersion: openClawTargetVersion } = require("../lib/openclaw/runtime-target.json");
 const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { mkdir, mkdtemp, readFile, rm, writeFile } = require("node:fs/promises");
@@ -10,8 +11,8 @@ const { chromium, expect } = require(repo + "/node_modules/@playwright/test");
 const { createOpenClawRuntimeProviderFixture } = require(repo + "/scripts/openclaw-runtime-provider-fixture.ts");
 const packageRoot = process.env.WORKFORCE_OPENCLAW_PACKAGE;
 const standalone = process.env.WORKFORCE_STANDALONE_DIR;
-assert(packageRoot, "Set WORKFORCE_OPENCLAW_PACKAGE to the exact OpenClaw 2026.11.10 package root.");
-assert.equal(require(path.resolve(packageRoot, "package.json")).version, "2026.11.10");
+assert(packageRoot, `Set WORKFORCE_OPENCLAW_PACKAGE to the exact OpenClaw ${openClawTargetVersion} package root.`);
+assert.equal(require(path.resolve(packageRoot, "package.json")).version, openClawTargetVersion);
 const openclaw = path.resolve(packageRoot, "openclaw.mjs");
 const serve = process.argv.includes("--serve");
 const baseline = process.argv.includes("--baseline");
@@ -251,7 +252,7 @@ async function run() {
       assert(output, "Set WORKFORCE_EVIDENCE to an acceptance output directory.");
       await mkdir(output, { recursive: true });
       await writeFile(path.join(output, "native-mcp.json"), JSON.stringify({
-        runtime: "2026.11.10", dispatch: "dispatch_action", runs: rows
+        runtime: openClawTargetVersion, dispatch: "dispatch_action", runs: rows
       }, null, 2) + "\n");
       console.log("Native MCP parity passed for stdio and Streamable HTTP, including restart and revocation.");
       return;

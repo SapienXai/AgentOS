@@ -184,11 +184,6 @@ function parseArguments(argv) {
   return options;
 }
 
-function readPolicyConstant(source, name) {
-  const match = source.match(new RegExp(`export\\s+const\\s+${name}\\s*(?::\\s*[^=]+)?=\\s*["']([^"']+)["']`));
-  return match?.[1] ?? null;
-}
-
 function isOpenClawReleaseVersion(value) {
   return typeof value === "string" && /^\d{4}\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/.test(value);
 }
@@ -204,24 +199,18 @@ export function getCertificationEvidencePathForVersion(version, phase = "pre-mer
 }
 
 export function getCurrentCertificationTarget(repoRoot) {
-  const policyPath = path.join(repoRoot, "lib/openclaw/versions.ts");
-  const source = readFileSync(policyPath, "utf8");
-  const recommendedVersion = readPolicyConstant(source, "OPENCLAW_RECOMMENDED_VERSION");
-  const nativeContractVersion = readPolicyConstant(source, "OPENCLAW_NATIVE_CONTRACT_VERSION");
-  const phase = readPolicyConstant(source, "OPENCLAW_FINAL_CERTIFICATION_PHASE");
-
-  if (!isOpenClawReleaseVersion(recommendedVersion) || !isOpenClawReleaseVersion(nativeContractVersion)) {
-    throw new Error("Could not read valid recommended and native-contract OpenClaw versions from lib/openclaw/versions.ts.");
+  const { targetVersion, certificationPhase } = JSON.parse(readFileSync(
+    path.join(repoRoot, "lib/openclaw/runtime-target.json"), "utf8"
+  ));
+  if (typeof targetVersion !== "string" || !/^\d{4}\.\d+\.\d+$/.test(targetVersion) ||
+      typeof certificationPhase !== "string" || !/^[a-z0-9-]+$/.test(certificationPhase)) {
+    throw new Error("Invalid OpenClaw target or phase in lib/openclaw/runtime-target.json.");
   }
-  if (!phase || !/^[a-z0-9-]+$/.test(phase)) {
-    throw new Error("Could not read a valid OpenClaw final certification phase from lib/openclaw/versions.ts.");
-  }
-
   return {
-    version: nativeContractVersion,
-    recommendedVersion,
-    phase,
-    evidencePath: getCertificationEvidencePathForVersion(nativeContractVersion, phase)
+    version: targetVersion,
+    recommendedVersion: targetVersion,
+    phase: certificationPhase,
+    evidencePath: getCertificationEvidencePathForVersion(targetVersion, certificationPhase)
   };
 }
 
@@ -321,8 +310,7 @@ export function checkCertificationFreshness({
   const artifact = JSON.parse(readFileSync(path.resolve(repoRoot, evidencePath), "utf8"));
   const actualVersion = artifact?.openclawVersion;
   const certificationVersion = selection.version || actualVersion;
-  const policySource = readFileSync(path.join(repoRoot, "lib/openclaw/versions.ts"), "utf8");
-  const phase = readPolicyConstant(policySource, "OPENCLAW_FINAL_CERTIFICATION_PHASE");
+  const { phase } = getCurrentCertificationTarget(repoRoot);
   const expectedArtifactType = isOpenClawReleaseVersion(certificationVersion) && phase
     ? `openclaw-${certificationVersion}-${phase}`
     : null;

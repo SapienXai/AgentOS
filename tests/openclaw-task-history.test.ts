@@ -1,3 +1,4 @@
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
@@ -38,31 +39,31 @@ test("capability discovery is authoritative for newer runtimes while version def
   const newerInventory = resolveOpenClawCompatibilityMethods({
     advertisedMethods: ["sessions.list", "tasks.list"],
     advertisedEvents: [],
-    installedVersion: "2026.11.11",
+    installedVersion: "2099.1.1",
     source: "gateway-discovery"
   });
   const currentDefault = resolveOpenClawCompatibilityMethods({
     advertisedMethods: [],
     advertisedEvents: [],
-    installedVersion: "2026.11.10",
+    installedVersion: OPENCLAW_TARGET_VERSION,
     source: "unavailable"
   });
   const currentHandshake = resolveOpenClawCompatibilityMethods({
     advertisedMethods: ["sessions.list"],
     advertisedEvents: [],
-    installedVersion: "2026.11.10",
+    installedVersion: OPENCLAW_TARGET_VERSION,
     source: "gateway-advertised"
   });
   const newerHandshake = resolveOpenClawCompatibilityMethods({
     advertisedMethods: ["sessions.list", "tasks.list"],
     advertisedEvents: [],
-    installedVersion: "2026.11.11",
+    installedVersion: "2099.1.1",
     source: "gateway-advertised"
   });
   const futureWithoutEvidence = resolveOpenClawCompatibilityMethods({
     advertisedMethods: [],
     advertisedEvents: [],
-    installedVersion: "2026.11.11",
+    installedVersion: "2099.1.1",
     source: "unavailable"
   });
 

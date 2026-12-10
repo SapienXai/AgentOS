@@ -75,7 +75,7 @@ import type {
 } from "@/lib/openclaw/gateway-auth";
 import { compactPath } from "@/lib/openclaw/presenters";
 import { classifyGatewayFallbackImpact } from "@/lib/openclaw/diagnostics/gateway-fallback-policy";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type {
   OpenClawCapabilityDiffReport,
   OpenClawCertificationScorecardReport,
@@ -5355,7 +5355,7 @@ function UpdateRegistryPanel({
         />
         <Metric
           label="Required baseline"
-          value={`v${OPENCLAW_SUPPORTED_BASELINE_VERSION}+`}
+          value={`v${OPENCLAW_TARGET_VERSION}+`}
           badge="Required"
           surfaceTheme={surfaceTheme}
           dark={surfaceTheme === "dark"}
@@ -5385,7 +5385,7 @@ function UpdateRegistryPanel({
         {updateCompatibility ? (
           <p className="mt-1.5 opacity-90">
             Manifest source: {formatManifestSource(updateCompatibility.manifestSource)}. Recommended status:{" "}
-            {formatUpdateCompatibilityStatus(updateCompatibility.recommendedDecision.status)}. OpenClaw {OPENCLAW_SUPPORTED_BASELINE_VERSION}+ required.
+            {formatUpdateCompatibilityStatus(updateCompatibility.recommendedDecision.status)}. OpenClaw {OPENCLAW_TARGET_VERSION}+ required.
           </p>
         ) : null}
         {latestDecision ? (

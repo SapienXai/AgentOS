@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -31,28 +31,26 @@ async function withPolicyFixture(run: (root: string) => Promise<void>) {
   const root = await mkdtemp(path.join(os.tmpdir(), "agentos-certification-freshness-"));
   try {
     await mkdir(path.join(root, "lib/openclaw"), { recursive: true });
-    await writeFile(path.join(root, "lib/openclaw/versions.ts"), [
-      'export const OPENCLAW_RECOMMENDED_VERSION: string = "2026.9.7";',
-      'export const OPENCLAW_NATIVE_CONTRACT_VERSION: string = "2026.9.7";',
-      'export const OPENCLAW_FINAL_CERTIFICATION_PHASE = "pre-merge-final-certification" as const;'
-    ].join("\n"));
+    await writeFile(path.join(root, "lib/openclaw/runtime-target.json"), JSON.stringify({
+      targetVersion: "2026.9.7", certificationPhase: "pre-merge-final-certification"
+    }));
     await run(root);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 }
 
-test("default certification freshness follows the native contract target and keeps recommendation separate", async () => {
+test("default certification freshness follows the target descriptor and rejects older evidence", async () => {
   await withPolicyFixture(async (root) => {
-    const policyPath = path.join(root, "lib/openclaw/versions.ts");
-    const source = await readFile(policyPath, "utf8");
-    await writeFile(policyPath, source.replace("OPENCLAW_NATIVE_CONTRACT_VERSION: string = \"2026.9.7\"", "OPENCLAW_NATIVE_CONTRACT_VERSION: string = \"2026.10.6\""));
+    await writeFile(path.join(root, "lib/openclaw/runtime-target.json"), JSON.stringify({
+      targetVersion: "2026.10.6", certificationPhase: "pre-merge-final-certification"
+    }));
     await mkdir(path.join(root, "docs/evidence"), { recursive: true });
     await writeFile(path.join(root, "docs/evidence/openclaw-2026.9.8-pre-merge-final-certification.json"), "{}");
 
     assert.deepEqual(getCurrentCertificationTarget(root), {
       version: "2026.10.6",
-      recommendedVersion: "2026.9.7",
+      recommendedVersion: "2026.10.6",
       phase: "pre-merge-final-certification",
       evidencePath: "docs/evidence/openclaw-2026.10.6-pre-merge-final-certification.json"
     });

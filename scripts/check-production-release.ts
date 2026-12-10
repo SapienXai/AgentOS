@@ -16,13 +16,6 @@ import {
 } from "@/lib/openclaw/identity/contract";
 import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { verifyOfficialOpenClawRelease } from "@/lib/openclaw/upstream/release-identity";
-import { LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST } from "@/lib/openclaw/update-compatibility";
-import {
-  OPENCLAW_INSTALL_TARGET_VERSION,
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
-} from "@/lib/openclaw/versions";
 import { checkCertificationFreshness } from "@/scripts/check-certification-freshness.mjs";
 import { auditOpenClawRuntime } from "@/scripts/lib/openclaw-runtime-audit";
 import { loadOpenClawCertifiedEvidence, readOpenClawProductionConfigPin } from "@/scripts/openclaw-release-watch";
@@ -81,56 +74,15 @@ const acceptanceSchema = z.object({
   })))
 });
 
-async function requireSingleRuntimeAlignment(repoRoot: string) {
-  const target = OPENCLAW_NATIVE_CONTRACT_VERSION;
-  if (!/^\d{4}\.\d+\.\d+$/.test(target)) throw new Error("The production runtime must be an exact stable version.");
-  const [rootPackageText, bridgePackageText, bridgeReleaseText, lockfile, image] = await Promise.all([
-    readFile(join(repoRoot, "package.json"), "utf8"),
-    readFile(join(repoRoot, "packages/openclaw-agentos/package.json"), "utf8"),
-    readFile(join(repoRoot, "packages/openclaw-agentos/release.json"), "utf8"),
-    readFile(join(repoRoot, "pnpm-lock.yaml"), "utf8"),
-    readOpenClawProductionConfigPin({ configPath: join(repoRoot, "Dockerfile.railway") })
-  ]);
-  const gatewayDependencies = JSON.parse(rootPackageText).dependencies;
-  const bridge = JSON.parse(bridgePackageText);
-  const bridgeTestVersions = JSON.parse(bridgeReleaseText).openClawTestVersions;
-  const manifest = LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST;
-  const certified = manifest.versions.filter(({ status }) => status === "certified");
-  const pins = {
-    "supported minimum": OPENCLAW_SUPPORTED_BASELINE_VERSION,
-    "recommended runtime": OPENCLAW_RECOMMENDED_VERSION,
-    "installer": OPENCLAW_INSTALL_TARGET_VERSION,
-    "Gateway client": gatewayDependencies?.["@openclaw/gateway-client"],
-    "Gateway protocol": gatewayDependencies?.["@openclaw/gateway-protocol"],
-    "bridge SDK dependency": bridge.devDependencies?.openclaw,
-    "bridge build": bridge.openclaw?.build?.openclawVersion,
-    "bridge build SDK": bridge.openclaw?.build?.pluginSdkVersion,
-    "bridge peer runtime": bridge.peerDependencies?.openclaw,
-    "bridge plugin API": bridge.openclaw?.compat?.pluginApi,
-    "bridge test runtime": Array.isArray(bridgeTestVersions) ? bridgeTestVersions.join(", ") : null,
-    "Railway image": image.status === "found" && image.digest ? image.version : null,
-    "compatibility manifest recommendation": manifest.recommendedVersion,
-    "compatibility manifest certification": certified.length === 1 ? certified[0].version : null
-  };
-  const mismatches = Object.entries(pins).filter(([, version]) => version !== target)
-    .map(([surface, version]) => `${surface} (${version ?? "missing"})`);
-  for (const [name, integrity] of [
-    ["gateway-client", OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY],
-    ["gateway-protocol", OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY]
-  ]) {
-    const sdkLockEntry = `  '@openclaw/${name}@${target}':\n    resolution: {integrity: ${integrity}}`;
-    if (!lockfile.includes(sdkLockEntry)) mismatches.push(`locked ${name} identity`);
-  }
-  if (mismatches.length) {
-    throw new Error(`Single OpenClaw runtime alignment requires ${target}. Mismatched surfaces: ${mismatches.join(", ")}.`);
-  }
+function requireSingleRuntimeAlignment(repoRoot: string) {
+  execFileSync(process.execPath, ["scripts/sync-openclaw-runtime.mjs"], { cwd: repoRoot, stdio: ["ignore", 2, 2] });
 }
 
 async function main() {
   const repoRoot = process.cwd();
   if (process.argv.includes("--check-runtime-policy")) {
     if (process.argv.includes("--plan")) throw new Error("Runtime alignment diagnostics cannot generate a release plan.");
-    await requireSingleRuntimeAlignment(repoRoot);
+    requireSingleRuntimeAlignment(repoRoot);
     console.log("Single OpenClaw runtime alignment: PASS.");
     return;
   }
@@ -150,7 +102,7 @@ async function main() {
     throw new Error("OpenClaw final certification must identify the exact pinned release build.");
   }
 
-  await requireSingleRuntimeAlignment(repoRoot);
+  requireSingleRuntimeAlignment(repoRoot);
   const { identity } = await verifyOfficialOpenClawRelease({
     version: freshness.expectedVersion,
     githubToken: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN

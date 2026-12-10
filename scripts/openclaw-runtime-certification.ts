@@ -18,7 +18,7 @@ import { serializeOpenClawRuntimeCertificationArtifact } from "@/lib/openclaw/ru
 import { createDisposableOpenClawEnvironment } from "@/scripts/lib/disposable-openclaw-env";
 import { createOpenClawRuntimeProviderFixture, OPENCLAW_RUNTIME_FIXTURE_MODEL_ID } from "@/scripts/openclaw-runtime-provider-fixture";
 import { OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT } from "@/lib/openclaw/identity/contract";
-import { OPENCLAW_NATIVE_CONTRACT_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type {
   OpenClawRuntimeCertificationContext,
   OpenClawRuntimeCertificationProbe,
@@ -29,7 +29,7 @@ import type {
 
 type OfficialBackedGatewayClient = ReturnType<typeof createOfficialBackedOpenClawGatewayClient>;
 
-const TARGET_VERSION = process.env.OPENCLAW_RUNTIME_CERT_TARGET?.trim() || OPENCLAW_NATIVE_CONTRACT_VERSION;
+const TARGET_VERSION = process.env.OPENCLAW_RUNTIME_CERT_TARGET?.trim() || OPENCLAW_TARGET_VERSION;
 const TARGET_COMMIT = process.env.OPENCLAW_RUNTIME_CERT_TARGET_COMMIT?.trim() || OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT;
 const STATIC_COMPARISON_SOURCE_VERSION = process.env.OPENCLAW_RUNTIME_CERT_STATIC_CURRENT_VERSION?.trim() || "2026.6.11";
 const GATEWAY_URL = process.env.OPENCLAW_RUNTIME_CERT_GATEWAY_URL?.trim() || "ws://127.0.0.1:18789";

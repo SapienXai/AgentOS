@@ -6,41 +6,33 @@ import { test } from "node:test";
 import { getOpenClawInstallCommand } from "@/lib/openclaw/install";
 import { LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST, resolveOpenClawUpdateDecision } from "@/lib/openclaw/update-compatibility";
 import {
-  OPENCLAW_INSTALL_TARGET_VERSION,
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 
-test("the release candidate preserves the certified OpenClaw update baseline", () => {
-  assert.equal(OPENCLAW_RECOMMENDED_VERSION, "2026.11.5");
-  assert.equal(OPENCLAW_SUPPORTED_BASELINE_VERSION, "2026.11.5");
-  assert.equal(LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.recommendedVersion, OPENCLAW_RECOMMENDED_VERSION);
+test("the shipped compatibility manifest does not grant production certification", () => {
+  assert.equal(LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.recommendedVersion, OPENCLAW_TARGET_VERSION);
   assert.deepEqual(LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.versions.map(({ version, status }) => ({ version, status })), [
-    { version: "2026.11.5", status: "certified" },
-    { version: "2026.11.10", status: "candidate" },
-    { version: "2026.12.6", status: "blocked" },
-    { version: "2026.12.7", status: "blocked" }
+    { version: OPENCLAW_TARGET_VERSION, status: "blocked" }
   ]);
 });
 
-test("fresh installer pins the validated clean-install version directly", () => {
-  assert.equal(OPENCLAW_INSTALL_TARGET_VERSION, "2026.12.4");
+test("fresh installer pins the development target directly", () => {
   const command = getOpenClawInstallCommand();
-  assert.match(command, new RegExp(`(?:--version|-Tag)\\s+${OPENCLAW_INSTALL_TARGET_VERSION}`));
+  assert.match(command, new RegExp(`(?:--version|-Tag)\\s+${OPENCLAW_TARGET_VERSION}`));
   assert.doesNotMatch(command, /update\s+--tag/);
 });
 
-test("the historical 6.11 runtime is below the promoted normal-support baseline", () => {
+test("historical runtime versions are not recommended as updates", () => {
   const decision = resolveOpenClawUpdateDecision({
-    agentOsVersion: "0.7.6",
+    agentOsVersion: "0.9.0",
     targetVersion: "2026.6.11",
     mode: "recommended"
   });
 
-  assert.equal(decision.status, "blocked");
+  assert.equal(decision.status, "unknown");
   assert.equal(decision.allowed, false);
   assert.equal(decision.defaultVisible, false);
-  assert.match(decision.reason, /AgentOS requires OpenClaw 2026\.11\.5 or newer/);
+  assert.match(decision.reason, /Native update eligibility is evaluated separately/);
 });
 
 test("fresh baseline certification does not invoke the historical migration engine", () => {
@@ -89,5 +81,5 @@ test("historical migration infrastructure remains pinned to the 6.11 fixture", (
   const source = readFileSync(path.join(process.cwd(), "lib/openclaw/migration-engine/engine.ts"), "utf8");
 
   assert.match(source, /OPENCLAW_PHASE_2B_SOURCE_VERSION = "2026\.6\.11"/);
-  assert.match(source, /OPENCLAW_PHASE_2B_TARGET_VERSION = OPENCLAW_SUPPORTED_BASELINE_VERSION/);
+  assert.match(source, /OPENCLAW_PHASE_2B_TARGET_VERSION = OPENCLAW_TARGET_VERSION/);
 });

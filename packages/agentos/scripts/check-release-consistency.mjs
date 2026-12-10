@@ -21,7 +21,7 @@ const WINDOWS_INSTALL_COMMAND = "iwr https://raw.githubusercontent.com/SapienXai
 const REQUIRED_NODE_ENGINE = ">=24.22.1 <25 || >=26.12.1";
 const REQUIRED_NODE_RUNTIME_COPY = "Node.js 24.22.1+ or 26.12.1+";
 const REQUIRED_NODE_WORKFLOW_VERSION = "26.12.1";
-const OPENCLAW_VERSIONS_FILE = "lib/openclaw/versions.ts";
+const OPENCLAW_TARGET_FILE = "lib/openclaw/runtime-target.json";
 const DESKTOP_CONFIG_FILE = "apps/desktop/src-tauri/tauri.conf.json";
 const DESKTOP_CARGO_FILE = "apps/desktop/src-tauri/Cargo.toml";
 const DESKTOP_RELEASE_WORKFLOW = ".github/workflows/desktop-release.yml";
@@ -69,24 +69,21 @@ export function checkReleaseConsistency(options = {}) {
   const runPrepack = readText(context, `${AGENTOS_PACKAGE_DIR}/scripts/run-prepack.mjs`);
   const smokePackage = readText(context, `${AGENTOS_PACKAGE_DIR}/scripts/smoke-package.mjs`);
   const missionControlSmoke = readText(context, MISSION_CONTROL_SMOKE_SCRIPT);
-  const openClawVersions = readText(context, OPENCLAW_VERSIONS_FILE);
+  const openClawTarget = readJson(context, OPENCLAW_TARGET_FILE)?.targetVersion;
 
   if (!rootPackage || !agentosPackage) {
     return buildResult(context, agentosPackage);
   }
 
   validateRootPackage(context, rootPackage, agentosPackage);
-  validateOpenClawVersions(context, openClawVersions);
-  const openClawVersionPolicy = {
-    recommended: readTypeScriptStringConstant(openClawVersions, "OPENCLAW_RECOMMENDED_VERSION"),
-    supportedBaseline: readTypeScriptStringConstant(openClawVersions, "OPENCLAW_SUPPORTED_BASELINE_VERSION"),
-    nativeContract: readTypeScriptStringConstant(openClawVersions, "OPENCLAW_NATIVE_CONTRACT_VERSION")
-  };
+  if (!/^\d{4}\.\d{1,2}\.\d+$/.test(openClawTarget ?? "")) {
+    addIssue(context, OPENCLAW_TARGET_FILE, "The OpenClaw target must be an exact stable version.");
+  }
   validateAgentosPackage(context, agentosPackage);
   validateLauncher(context, launcher, updateDiscovery, agentosPackage);
   validateInstallers(context, installSh, installPs1);
-  validateReadmes(context, readme, packageReadme, agentosPackage, openClawVersionPolicy);
-  validateSecurityDocs(context, security, cleanInstallChecklist, openClawVersionPolicy);
+  validateReadmes(context, readme, packageReadme, agentosPackage);
+  validateSecurityDocs(context, security, cleanInstallChecklist);
   validateReleaseNotesTemplate(context, releaseNotesTemplate);
   validateBuildScripts(context, rootPackage, agentosPackage, prepareBundle, runPrepack, smokePackage, missionControlSmoke);
   validateCiWorkflow(context, ciWorkflow);
@@ -223,41 +220,6 @@ function validateAgentosPackage(context, agentosPackage) {
   );
 }
 
-function validateOpenClawVersions(context, openClawVersions) {
-  if (!openClawVersions) {
-    context.issues.push(`${OPENCLAW_VERSIONS_FILE}: missing OpenClaw version constants file`);
-    return;
-  }
-
-  const recommended = readTypeScriptStringConstant(openClawVersions, "OPENCLAW_RECOMMENDED_VERSION");
-  const supportedBaseline = readTypeScriptStringConstant(openClawVersions, "OPENCLAW_SUPPORTED_BASELINE_VERSION");
-  const nativeContract = readTypeScriptStringConstant(openClawVersions, "OPENCLAW_NATIVE_CONTRACT_VERSION");
-
-  if (!recommended) {
-    context.issues.push(`${OPENCLAW_VERSIONS_FILE}: missing OPENCLAW_RECOMMENDED_VERSION`);
-  }
-
-  if (!supportedBaseline) {
-    context.issues.push(`${OPENCLAW_VERSIONS_FILE}: missing OPENCLAW_SUPPORTED_BASELINE_VERSION`);
-  }
-
-  if (!nativeContract) {
-    context.issues.push(`${OPENCLAW_VERSIONS_FILE}: missing OPENCLAW_NATIVE_CONTRACT_VERSION`);
-  }
-
-  if (recommended && supportedBaseline && compareVersionStrings(recommended, supportedBaseline) < 0) {
-    context.issues.push(
-      `${OPENCLAW_VERSIONS_FILE}: OPENCLAW_RECOMMENDED_VERSION (${recommended}) must be greater than or equal to OPENCLAW_SUPPORTED_BASELINE_VERSION (${supportedBaseline})`
-    );
-  }
-
-  if (nativeContract && supportedBaseline && compareVersionStrings(nativeContract, supportedBaseline) < 0) {
-    context.issues.push(
-      `${OPENCLAW_VERSIONS_FILE}: OPENCLAW_NATIVE_CONTRACT_VERSION (${nativeContract}) must be greater than or equal to OPENCLAW_SUPPORTED_BASELINE_VERSION (${supportedBaseline})`
-    );
-  }
-}
-
 function validateLauncher(context, launcher, updateDiscovery, agentosPackage) {
   if (!launcher) {
     return;
@@ -307,19 +269,7 @@ function validateInstallers(context, installSh, installPs1) {
   }
 }
 
-function validateReadmes(context, readme, packageReadme, agentosPackage, openClawVersionPolicy) {
-  const recommendedCopy = openClawVersionPolicy.recommended
-    ? `Recommended OpenClaw: \`${openClawVersionPolicy.recommended}\``
-    : null;
-  const supportedMinimumCopy = openClawVersionPolicy.supportedBaseline
-    ? `Supported minimum: \`${openClawVersionPolicy.supportedBaseline}\``
-    : null;
-  const packageRecommendedCopy = openClawVersionPolicy.recommended
-    ? `Recommended OpenClaw: ${openClawVersionPolicy.recommended}`
-    : null;
-  const packageSupportedMinimumCopy = openClawVersionPolicy.supportedBaseline
-    ? `Supported minimum: OpenClaw ${openClawVersionPolicy.supportedBaseline}`
-    : null;
+function validateReadmes(context, readme, packageReadme, agentosPackage) {
 
   if (readme) {
     expectIncludes(context, "README.md", readme, INSTALL_COMMAND);
@@ -334,9 +284,7 @@ function validateReadmes(context, readme, packageReadme, agentosPackage, openCla
     expectIncludes(context, "README.md", readme, "packages/agentos/package.json");
     expectIncludes(context, "README.md", readme, REQUIRED_NODE_RUNTIME_COPY);
     expectIncludes(context, "README.md", readme, `- ${REQUIRED_NODE_RUNTIME_COPY}`);
-    if (recommendedCopy) expectIncludes(context, "README.md", readme, recommendedCopy);
-    if (supportedMinimumCopy) expectIncludes(context, "README.md", readme, supportedMinimumCopy);
-    if (openClawVersionPolicy.nativeContract) expectIncludes(context, "README.md", readme, "Native contract target: `" + openClawVersionPolicy.nativeContract + "`.");
+    expectIncludes(context, "README.md", readme, "OpenClaw development target: [exact stable version](lib/openclaw/runtime-target.json).");
     expectIncludes(context, "README.md", readme, "CLI fallback remains explicit and visible");
     expectIncludes(context, "README.md", readme, "Accounts and browser profiles are an MVP bridge");
     expectIncludes(context, "README.md", readme, "OpenClaw does not yet expose typed browser-profile dispatch");
@@ -371,16 +319,14 @@ function validateReadmes(context, readme, packageReadme, agentosPackage, openCla
     expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, REQUIRED_NODE_RUNTIME_COPY);
     expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, "Packaged AgentOS uses API token authentication");
     expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, "AGENTOS_ALLOW_REMOTE_GATEWAY_URL=1");
-    if (packageRecommendedCopy) expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, packageRecommendedCopy);
-    if (packageSupportedMinimumCopy) expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, packageSupportedMinimumCopy);
-    if (openClawVersionPolicy.nativeContract) expectIncludes(context, AGENTOS_PACKAGE_DIR + "/README.md", packageReadme, "Native contract target: OpenClaw " + openClawVersionPolicy.nativeContract + ".");
+    expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, "OpenClaw development target: [exact stable version](../../lib/openclaw/runtime-target.json).");
     expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, "Gateway-first transport by default, with explicit CLI fallback");
     expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, "Account-target browser-profile dispatch is an MVP bridge");
     expectIncludes(context, `${AGENTOS_PACKAGE_DIR}/README.md`, packageReadme, "`requires_approval` rules remain blocked until approval dispatch exists");
   }
 }
 
-function validateSecurityDocs(context, security, cleanInstallChecklist, openClawVersionPolicy) {
+function validateSecurityDocs(context, security, cleanInstallChecklist) {
   if (security) {
     expectIncludes(context, "SECURITY.md", security, "Keep it bound to `127.0.0.1`");
     expectIncludes(context, "SECURITY.md", security, "Packaged AgentOS generates a local API token");
@@ -391,11 +337,7 @@ function validateSecurityDocs(context, security, cleanInstallChecklist, openClaw
 
   if (cleanInstallChecklist) {
   expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, REQUIRED_NODE_RUNTIME_COPY);
-    if (openClawVersionPolicy.recommended && openClawVersionPolicy.supportedBaseline) {
-      expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, `recommended OpenClaw ${openClawVersionPolicy.recommended}`);
-      expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, `supported minimum is OpenClaw ${openClawVersionPolicy.supportedBaseline}`);
-      if (openClawVersionPolicy.nativeContract) expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, "OpenClaw " + openClawVersionPolicy.nativeContract + " is the native contract target");
-    }
+    expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, "OpenClaw development target: [exact stable version](../lib/openclaw/runtime-target.json).");
     expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, "agentos doctor --deep");
     expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, "physical operator machine");
     expectIncludes(context, "docs/agentos-clean-install-smoke-checklist.md", cleanInstallChecklist, "`requires_approval` access rules remain blocked/coming soon until approval dispatch exists");
@@ -663,37 +605,6 @@ function readJson(context, relativePath) {
     addIssue(context, relativePath, `Invalid JSON: ${detail}`);
     return null;
   }
-}
-
-function readTypeScriptStringConstant(source, name) {
-  const pattern = new RegExp(`export\\s+const\\s+${name}(?:\\s*:\\s*string)?\\s*=\\s*"([^"]+)"\\s*;`);
-  return source.match(pattern)?.[1] ?? null;
-}
-
-function compareVersionStrings(left, right) {
-  const leftParts = normalizeVersionParts(left);
-  const rightParts = normalizeVersionParts(right);
-  const length = Math.max(leftParts.length, rightParts.length);
-
-  for (let index = 0; index < length; index += 1) {
-    const leftPart = leftParts[index] ?? 0;
-    const rightPart = rightParts[index] ?? 0;
-
-    if (leftPart !== rightPart) {
-      return leftPart > rightPart ? 1 : -1;
-    }
-  }
-
-  return 0;
-}
-
-function normalizeVersionParts(version) {
-  return String(version)
-    .trim()
-    .replace(/^v/i, "")
-    .split(/[.-]/)
-    .map((part) => Number.parseInt(part, 10))
-    .map((part) => (Number.isFinite(part) ? part : 0));
 }
 
 function expectFileExists(context, relativePath) {

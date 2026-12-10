@@ -31,7 +31,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "openclaw": "2026.11.5 || 2026.11.10 || 2026.12.1"
+    "openclaw": "2026.12.7"
   },
   "peerDependenciesMeta": {
     "openclaw": {
@@ -41,7 +41,7 @@
   "devDependencies": {
     "@types/node": "^24.1.0",
     "commander": "15.0.0",
-    "openclaw": "2026.12.1",
+    "openclaw": "2026.12.7",
     "typescript": "^5.8.2"
   },
   "openclaw": {
@@ -49,11 +49,11 @@
       "./dist/index.js"
     ],
     "compat": {
-      "pluginApi": ">=2026.11.5 <=2026.12.1"
+      "pluginApi": "2026.12.7"
     },
     "build": {
-      "openclawVersion": "2026.12.1",
-      "pluginSdkVersion": "2026.12.1"
+      "openclawVersion": "2026.12.7",
+      "pluginSdkVersion": "2026.12.7"
     }
   },
   "keywords": [

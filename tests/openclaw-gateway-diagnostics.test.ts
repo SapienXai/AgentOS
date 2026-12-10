@@ -6,7 +6,7 @@ import {
   buildGatewayDiagnostics,
   buildVersionDiagnostics
 } from "@/lib/openclaw/adapter/diagnostics-adapter";
-import { OPENCLAW_RECOMMENDED_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type { MissionControlSnapshot, ModelReadiness, OpenClawBinarySelection } from "@/lib/openclaw/types";
 
 const runtimeDiagnostics: MissionControlSnapshot["diagnostics"]["runtime"] = {
@@ -294,7 +294,7 @@ test("version diagnostics use update.status when status lacks registry details",
       result: {
         update: {
           registry: {
-            latestVersion: OPENCLAW_RECOMMENDED_VERSION
+            latestVersion: OPENCLAW_TARGET_VERSION
           }
         }
       }
@@ -302,12 +302,12 @@ test("version diagnostics use update.status when status lacks registry details",
   });
 
   assert.equal(diagnostics.currentVersion, "2026.6.0");
-  assert.equal(diagnostics.latestVersion, OPENCLAW_RECOMMENDED_VERSION);
+  assert.equal(diagnostics.latestVersion, OPENCLAW_TARGET_VERSION);
   assert.equal(diagnostics.updateAvailable, true);
   assert.match(diagnostics.updateInfo ?? "", /Update available/);
 });
 
-test("gateway diagnostics block registry latest versions below the required baseline", () => {
+test("gateway diagnostics keep older unverified registry versions outside the recommended update path", () => {
   const diagnostics = buildGatewayDiagnostics({
     gatewayStatus: {
       service: { loaded: false },
@@ -337,8 +337,9 @@ test("gateway diagnostics block registry latest versions below the required base
   assert.equal(diagnostics.latestVersion, "2026.6.6");
   assert.equal(diagnostics.updateAvailable, true);
   assert.equal(diagnostics.updateCompatibility?.latestDecision?.version, "2026.6.6");
-  assert.equal(diagnostics.updateCompatibility?.latestDecision?.status, "blocked");
-  assert.equal(diagnostics.updateProductState?.state, "blocked");
+  assert.equal(diagnostics.updateCompatibility?.latestDecision?.status, "unknown");
+  assert.notEqual(diagnostics.updateProductState?.action, "update-openclaw");
+  assert.equal(diagnostics.updateCompatibility?.latestDecision?.allowed, false);
   assert.equal(diagnostics.updateProductState?.availableVersion, "2026.6.6");
 });
 

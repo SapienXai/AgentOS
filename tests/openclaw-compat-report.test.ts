@@ -13,7 +13,7 @@ import {
   OPENCLAW_GATEWAY_BASELINE_OPTIONAL_METHODS,
   OPENCLAW_GATEWAY_BASELINE_REQUIRED_METHODS
 } from "@/lib/openclaw/client/gateway-compatibility";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { FakeOpenClawGateway } from "@/tests/helpers/fake-openclaw-gateway";
 
 afterEach(() => {
@@ -32,7 +32,7 @@ test("compatibility report marks the stable advertised Gateway contract compatib
   });
 
   assert.equal(report.status, "compatible");
-  assert.equal(report.openClaw.installedVersion, OPENCLAW_SUPPORTED_BASELINE_VERSION);
+  assert.equal(report.openClaw.installedVersion, OPENCLAW_TARGET_VERSION);
   assert.equal(report.gateway.protocolStatus, "compatible");
   assert.equal(report.gateway.capabilitySource, "gateway-advertised");
   assert.equal(report.capabilities.find((capability) => capability.id === "models")?.status, "supported");
@@ -201,11 +201,11 @@ test("compatibility report fails a required contract when live response shape dr
 
   const labReport = buildOpenClawCompatibilityLabReport({
     generatedAt: new Date("2026-06-17T10:00:00.000Z"),
-    targetVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
-    currentCertifiedBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION,
-    installedOpenClawVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+    targetVersion: OPENCLAW_TARGET_VERSION,
+    currentCertifiedBaseline: OPENCLAW_TARGET_VERSION,
+    installedOpenClawVersion: OPENCLAW_TARGET_VERSION,
     manifestDecision: {
-      version: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+      version: OPENCLAW_TARGET_VERSION,
       status: "certified",
       allowed: true,
       defaultVisible: true,
@@ -305,7 +305,7 @@ function baseReportOptions(
   gateway: FakeOpenClawGateway,
   options: { authScopes?: string[]; installedVersion?: string } = {}
 ) {
-  const installedVersion = options.installedVersion ?? OPENCLAW_SUPPORTED_BASELINE_VERSION;
+  const installedVersion = options.installedVersion ?? OPENCLAW_TARGET_VERSION;
   const authScopes = options.authScopes ?? [
     "operator.read",
     "operator.write",
@@ -378,7 +378,7 @@ function createCompatibilityGateway(
     handshake: {
       type: "hello-ok",
       protocol: 4,
-      server: { version: OPENCLAW_SUPPORTED_BASELINE_VERSION, connId: "compat-connection" },
+      server: { version: OPENCLAW_TARGET_VERSION, connId: "compat-connection" },
       features: {
         methods: options.advertiseMethods === false ? [] : methods,
         events

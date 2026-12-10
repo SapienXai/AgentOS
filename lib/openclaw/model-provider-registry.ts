@@ -5,7 +5,7 @@ import type {
   AddModelsProviderId,
   BuiltInAddModelsProviderId
 } from "@/lib/openclaw/types";
-import { OPENCLAW_RECOMMENDED_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 
 export type ModelProviderDescriptor = {
   id: AddModelsProviderId;
@@ -112,7 +112,7 @@ export const modelProviderRegistry: Array<ModelProviderDescriptor & { id: BuiltI
     connectKind: "apiKey",
     authMethods: ["api-key", "chatgpt-oauth"],
     accent: "from-[#d8f5eb] via-[#ebfbf5] to-white",
-    helperText: `OpenClaw ${OPENCLAW_RECOMMENDED_VERSION} uses provider openai with runtime codex for ChatGPT OAuth.`
+    helperText: `OpenClaw ${OPENCLAW_TARGET_VERSION} uses provider openai with runtime codex for ChatGPT OAuth.`
   },
   {
     id: "openrouter",

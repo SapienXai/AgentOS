@@ -9,7 +9,7 @@ import {
 import { resolveOpenClawVersion, runOpenClaw, runOpenClawJson } from "@/lib/openclaw/cli";
 import type { OpenClawChannelStatusPayload, OpenClawPluginListPayload, OpenClawWebLoginResult } from "@/lib/openclaw/client/types";
 import { normalizeChannelConnectAccounts } from "@/lib/openclaw/domains/channel-connect-status";
-import { OPENCLAW_RECOMMENDED_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { redactErrorMessage } from "@/lib/security/redaction";
 import { getOpenClawGatewayClient } from "@/lib/openclaw/client/gateway-client-factory";
 import { readChannelAccounts } from "@/lib/openclaw/domains/channels";
@@ -274,8 +274,8 @@ export async function getChannelConnectOverview(runtimeEvidence?: ChannelConnect
 
   return {
     installedOpenClawVersion: version,
-    recommendedOpenClawVersion: OPENCLAW_RECOMMENDED_VERSION,
-    supportedBaselineVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+    recommendedOpenClawVersion: OPENCLAW_TARGET_VERSION,
+    supportedBaselineVersion: OPENCLAW_TARGET_VERSION,
     gatewayAvailable: Boolean(status),
     statusError,
     pluginDiscoveryError,

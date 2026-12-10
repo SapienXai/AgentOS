@@ -1,3 +1,4 @@
+import runtimeTarget from "@/lib/openclaw/runtime-target.json";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -624,17 +625,18 @@ test("selected public OpenClaw mutation routes require preflight and pass server
   assert.match(mobilePairingSource, /device\.pair\.setup"\s*\+\s*"Code/);
 });
 
-test("identity inventory pins the exact 2026.11.10 package contract and current AgentOS use", () => {
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_VERSION, "2026.11.10");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_TAG, "v2026.11.10");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_TAG_OBJECT, "891104d3aa179575da9ed39cf3db1b287ac92759");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT, "6ea542fd97e2876aa4c871ccc494ed5419a03c5c");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_BUILD, "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_PACKAGE_INTEGRITY, "sha512-/FKDjxY1ZdUSXHx1a9b4EUpPRZywM3uv4181g22XImJfp/5+h+fFUZ7B7HthNrdYzq//05zH0Yf7mefzIlWFaQ==");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY, "sha512-Yue8muvacPdYnDmqbDuou/+4nFrlahTkC9UWzvJRSH5UQrSRgstyxqmxCJoS9oHjM9xHWNekDsjac1TQ2NyDmw==");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY, "sha512-dnuGg74lL/3ehOWmMEiaDuaHNwCcg9cv68rMcX8EjsNrw5740PdoNimto/PKyHX5oh6yzNodoyI7sJfiAGLK/Q==");
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_STATE_SCHEMA, 40);
-  assert.equal(OPENCLAW_IDENTITY_CONTRACT_AGENT_SCHEMA, 42);
+test("identity inventory follows the exact runtime descriptor and current AgentOS use", () => {
+  const descriptor = runtimeTarget;
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_VERSION, descriptor.targetVersion);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_TAG, `v${descriptor.targetVersion}`);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_TAG_OBJECT, descriptor.tagObject);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT, descriptor.sourceCommit);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_BUILD, descriptor.buildId);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_PACKAGE_INTEGRITY, descriptor.packageIntegrity);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY, descriptor.gatewayClientIntegrity);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY, descriptor.gatewayProtocolIntegrity);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_STATE_SCHEMA, descriptor.stateSchema);
+  assert.equal(OPENCLAW_IDENTITY_CONTRACT_AGENT_SCHEMA, descriptor.agentSchema);
   assert.deepEqual(OPENCLAW_CAPABILITY_SCOPES.canUseTalkSecrets, ["operator.talk.secrets"]);
   assert.ok(OPENCLAW_8_2_IDENTITY_INVENTORY.some((entry) => entry.methodOrField === "users.list"));
   assert.ok(OPENCLAW_8_2_IDENTITY_INVENTORY.some((entry) => entry.methodOrField === "sessions.create/patch/delete/dispatch" && entry.dynamicAuthorization));

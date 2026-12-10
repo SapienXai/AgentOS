@@ -13,7 +13,7 @@ import { stringifyCommandFailure } from "@/lib/openclaw/command-failure";
 import { containsRedactedOpenClawSecret } from "@/lib/openclaw/client/native-ws-gateway-utils";
 import { OpenClawGatewayClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import { OPENCLAW_GATEWAY_PROTOCOL_RANGE } from "@/lib/openclaw/client/native-ws-gateway-types";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { redactSecretText } from "@/lib/security/redaction";
 import { resolveAuthoritativeRuntimeOwnershipProof } from "@/lib/openclaw/lifecycle/runtime-provenance";
 import {
@@ -691,7 +691,7 @@ export class CliOpenClawGatewayClient implements OpenClawGatewayClient {
   ): Promise<OpenClawArtifactPayload> {
     void input;
     void options;
-    throw new Error(`Artifact writes are not part of the OpenClaw ${OPENCLAW_SUPPORTED_BASELINE_VERSION} Gateway baseline; native Gateway support must be explicitly advertised before AgentOS can use artifacts.put.`);
+    throw new Error(`Artifact writes are not part of the OpenClaw ${OPENCLAW_TARGET_VERSION} Gateway baseline; native Gateway support must be explicitly advertised before AgentOS can use artifacts.put.`);
   }
 
   async deleteArtifact(
@@ -700,7 +700,7 @@ export class CliOpenClawGatewayClient implements OpenClawGatewayClient {
   ): Promise<OpenClawArtifactPayload> {
     void input;
     void options;
-    throw new Error(`Artifact deletion is not part of the OpenClaw ${OPENCLAW_SUPPORTED_BASELINE_VERSION} Gateway baseline; native Gateway support must be explicitly advertised before AgentOS can use artifacts.delete.`);
+    throw new Error(`Artifact deletion is not part of the OpenClaw ${OPENCLAW_TARGET_VERSION} Gateway baseline; native Gateway support must be explicitly advertised before AgentOS can use artifacts.delete.`);
   }
 
   async getRuntimeSnapshot(input: OpenClawRuntimeSnapshotInput = {}, options: OpenClawCommandOptions = {}) {

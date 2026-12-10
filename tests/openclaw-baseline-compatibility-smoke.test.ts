@@ -15,12 +15,8 @@ import {
   OPENCLAW_GATEWAY_BASELINE_VERSION,
   OPENCLAW_KNOWN_GATEWAY_FIRST_METHODS
 } from "@/lib/openclaw/client/gateway-compatibility";
-import { compareVersionStrings } from "@/lib/openclaw/domains/control-plane-normalization";
 import {
-  OPENCLAW_INSTALL_TARGET_VERSION,
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 
 function source(path: string) {
@@ -38,16 +34,11 @@ const staleBaselineCopyPattern = new RegExp([
 ].join("|"));
 
 test("setup smoke uses the centralized OpenClaw baseline constants", () => {
-  assert.equal(OPENCLAW_RECOMMENDED_VERSION, "2026.11.5");
-  assert.equal(OPENCLAW_NATIVE_CONTRACT_VERSION, "2026.11.10");
-  assert.equal(OPENCLAW_INSTALL_TARGET_VERSION, "2026.12.4");
-  assert.equal(OPENCLAW_SUPPORTED_BASELINE_VERSION, "2026.11.5");
-  assert.equal(compareVersionStrings(OPENCLAW_RECOMMENDED_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION) >= 0, true);
-  assert.match(OPENCLAW_RECOMMENDED_VERSION, /^\d{4}\.\d+\.\d+$/);
-  assert.equal(OPENCLAW_GATEWAY_BASELINE_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION);
+  assert.match(OPENCLAW_TARGET_VERSION, /^\d{4}\.\d+\.\d+$/);
+  assert.equal(OPENCLAW_GATEWAY_BASELINE_VERSION, OPENCLAW_TARGET_VERSION);
 
   const installCommand = getOpenClawInstallCommand();
-  assert.match(installCommand, new RegExp(`(?:--version|-Tag)\\s+${OPENCLAW_INSTALL_TARGET_VERSION}`));
+  assert.match(installCommand, new RegExp(`(?:--version|-Tag)\\s+${OPENCLAW_TARGET_VERSION}`));
   assert.doesNotMatch(installCommand, /update\s+--tag/);
 });
 

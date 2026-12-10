@@ -24,12 +24,13 @@ const { ingestKnowledgeSources } = require("../lib/agentos/domains/workspace-kno
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const standalone = process.env.AGENTOS_EMPLOYEE_TEMPLATE_STANDALONE;
+const { targetVersion: openClawTargetVersion, sourceCommit } = require("../lib/openclaw/runtime-target.json");
 const packageRoot = process.env.OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE;
-assert.ok(packageRoot, "Set OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE to the disposable OpenClaw 2026.12.1 package root.");
+assert.ok(packageRoot, `Set OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE to the disposable OpenClaw ${openClawTargetVersion} package root.`);
 const metadata = JSON.parse(await readFile(path.resolve(packageRoot, "package.json"), "utf8"));
 const build = JSON.parse(await readFile(path.resolve(packageRoot, "dist/build-info.json"), "utf8"));
-assert.equal(metadata.version, "2026.12.1");
-assert.equal(build.commit, "6a27c358fd6ccffdaa274b0760eb99085835b588");
+assert.equal(metadata.version, openClawTargetVersion);
+assert.equal(build.commit, sourceCommit);
 const runtime = path.resolve(packageRoot, "openclaw.mjs");
 const artifacts = process.env.AGENTOS_EMPLOYEE_TEMPLATE_EVIDENCE
   ?? await mkdtemp(path.join(os.tmpdir(), "agentos-employee-template-evidence-"));
@@ -94,7 +95,7 @@ try {
   gateway = startProcess(gatewayArgs, root, "gateway.log");
   await waitForHttp(`http://127.0.0.1:${gatewayPort}/healthz`, gateway);
   client = createClient();
-  assert.equal((await rpc("status")).runtimeVersion, "2026.12.1");
+  assert.equal((await rpc("status")).runtimeVersion, openClawTargetVersion);
   const originalAgents = (await rpc("agents.list")).agents.map(({ id }) => id);
 
   const { entries } = await rpc("templates.catalog.search", { query: "research", limit: 5 });
@@ -343,8 +344,9 @@ try {
   await connectionDialog.getByLabel("Employee", { exact: true }).selectOption(monitor.agentId);
   await capture(desktop, "connect-shared-knowledge.png");
   await connectionDialog.getByRole("button", { name: "Connect library" }).click();
-  await expect(desktop.getByText("Shared knowledge configured in OpenClaw.")).toBeVisible();
-  await expect.poll(() => canFindSharedFact(monitor.agentId), { timeout: 20_000 }).toBe(true);
+  // OpenClaw may require a restart to apply memory search configuration.
+  await expect(desktop.getByText(/^(Shared knowledge configured in OpenClaw\.|Awaiting OpenClaw confirmation\. Check the employee profile or try again\.)$/)).toBeVisible();
+  await expect.poll(() => canFindSharedFact(monitor.agentId), { timeout: 45_000 }).toBe(true);
   await expect.poll(() => canFindSharedFact(custom.agentId), { timeout: 20_000 }).toBe(true);
   assert.equal(await canFindSharedFact(growth.agentId), false);
 

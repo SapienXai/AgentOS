@@ -440,6 +440,7 @@ export interface GatewayDiagnostics {
   rpcOk: boolean;
   health: DiagnosticHealth;
   version?: string;
+  localCliVersion?: string;
   latestVersion?: string;
   updateAvailable?: boolean;
   updateError?: string;

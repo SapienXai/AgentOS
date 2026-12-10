@@ -1,3 +1,4 @@
+import runtimeTarget from "@/lib/openclaw/runtime-target.json";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -48,7 +49,7 @@ test("Railway image pins OpenClaw, avoids service-bound cache mounts, and maps e
   const dockerfile = await read("Dockerfile.railway");
   const dockerignore = await read(".dockerignore");
 
-  assert.match(dockerfile, /ghcr\.io\/openclaw\/openclaw:2026\.11\.10@sha256:230afbdd8344310cac1e2d8e5dfad67315e82f3757692014310e77653639acb0/);
+  assert.ok(dockerfile.includes(`FROM ghcr.io/openclaw/openclaw:${runtimeTarget.targetVersion}@${runtimeTarget.imageDigest}`));
   assert.match(dockerfile, /for ws_package in node_modules\/\.pnpm\/ws@\*\/node_modules\/ws/);
   assert.match(dockerfile, /runtime-extras\/node_modules\/\.pnpm \.\/node_modules\/\.pnpm/);
   assert.match(dockerfile, /git checkout --detach "\$RAILWAY_GIT_COMMIT_SHA"/);
@@ -76,7 +77,7 @@ test("Railway image pins OpenClaw, avoids service-bound cache mounts, and maps e
   assert.match(dockerfile, /gosu/);
   assert.match(dockerfile, /mkdir -p \/home\/node\/\.cache[\s\S]*chown -R node:node \/home\/node\/\.cache/);
   const railwayGuide = await read("docs/deploy-on-railway.md");
-  assert.match(railwayGuide, /OpenClaw\s+`2026\.11\.10` multi-architecture index\s+`sha256:230afbdd8344310cac1e2d8e5dfad67315e82f3757692014310e77653639acb0`/);
+  assert.match(railwayGuide, /\[Dockerfile\.railway\]\(\.\.\/Dockerfile\.railway\).*pins the official OpenClaw/);
   assert.match(railwayGuide, /official image reports the Node\.js 24\.22\.1 runtime/i);
 });
 

@@ -35,7 +35,7 @@ import {
   buildOpenClawRuntimeSmokeTestRecoveryCommand,
   classifyOpenClawRuntimeSmokeTestFailure
 } from "@/lib/openclaw/runtime-compatibility";
-import { OPENCLAW_RECOMMENDED_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { resolveOpenClawUpdateDecision } from "@/lib/openclaw/update-compatibility";
 import {
   createOpenClawRollbackSnapshot,
@@ -154,7 +154,7 @@ export async function POST(request: Request) {
   const snapshot = await getMissionControlSnapshot({ force: true });
   const lifecycleStatus = await getOpenClawLifecycleService().getStatus().catch(() => null);
   const agentOsVersion = await resolveAgentOsVersion();
-  const targetVersion = normalizeVersion(updateRequest.targetVersion) || OPENCLAW_RECOMMENDED_VERSION;
+  const targetVersion = normalizeVersion(updateRequest.targetVersion) || OPENCLAW_TARGET_VERSION;
   const updateDecision = resolveOpenClawUpdateDecision({
     agentOsVersion,
     targetVersion,
@@ -321,7 +321,7 @@ export async function POST(request: Request) {
         return;
       }
 
-      const baselineVersion = OPENCLAW_RECOMMENDED_VERSION;
+      const baselineVersion = OPENCLAW_TARGET_VERSION;
       const preflight = await runOpenClawUpdatePreflight({
         snapshot,
         targetVersion,

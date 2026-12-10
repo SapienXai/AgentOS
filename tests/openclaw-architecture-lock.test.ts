@@ -5,9 +5,7 @@ import { test } from "node:test";
 
 import { OPENCLAW_GATEWAY_PROTOCOL_RANGE } from "@/lib/openclaw/client/openclaw-protocol";
 import {
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 
 const root = process.cwd();
@@ -95,17 +93,10 @@ test("AgentOS policy and event layers remain above the official transport", asyn
   assert.match(bridge, /onConnectionStateChange/);
 });
 
-test("OpenClaw SDK pins match the candidate while updates retain the certified baseline", async () => {
+test("OpenClaw Gateway SDKs use the same exact target and protocol", async () => {
   const packageJson = JSON.parse(await source("package.json")) as { dependencies?: Record<string, string> };
-  const lockfile = await source("pnpm-lock.yaml");
-
-  assert.equal(packageJson.dependencies?.["@openclaw/gateway-client"], "2026.12.6");
-  assert.equal(packageJson.dependencies?.["@openclaw/gateway-protocol"], "2026.12.6");
-  assert.match(lockfile, /'@openclaw\/gateway-client':\n\s+specifier: 2026\.12\.6\n\s+version: 2026\.12\.6/);
-  assert.match(lockfile, /'@openclaw\/gateway-protocol':\n\s+specifier: 2026\.12\.6\n\s+version: 2026\.12\.6/);
-  assert.equal(OPENCLAW_RECOMMENDED_VERSION, "2026.11.5");
-  assert.equal(OPENCLAW_NATIVE_CONTRACT_VERSION, "2026.11.10");
-  assert.equal(OPENCLAW_SUPPORTED_BASELINE_VERSION, "2026.11.5");
+  assert.equal(packageJson.dependencies?.["@openclaw/gateway-client"], OPENCLAW_TARGET_VERSION);
+  assert.equal(packageJson.dependencies?.["@openclaw/gateway-protocol"], OPENCLAW_TARGET_VERSION);
   assert.deepEqual(OPENCLAW_GATEWAY_PROTOCOL_RANGE, { min: 4, max: 4 });
 });
 

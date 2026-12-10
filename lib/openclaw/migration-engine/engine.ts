@@ -27,10 +27,10 @@ import type {
   OpenClawMigrationStepId,
   OpenClawMigrationSuccessGate
 } from "@/lib/openclaw/migration-engine/types";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 
 export const OPENCLAW_PHASE_2B_SOURCE_VERSION = "2026.6.11";
-export const OPENCLAW_PHASE_2B_TARGET_VERSION = OPENCLAW_SUPPORTED_BASELINE_VERSION;
+export const OPENCLAW_PHASE_2B_TARGET_VERSION = OPENCLAW_TARGET_VERSION;
 export const OPENCLAW_PHASE_2B_TARGET_COMMIT = "ad6fe23aecb9b833d68139b0ddc9f239b894d2f1";
 
 const STEP_DEFINITIONS: Array<Omit<OpenClawMigrationStep, "status">> = [

@@ -1,6 +1,8 @@
 {
   "clawHubVersion": "0.27.0",
-  "openClawTestVersions": ["2026.11.5", "2026.11.10", "2026.12.1"],
+  "openClawTestVersions": [
+    "2026.12.7"
+  ],
   "agentOsSmokeVersion": "0.11.1",
   "previousPluginVersion": "0.1.2",
   "skill": {
@@ -10,5 +12,5 @@
     "changelog": "Update Mission Control, onboarding, capability diagnostics, and supported recovery guidance."
   },
   "topics": "agentos,operator-control-plane,workforce",
-  "changelog": "Certify the bridge with OpenClaw 2026.12.1, resolve Windows launchers without a shell, and update operator guidance."
+  "changelog": "Align the bridge with the AgentOS OpenClaw runtime target, resolve Windows launchers without a shell, and update operator guidance."
 }

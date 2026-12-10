@@ -1,6 +1,5 @@
 import {
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 
 export type OpenClawFallbackClassification =
@@ -33,7 +32,7 @@ export type OpenClawFallbackRegistryEntry = {
   nativeContractVersion?: string;
 };
 
-const baseline = OPENCLAW_SUPPORTED_BASELINE_VERSION;
+const baseline = OPENCLAW_TARGET_VERSION;
 const cliJsonAnchor = (suffix: string) => `${["runOpenClaw", "Json"].join("")}${suffix}`;
 
 /**
@@ -530,7 +529,7 @@ const fallbackRegistryEntries = [
  */
 export const OPENCLAW_FALLBACK_REGISTRY = fallbackRegistryEntries.map((entry) => ({
   ...entry,
-  nativeContractVersion: OPENCLAW_NATIVE_CONTRACT_VERSION
+  nativeContractVersion: OPENCLAW_TARGET_VERSION
 })) satisfies readonly OpenClawFallbackRegistryEntry[];
 
 export type OpenClawFallbackRegistrySummary = {
@@ -559,7 +558,7 @@ export function getOpenClawFallbackRegistrySummary(): OpenClawFallbackRegistrySu
   return {
     registryVersion: 1,
     fallbackMode: "native-first-governed-cli-recovery",
-    nativeContractVersion: OPENCLAW_NATIVE_CONTRACT_VERSION,
+    nativeContractVersion: OPENCLAW_TARGET_VERSION,
     fallbackAllowed: allowedEntries.length > 0,
     totalEntries: OPENCLAW_FALLBACK_REGISTRY.length,
     allowedEntryCount: allowedEntries.length,

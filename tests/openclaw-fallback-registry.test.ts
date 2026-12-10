@@ -7,7 +7,7 @@ import {
   getOpenClawFallbackRegistrySummary,
   OPENCLAW_FALLBACK_REGISTRY
 } from "@/lib/openclaw/fallback-registry";
-import { OPENCLAW_NATIVE_CONTRACT_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 
 const rootDir = process.cwd();
 
@@ -48,7 +48,7 @@ test("fallback registry covers audited production fallback sources with inspecta
     assert.ok(entry.removalCondition);
     assert.ok(entry.sourceAnchors.length > 0);
     assert.ok(entry.diagnostics.observable);
-    assert.equal(entry.nativeContractVersion, OPENCLAW_NATIVE_CONTRACT_VERSION);
+    assert.equal(entry.nativeContractVersion, OPENCLAW_TARGET_VERSION);
     const source = readFileSync(path.join(rootDir, entry.sourcePath), "utf8");
     for (const anchor of entry.sourceAnchors) {
       assert.equal(source.includes(anchor), true, `${entry.id} anchor is stale: ${anchor}`);

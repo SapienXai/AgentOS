@@ -20,8 +20,7 @@ import {
 } from "@/lib/openclaw/compat";
 import { createOfficialBackedOpenClawGatewayClient } from "@/lib/openclaw/client/official-gateway-factory";
 import {
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 import type {
@@ -479,8 +478,8 @@ async function startCompatibilityTestGateway(target: OpenClawCompatibilityTarget
     ? OPENCLAW_KNOWN_GATEWAY_FIRST_METHODS
     : stableMethods;
   const version = target.name === "simulated-beta-shape"
-    ? `${OPENCLAW_RECOMMENDED_VERSION}-beta`
-    : OPENCLAW_SUPPORTED_BASELINE_VERSION;
+    ? `${OPENCLAW_TARGET_VERSION}-beta`
+    : OPENCLAW_TARGET_VERSION;
   const channel = target.name === "simulated-beta-shape" ? "beta" : "stable";
   const label = target.label;
   const methodSet = new Set(methods);

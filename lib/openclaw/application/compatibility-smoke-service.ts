@@ -25,8 +25,7 @@ import {
   readMissionControlSettings
 } from "@/lib/openclaw/domains/control-plane-settings";
 import {
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 import type {
@@ -88,7 +87,7 @@ export async function runOpenClawCompatibilitySmokeTest(): Promise<OpenClawCompa
   const context: SmokeContext = {
     openClawBin: null,
     installedVersion: null,
-    recommendedOpenClawVersion: OPENCLAW_RECOMMENDED_VERSION,
+    recommendedOpenClawVersion: OPENCLAW_TARGET_VERSION,
     gatewayProtocolVersion: null,
     nodeVersion: process.versions.node || null,
     nodeStatus: classifyOpenClawNodeVersion(process.versions.node).status,
@@ -628,7 +627,7 @@ export async function runOpenClawCompatibilitySmokeTest(): Promise<OpenClawCompa
     checks,
     compatibility: {
       installedVersion: context.installedVersion,
-      requiredOpenClawVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+      requiredOpenClawVersion: OPENCLAW_TARGET_VERSION,
       recommendedOpenClawVersion: context.recommendedOpenClawVersion,
       gatewayProtocolVersion: context.gatewayProtocolVersion,
       requiredGatewayProtocolVersion: OPENCLAW_REQUIRED_GATEWAY_PROTOCOL_VERSION,

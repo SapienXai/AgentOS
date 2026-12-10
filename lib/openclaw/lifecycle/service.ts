@@ -11,7 +11,7 @@ import {
 } from "@/lib/openclaw/client/gateway-client-factory";
 import { resolveOpenClawSpawnInvocation, buildOpenClawSpawnEnv } from "@/lib/openclaw/install";
 import { compareVersionStrings } from "@/lib/openclaw/domains/control-plane-normalization";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { redactErrorMessage, redactSecretText } from "@/lib/security/redaction";
 import { discoverGatewayRuntime } from "./runtime-discovery";
 import {
@@ -528,7 +528,7 @@ async function probeNativeGatewayReadiness(
     const status = await client.callNative<Record<string, unknown>>("status", {}, { timeoutMs: 5_000 });
     const version = readGatewayVersion(hello.server?.version, status);
     const protocolVersion = typeof hello.protocol === "number" ? hello.protocol : null;
-    const versionReady = Boolean(version && compareVersionStrings(version, OPENCLAW_SUPPORTED_BASELINE_VERSION) >= 0);
+    const versionReady = Boolean(version && compareVersionStrings(version, OPENCLAW_TARGET_VERSION) >= 0);
     if (health && readyEndpoint && versionReady) {
       const security = await bootstrapAgentOsGatewaySecurity({
         adapter: new GatewayBackedOpenClawAdapter(() => client),
@@ -560,7 +560,7 @@ async function probeNativeGatewayReadiness(
       reason: !readyEndpoint
         ? "Gateway liveness is available but /readyz is not ready."
         : !versionReady
-          ? `Gateway version ${version || "unknown"} is below the AgentOS baseline ${OPENCLAW_SUPPORTED_BASELINE_VERSION}.`
+          ? `Gateway version ${version || "unknown"} is below the AgentOS baseline ${OPENCLAW_TARGET_VERSION}.`
           : null
     };
   } catch (error) {

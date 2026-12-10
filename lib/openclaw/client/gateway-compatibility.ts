@@ -1,4 +1,4 @@
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 
 export type OpenClawGatewayCompatibilityOperationId =
   | "health"
@@ -668,7 +668,7 @@ export const OPENCLAW_GATEWAY_COMPATIBILITY_OPERATIONS: OpenClawGatewayCompatibi
   }
 ];
 
-export const OPENCLAW_GATEWAY_BASELINE_VERSION = OPENCLAW_SUPPORTED_BASELINE_VERSION;
+export const OPENCLAW_GATEWAY_BASELINE_VERSION = OPENCLAW_TARGET_VERSION;
 
 export const OPENCLAW_GATEWAY_BASELINE_PROTOCOL_VERSION = 4;
 

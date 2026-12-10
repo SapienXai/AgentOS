@@ -238,7 +238,7 @@ export async function readKnownAgentChatModelIssue(input: { agentId: string; mod
 
   const native = getOpenClawAdapter().getGatewaySurfacePort?.();
   if (!native?.canProbeNativeGateway()) return null;
-  // The pinned runtime advertises this model on SIWC but rejects an ordinary
+  // This older runtime advertises the model on SIWC but rejects an ordinary
   // Responses turn even with a new session. Scope the guard to that route.
   const catalog = await native.probeNativeGateway("models.list", {
     view: "configured", agentId: input.agentId, provider: "openai"

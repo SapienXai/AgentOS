@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { targetVersion: openClawTargetVersion } = require("../lib/openclaw/runtime-target.json");
 const { spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { access, mkdir, mkdtemp, readFile, rm, writeFile } = require("node:fs/promises");
@@ -67,7 +68,7 @@ async function main() {
   const [packageRoot, buildRoot] = process.argv.slice(2).map((value) => path.resolve(value));
   if (!packageRoot || !buildRoot) throw new Error("Usage: agentos-dashboard-access-e2e.cjs OPENCLAW_PACKAGE CLEAN_BUILD");
   const version = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8")).version;
-  assert.equal(version, "2026.11.10");
+  assert.equal(version, openClawTargetVersion);
   await readFile(path.join(buildRoot, ".next", "BUILD_ID"));
   for (const name of [".env", ".env.local", ".env.production", ".env.production.local"]) {
     const exists = await access(path.join(buildRoot, name)).then(() => true, (error) => {

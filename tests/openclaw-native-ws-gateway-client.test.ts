@@ -31,7 +31,7 @@ import {
 } from "@/lib/openclaw/client/gateway-client";
 import { buildModelStatusConnectionStatus } from "@/lib/openclaw/domains/model-provider-connection";
 import { resolveModelReadiness } from "@/lib/openclaw/domains/control-plane-normalization";
-import { OPENCLAW_RECOMMENDED_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type { OpenClawNativeAuthorizationProof } from "@/lib/openclaw/identity/types";
 
 type SentFrame = {
@@ -1125,7 +1125,7 @@ test("native WS gateway client exposes handshake feature discovery", async () =>
         payload: {
           type: "hello-ok",
           protocol: 4,
-              server: { version: OPENCLAW_RECOMMENDED_VERSION, connId: "connection-1" },
+              server: { version: OPENCLAW_TARGET_VERSION, connId: "connection-1" },
           features: {
             methods: ["status", "chat.send", "sessions.subscribe"],
             events: ["chat", "sessions.changed"]
@@ -1164,7 +1164,7 @@ test("native WS gateway client records requested and granted operator identity s
           ? {
               type: "hello-ok",
               protocol: 4,
-              server: { version: OPENCLAW_RECOMMENDED_VERSION, connId: "connection-1" },
+              server: { version: OPENCLAW_TARGET_VERSION, connId: "connection-1" },
               features: { methods: [], events: [] },
               snapshot: {},
               auth: { role: "operator", scopes: ["operator.read"] },

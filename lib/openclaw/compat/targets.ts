@@ -1,6 +1,6 @@
 import { DEFAULT_GATEWAY_URL } from "@/lib/openclaw/client/native-ws-gateway-types";
 import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
-import { OPENCLAW_RECOMMENDED_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { REDACTED_SECRET_VALUE, redactSecretText } from "@/lib/security/redaction";
 import type {
   OpenClawCompatibilityReport,
@@ -56,10 +56,10 @@ export function resolveOpenClawCompatibilityTarget(input: {
 function resolveTargetVersion(name: OpenClawCompatibilityTargetName) {
   switch (name) {
     case "simulated-beta-shape":
-      return `${OPENCLAW_RECOMMENDED_VERSION}-beta`;
+      return `${OPENCLAW_TARGET_VERSION}-beta`;
     case "simulated-stable":
     case "real-stable":
-      return OPENCLAW_SUPPORTED_BASELINE_VERSION;
+      return OPENCLAW_TARGET_VERSION;
     case "real-local":
     default:
       return null;
@@ -174,11 +174,11 @@ function resolveTargetKind(name: OpenClawCompatibilityTargetName): OpenClawCompa
 function resolveTargetLabel(name: OpenClawCompatibilityTargetName) {
   switch (name) {
     case "simulated-stable":
-      return `Simulated OpenClaw ${OPENCLAW_SUPPORTED_BASELINE_VERSION} stable Gateway`;
+      return `Simulated OpenClaw ${OPENCLAW_TARGET_VERSION} stable Gateway`;
     case "simulated-beta-shape":
       return "Simulated OpenClaw beta Gateway shape";
     case "real-stable":
-      return `Real OpenClaw ${OPENCLAW_RECOMMENDED_VERSION} stable runtime`;
+      return `Real OpenClaw ${OPENCLAW_TARGET_VERSION} stable runtime`;
     case "real-local":
       return "Real local OpenClaw runtime";
   }

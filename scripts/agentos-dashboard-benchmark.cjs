@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { targetVersion: openClawTargetVersion } = require("../lib/openclaw/runtime-target.json");
 const { execFileSync, spawn } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { mkdir, mkdtemp, readFile, rm, writeFile } = require("node:fs/promises");
@@ -161,7 +162,7 @@ async function runScale(agentCount, sessionCount, browser) {
     client = createOfficialBackedOpenClawGatewayClient({
       url: gatewayUrl, token, role: "operator", scopes: ["operator.admin", "operator.read", "operator.write"],
       stateDir: state, ensureDeviceIdentity: true, includeDeviceIdentityWithExplicitAuth: true, sharedStateMode: "read-only",
-      clientName: "gateway-client", clientVersion: "2026.11.10"
+      clientName: "gateway-client", clientVersion: openClawTargetVersion
     });
     const gatewayRssBeforeSeedKiB = processSample(gateway).rssKiB;
     const keys = Array.from({ length: sessionCount }, (_, index) => `agent:${ids[index % ids.length]}:benchmark-${index}`);
@@ -395,7 +396,7 @@ async function main() {
   assert.ok(Number.isSafeInteger(coldPairs) && coldPairs >= 1 && coldPairs <= 20);
   assert.ok(Number.isSafeInteger(settleMs) && settleMs >= 0);
   const metadata = JSON.parse(await readFile(path.join(packageRoot, "package.json"), "utf8"));
-  assert.equal(metadata.version, "2026.11.10");
+  assert.equal(metadata.version, openClawTargetVersion);
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
     for (const [agents, sessions] of [[1, 1], [10, 100], [50, 500]]) {

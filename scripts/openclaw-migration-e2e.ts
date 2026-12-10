@@ -13,7 +13,7 @@ import { createOpenClawGatewayClient } from "@/lib/openclaw/client/gateway-clien
 import type { NativeWsOpenClawGatewayClient } from "@/lib/openclaw/client/native-ws-gateway-client";
 import { DEFAULT_NATIVE_TIMEOUT_MS } from "@/lib/openclaw/client/native-ws-gateway-types";
 import { redactSecrets } from "@/lib/security/redaction";
-import { OPENCLAW_RECOMMENDED_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 
 const TARGET_PACKAGE_ROOT = process.env.OPENCLAW_MIGRATION_TARGET_PACKAGE?.trim() || "/tmp/agentos-openclaw-2026.9.1-runtime/package";
 const SOURCE_PACKAGE_INPUT = process.env.OPENCLAW_MIGRATION_SOURCE_PACKAGE?.trim() || "/tmp/agentos-openclaw-source-X2592F/openclaw-2026.6.11/package";
@@ -48,8 +48,8 @@ async function main() {
       targetVersion: OPENCLAW_PHASE_2B_TARGET_VERSION,
       targetCommit: OPENCLAW_PHASE_2B_TARGET_COMMIT,
       targetBuildId: targetIdentity.buildId,
-      agentosRecommendedVersion: OPENCLAW_RECOMMENDED_VERSION,
-      agentosSupportedBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION
+      agentosRecommendedVersion: OPENCLAW_TARGET_VERSION,
+      agentosSupportedBaseline: OPENCLAW_TARGET_VERSION
     },
     fixture: {
       kind: "disposable-exact-source-runtime",

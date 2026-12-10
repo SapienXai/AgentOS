@@ -28,7 +28,7 @@ import type {
   OpenClawGatewayProductSurfaceSnapshot,
   OpenClawGatewayProductSurfaceStatus
 } from "@/lib/openclaw/application/gateway-surface-types";
-import { OPENCLAW_NATIVE_CONTRACT_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { cn } from "@/lib/utils";
 
 export type GatewaySurfaceTheme = AgentOsSurfaceTheme;
@@ -71,7 +71,7 @@ export function GatewayProductSurfacePanel({
         <div className="min-w-0">
           <p className={gatewayLabelClassName(surfaceTheme)}>Gateway-native product surface map</p>
           <h3 className={cn("mt-1 text-sm font-semibold", surfaceTheme === "light" ? "text-foreground" : "text-slate-100")}>
-            OpenClaw {OPENCLAW_NATIVE_CONTRACT_VERSION} capabilities and product surfaces
+            OpenClaw {OPENCLAW_TARGET_VERSION} capabilities and product surfaces
           </h3>
           <p className={cn("mt-1 max-w-3xl text-xs leading-5", gatewayMutedTextClassName(surfaceTheme))}>
             This panel uses the live compatibility report and read-only native Gateway probes. Failed probes stay degraded and do not fall back to CLI.

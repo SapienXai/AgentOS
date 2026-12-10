@@ -17,8 +17,7 @@ import { classifyGatewayFallbackImpact } from "@/lib/openclaw/diagnostics/gatewa
 import { compareVersionStrings } from "@/lib/openclaw/domains/control-plane-normalization";
 import { resolveOpenClawBin, resolveOpenClawVersion } from "@/lib/openclaw/cli";
 import {
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 import {
   buildOpenClawCompatibilityCapabilities,
@@ -212,12 +211,12 @@ export async function generateOpenClawCompatibilityReport(
     generatedAt,
     installedVersion,
     openClawVersionSource,
-    recommendedVersion: OPENCLAW_RECOMMENDED_VERSION,
-    supportedBaselineVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+    recommendedVersion: OPENCLAW_TARGET_VERSION,
+    supportedBaselineVersion: OPENCLAW_TARGET_VERSION,
     testedVersions: uniqueSorted([
       installedVersion ?? "",
       target.version ?? "",
-      OPENCLAW_SUPPORTED_BASELINE_VERSION
+      OPENCLAW_TARGET_VERSION
     ]),
     gatewayHealth: gatewayHealth.status,
     gatewayHealthReason: gatewayHealth.reason,
@@ -732,5 +731,5 @@ function readErrorMessage(error: unknown) {
 
 export function isOpenClawVersionAtLeastSupportedBaseline(version: string | null) {
   const normalized = normalizeVersion(version);
-  return Boolean(normalized && compareVersionStrings(normalized, OPENCLAW_SUPPORTED_BASELINE_VERSION) >= 0);
+  return Boolean(normalized && compareVersionStrings(normalized, OPENCLAW_TARGET_VERSION) >= 0);
 }

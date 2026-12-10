@@ -1,18 +1,18 @@
 import type { OpenClawCapability } from "@/lib/openclaw/identity/types";
-import { OPENCLAW_NATIVE_CONTRACT_VERSION } from "@/lib/openclaw/versions";
+import runtimeTarget from "@/lib/openclaw/runtime-target.json";
 
 export const OPENCLAW_IDENTITY_CONTRACT_SCHEMA_VERSION = 1;
-export const OPENCLAW_IDENTITY_CONTRACT_VERSION = OPENCLAW_NATIVE_CONTRACT_VERSION;
-export const OPENCLAW_IDENTITY_CONTRACT_TAG = "v2026.11.10";
-export const OPENCLAW_IDENTITY_CONTRACT_TAG_OBJECT = "891104d3aa179575da9ed39cf3db1b287ac92759";
-export const OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT = "6ea542fd97e2876aa4c871ccc494ed5419a03c5c";
-export const OPENCLAW_IDENTITY_CONTRACT_BUILD = "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z";
-export const OPENCLAW_IDENTITY_CONTRACT_PACKAGE_INTEGRITY = "sha512-/FKDjxY1ZdUSXHx1a9b4EUpPRZywM3uv4181g22XImJfp/5+h+fFUZ7B7HthNrdYzq//05zH0Yf7mefzIlWFaQ==";
-export const OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY = "sha512-Yue8muvacPdYnDmqbDuou/+4nFrlahTkC9UWzvJRSH5UQrSRgstyxqmxCJoS9oHjM9xHWNekDsjac1TQ2NyDmw==";
-export const OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY = "sha512-dnuGg74lL/3ehOWmMEiaDuaHNwCcg9cv68rMcX8EjsNrw5740PdoNimto/PKyHX5oh6yzNodoyI7sJfiAGLK/Q==";
-export const OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL = 4;
-export const OPENCLAW_IDENTITY_CONTRACT_STATE_SCHEMA = 40;
-export const OPENCLAW_IDENTITY_CONTRACT_AGENT_SCHEMA = 42;
+export const OPENCLAW_IDENTITY_CONTRACT_VERSION = runtimeTarget.targetVersion;
+export const OPENCLAW_IDENTITY_CONTRACT_TAG = `v${runtimeTarget.targetVersion}`;
+export const OPENCLAW_IDENTITY_CONTRACT_TAG_OBJECT = runtimeTarget.tagObject;
+export const OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT = runtimeTarget.sourceCommit;
+export const OPENCLAW_IDENTITY_CONTRACT_BUILD = runtimeTarget.buildId;
+export const OPENCLAW_IDENTITY_CONTRACT_PACKAGE_INTEGRITY = runtimeTarget.packageIntegrity;
+export const OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY = runtimeTarget.gatewayClientIntegrity;
+export const OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY = runtimeTarget.gatewayProtocolIntegrity;
+export const OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL = runtimeTarget.gatewayProtocol;
+export const OPENCLAW_IDENTITY_CONTRACT_STATE_SCHEMA = runtimeTarget.stateSchema;
+export const OPENCLAW_IDENTITY_CONTRACT_AGENT_SCHEMA = runtimeTarget.agentSchema;
 
 export const OPENCLAW_OPERATOR_ROLES = ["operator", "node"] as const;
 

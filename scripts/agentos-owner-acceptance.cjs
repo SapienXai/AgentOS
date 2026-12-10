@@ -1,4 +1,5 @@
 const { spawn } = require("node:child_process");
+const { targetVersion: openClawTargetVersion } = require("../lib/openclaw/runtime-target.json");
 const { randomBytes } = require("node:crypto");
 const { access, lstat, mkdir, mkdtemp, readFile, realpath, writeFile } = require("node:fs/promises");
 const net = require("node:net");
@@ -9,7 +10,7 @@ const { Writable } = require("node:stream");
 const { createDisposableOpenClawEnvironment } = require("./lib/disposable-openclaw-env.ts");
 const { enableInstanceProtection, getInstanceProtectionStatus } = require("../lib/security/instance-protection.ts");
 
-const version = "2026.11.10";
+const version = openClawTargetVersion;
 const [versionFlag, candidateVersion, openClawInput, buildInput, resumeInput, ...extraArgs] = process.argv.slice(2);
 
 async function requirePrivateStateEntry(file, kind) {

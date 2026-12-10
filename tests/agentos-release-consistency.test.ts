@@ -32,7 +32,7 @@ const releaseCheckFiles = [
   "packages/agentos/scripts/prepare-bundle.mjs",
   "packages/agentos/scripts/run-prepack.mjs",
   "packages/agentos/scripts/smoke-package.mjs",
-  "lib/openclaw/versions.ts"
+  "lib/openclaw/runtime-target.json"
 ];
 
 test("AgentOS release metadata stays consistent", () => {
@@ -103,61 +103,20 @@ test("AgentOS release check rejects vague README Node prerequisites", async () =
   assert.match(result.stderr, /README\.md: Expected to find "- Node\.js 24\.22\.1\+ or 26\.12\.1\+"/);
 });
 
-test("AgentOS release check validates the native contract independently from the recommendation", async () => {
+test("AgentOS release check rejects stale or missing OpenClaw target documentation", async () => {
   const tempRoot = await copyReleaseCheckFixture();
-  const nativeVersion = readNativeOpenClawContractVersion();
-
-  const readmePath = path.join(tempRoot, "README.md");
-  const contents = await readFile(readmePath, "utf8");
-  const tick = String.fromCharCode(96);
-  const nativeCopy = "Native contract target: " + tick + nativeVersion + tick + ".";
-  const staleCopy = "Native contract target: " + tick + "2026.11.4" + tick + ".";
-  assert.ok(contents.includes(nativeCopy));
-  await writeFile(readmePath, contents.replace(nativeCopy, staleCopy), "utf8");
-
-  const result = runReleaseCheck(tempRoot);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Native contract target/);
-});
-
-test("AgentOS release check requires explicit recommendation and minimum labels", async () => {
-  const tempRoot = await copyReleaseCheckFixture();
-  const recommendedOpenClawVersion = readRecommendedOpenClawVersion();
-  const paths = [
-    "README.md",
-    "packages/agentos/README.md",
-    "docs/agentos-clean-install-smoke-checklist.md"
-  ];
-
+  const paths = ["README.md", "packages/agentos/README.md", "docs/agentos-clean-install-smoke-checklist.md"];
   for (const relativePath of paths) {
     const filePath = path.join(tempRoot, relativePath);
     const contents = await readFile(filePath, "utf8");
-    await writeFile(filePath, contents
-      .replaceAll(`Recommended OpenClaw: \`${recommendedOpenClawVersion}\``, `OpenClaw ${recommendedOpenClawVersion} or newer`)
-      .replaceAll(`Recommended OpenClaw: ${recommendedOpenClawVersion}`, `OpenClaw ${recommendedOpenClawVersion} or newer`)
-      .replaceAll(`recommended OpenClaw ${recommendedOpenClawVersion}`, `OpenClaw ${recommendedOpenClawVersion} or newer`), "utf8");
+    assert.match(contents, /OpenClaw development target:/);
+    await writeFile(filePath, contents.replace(/OpenClaw development target:[^\n]+/, "OpenClaw development target: 2026.1.1."), "utf8");
   }
-
   const result = runReleaseCheck(tempRoot);
-
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Recommended OpenClaw/);
-  assert.doesNotMatch(result.stderr, /Supported minimum:.*2026\.9\.2/);
+  for (const relativePath of paths) assert.ok(result.stderr.includes(relativePath));
+  assert.match(result.stderr, /OpenClaw development target/);
 });
-
-function readRecommendedOpenClawVersion() {
-  const source = readFileSync(path.join(rootDir, "lib/openclaw/versions.ts"), "utf8");
-  const version = source.match(/OPENCLAW_RECOMMENDED_VERSION:\s*string\s*=\s*"([^"]+)"/)?.[1];
-  assert.ok(version, "OpenClaw recommended version should be declared in the version policy");
-  return version;
-}
-
-function readNativeOpenClawContractVersion() {
-  const source = readFileSync(path.join(rootDir, "lib/openclaw/versions.ts"), "utf8");
-  const version = source.match(/OPENCLAW_NATIVE_CONTRACT_VERSION:\s*string\s*=\s*"([^"]+)"/)?.[1];
-  assert.ok(version, "OpenClaw native contract version should be declared in the version policy");
-  return version;
-}
 
 function runReleaseCheck(repoRoot: string) {
   return spawnSync(process.execPath, [releaseCheckScript, "--repo-root", repoRoot], {

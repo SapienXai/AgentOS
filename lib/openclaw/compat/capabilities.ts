@@ -5,8 +5,7 @@ import {
   OPENCLAW_2026_9_7_REMOVED_OPTIONAL_GATEWAY_METHODS,
   OPENCLAW_NATIVE_CONTRACT_GATEWAY_METHODS
 } from "@/lib/openclaw/client/gateway-compatibility";
-import { compareVersionStrings } from "@/lib/openclaw/domains/control-plane-normalization";
-import { OPENCLAW_NATIVE_CONTRACT_VERSION, OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type {
   OpenClawCompatibilityCapability,
   OpenClawCompatibilityCapabilityId,
@@ -23,9 +22,6 @@ type CapabilityDefinition = {
   methods: string[];
   events?: string[];
 };
-
-const OPENCLAW_2026_9_4_CONTRACT_VERSION = "2026.9.4";
-const OPENCLAW_2026_9_7_CONTRACT_VERSION = "2026.9.7";
 
 const capabilityDefinitions: CapabilityDefinition[] = [
   {
@@ -314,7 +310,7 @@ export function resolveOpenClawCompatibilityMethods(input: {
   const advertisedMethods = uniqueSorted(input.advertisedMethods);
   const advertisedEvents = uniqueSorted(input.advertisedEvents);
   const versionContractMethods = getVersionContractMethods(input.installedVersion);
-  const knownByContractMethods: string[] = isWithinKnownContractRange(input.installedVersion)
+  const knownByContractMethods: string[] = matchesTargetVersion(input.installedVersion)
     ? versionContractMethods
     : [];
   const source = input.source === "unavailable" ? "gateway-advertised" as const : input.source;
@@ -329,7 +325,7 @@ export function resolveOpenClawCompatibilityMethods(input: {
       // inherit methods from an older contract that it may have removed.
       effectiveMethods: uniqueSorted([
         ...advertisedMethods,
-        ...(source === "gateway-advertised" && isWithinKnownContractRange(input.installedVersion)
+        ...(source === "gateway-advertised" && matchesTargetVersion(input.installedVersion)
           ? knownByContractMethods
           : [])
       ]),
@@ -342,7 +338,7 @@ export function resolveOpenClawCompatibilityMethods(input: {
   // Version defaults are useful only inside the version range AgentOS has
   // actually described. A newer runtime without live capability evidence is
   // unknown; the version number alone cannot establish its method inventory.
-  if (isWithinKnownContractRange(input.installedVersion)) {
+  if (matchesTargetVersion(input.installedVersion)) {
     return {
       advertisedMethods,
       advertisedEvents,
@@ -495,7 +491,7 @@ function resolveCapabilityReason(
   if (status === "supported") {
     const evidence = [...supportedMethods, ...supportedEvents].slice(0, 4).join(", ");
     if (source === "version-default") {
-      return `${label} matches the ${OPENCLAW_SUPPORTED_BASELINE_VERSION} version-default expectation, but Gateway did not advertise live capability metadata${evidence ? ` (${evidence})` : ""}.`;
+      return `${label} matches the ${OPENCLAW_TARGET_VERSION} version-default expectation, but Gateway did not advertise live capability metadata${evidence ? ` (${evidence})` : ""}.`;
     }
 
     return `${label} is available via Gateway capability metadata${evidence ? ` (${evidence})` : ""}.`;
@@ -527,36 +523,17 @@ function toCapabilitySource(source: OpenClawCompatibilityMethodSource): OpenClaw
 }
 
 function getVersionContractMethods(version: string | null) {
-  const normalized = version?.trim().replace(/^v/i, "");
-  if (!normalized || !isWithinKnownContractRange(normalized)) {
-    return [];
-  }
-
+  if (!matchesTargetVersion(version)) return [];
   const methods = new Set<string>([
     ...OPENCLAW_GATEWAY_BASELINE_REQUIRED_METHODS,
     ...OPENCLAW_GATEWAY_BASELINE_OPTIONAL_METHODS,
-    ...(compareVersionStrings(normalized, OPENCLAW_2026_9_4_CONTRACT_VERSION) >= 0
-      ? OPENCLAW_2026_9_4_ADDITIONAL_GATEWAY_METHODS
-      : [])
+    ...OPENCLAW_2026_9_4_ADDITIONAL_GATEWAY_METHODS
   ]);
-
-  if (compareVersionStrings(normalized, OPENCLAW_2026_9_7_CONTRACT_VERSION) >= 0) {
-    for (const method of OPENCLAW_2026_9_7_REMOVED_OPTIONAL_GATEWAY_METHODS) {
-      methods.delete(method);
-    }
-    for (const method of OPENCLAW_NATIVE_CONTRACT_GATEWAY_METHODS) {
-      methods.add(method);
-    }
-  }
-
+  for (const method of OPENCLAW_2026_9_7_REMOVED_OPTIONAL_GATEWAY_METHODS) methods.delete(method);
+  for (const method of OPENCLAW_NATIVE_CONTRACT_GATEWAY_METHODS) methods.add(method);
   return uniqueSorted([...methods]);
 }
 
-function isWithinKnownContractRange(version: string | null) {
-  const normalized = version?.trim().replace(/^v/i, "");
-  return Boolean(
-    normalized &&
-    compareVersionStrings(normalized, OPENCLAW_SUPPORTED_BASELINE_VERSION) >= 0 &&
-    compareVersionStrings(normalized, OPENCLAW_NATIVE_CONTRACT_VERSION) <= 0
-  );
+function matchesTargetVersion(version: string | null) {
+  return version?.trim().replace(/^v/i, "") === OPENCLAW_TARGET_VERSION;
 }

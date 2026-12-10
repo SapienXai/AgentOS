@@ -97,6 +97,7 @@ export function buildVersionDiagnostics(input: {
 
   return {
     currentVersion,
+    ...(input.fallbackVersion ? { localCliVersion: input.fallbackVersion } : {}),
     latestVersion,
     updateAvailable,
     updateError,
@@ -303,6 +304,7 @@ export function buildGatewayDiagnostics(input: {
       hasOpenClawSignal: input.hasOpenClawSignal
     }),
     version: input.versionDiagnostics.currentVersion,
+    localCliVersion: input.versionDiagnostics.localCliVersion,
     latestVersion: input.versionDiagnostics.latestVersion ?? updateCompatibility.recommendedVersion,
     updateAvailable,
     updateError: input.versionDiagnostics.updateError,

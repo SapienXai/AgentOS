@@ -6,8 +6,7 @@ import {
   OPENCLAW_IDENTITY_CONTRACT_VERSION
 } from "@/lib/openclaw/identity/contract";
 import {
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 
 const TARGET_VERSION = "2026.9.3";
@@ -72,7 +71,7 @@ async function main() {
     }
   }
 
-  if (OPENCLAW_IDENTITY_CONTRACT_VERSION !== TARGET_VERSION || OPENCLAW_NATIVE_CONTRACT_VERSION !== TARGET_VERSION) {
+  if (OPENCLAW_IDENTITY_CONTRACT_VERSION !== TARGET_VERSION || OPENCLAW_TARGET_VERSION !== TARGET_VERSION) {
     failures.push("active OpenClaw identity/native contract is not 2026.9.3");
   }
 
@@ -101,8 +100,8 @@ async function main() {
         gatewayClient: TARGET_VERSION,
         gatewayProtocolPackage: TARGET_VERSION
       },
-      supportedBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION,
-      nativeContract: OPENCLAW_NATIVE_CONTRACT_VERSION
+      supportedBaseline: OPENCLAW_TARGET_VERSION,
+      nativeContract: OPENCLAW_TARGET_VERSION
     },
     matrix: artifactResults,
     classification: {
@@ -115,7 +114,7 @@ async function main() {
     promotion: {
       recommendedVersion: TARGET_VERSION,
       nativeContractVersion: TARGET_VERSION,
-      supportedBaseline: OPENCLAW_SUPPORTED_BASELINE_VERSION,
+      supportedBaseline: OPENCLAW_TARGET_VERSION,
       decision: failures.length === 0 ? "PROMOTE" : "BLOCK"
     },
     failures,

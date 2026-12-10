@@ -22,7 +22,7 @@ The existing manual form is available under **Custom employee**. **Create with A
 | Draft, share, and publish | Native CLI authoring and OpenClaw’s `create-template` skill and review | Public sharing is a separate operator action. No user workspace or credentials are included in bundled packages. |
 | Browser and inbox account authority | Existing Accounts and native session policy | Bundled Growth Manager starts with public research and workspace tools. Account-dependent work is action required until an isolated and authorized grant can be proved. |
 
-AgentOS preserves the repository’s supported and recommended OpenClaw baseline of `2026.11.5` and Gateway SDK `2026.11.10`. Archive import requires a runtime that implements the upload source. An older or opted-out Gateway can reject the plan. AgentOS reports the rejection and keeps the existing routes available. Native employee installation and cron ran on a disposable 2026.12.1 Gateway. The existing Tasks projection could not use `tasks.list` on either the active 2026.11.10 Gateway or disposable 2026.12.1. Compatibility intake and migration certification are required before changing the recommended runtime.
+AgentOS develops and builds against the [OpenClaw development target](../lib/openclaw/runtime-target.json) and its matching Gateway SDK. Archive import requires a runtime that implements the upload source. An older or opted-out Gateway can reject the plan. AgentOS reports the rejection and keeps the existing routes available. Native employee installation and cron are validated with the disposable certification command below.
 
 A review is short-lived, bound to the authenticated AgentOS actor and native connection, and used once. A lost response can be checked against the planned agent ID and workspace. If AgentOS or the Gateway restarts, inspect that ID in Team or native OpenClaw before starting a fresh hire. A retained partial agent should be resumed through its existing workspace and native conversation.
 
@@ -42,7 +42,7 @@ Build into a fresh archive and replace the old artifact after validating changes
 
 ## Reproduce browser and native certification
 
-Run the command below against an isolated npm installation of OpenClaw 2026.12.1 with its platform dependencies.
+Run the command below against an isolated npm installation of the OpenClaw development target with its platform dependencies.
 
 ```sh
 OPENCLAW_EMPLOYEE_TEMPLATE_PACKAGE=/absolute/path/to/openclaw \

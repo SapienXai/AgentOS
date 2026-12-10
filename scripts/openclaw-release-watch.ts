@@ -9,16 +9,14 @@ import {
 import { openClawRuntimeAuditBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import {
   OPENCLAW_FINAL_CERTIFICATION_PHASE,
-  OPENCLAW_NATIVE_CONTRACT_VERSION,
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION,
+  OPENCLAW_TARGET_VERSION,
   getOpenClawFinalCertificationArtifactType,
   getOpenClawFinalCertificationFilename
 } from "@/lib/openclaw/versions";
 import { buildOpenClawCompatibilityIntake, renderOpenClawCompatibilityIssue } from "@/lib/openclaw/upstream/compatibility-intake";
 import { getOpenClawReleaseContractDiff } from "@/lib/openclaw/upstream/contract-diff";
 import { createGitHubIssueClient, syncOpenClawCompatibilityIssue, type GitHubIssueClient } from "@/lib/openclaw/upstream/github-issue-client";
-import { discoverOfficialOpenClawReleases, assertValidOpenClawReleaseVersion, compareOpenClawReleaseVersions, type ReleaseWatcherFetch } from "@/lib/openclaw/upstream/release-discovery";
+import { discoverOfficialOpenClawReleases, assertValidOpenClawReleaseVersion, type ReleaseWatcherFetch } from "@/lib/openclaw/upstream/release-discovery";
 import type { OpenClawCompatibilityManifest } from "@/lib/openclaw/update-compatibility";
 import type {
   OpenClawCertifiedEvidence,
@@ -50,9 +48,7 @@ export type OpenClawReleaseWatchOptions = {
   agentosCommit?: string;
   agentosVersion?: string;
   now?: () => Date;
-  recommendedVersion?: string;
-  supportedBaselineVersion?: string;
-  nativeContractVersion?: string;
+  developmentTarget?: string;
   compatibilityManifest?: OpenClawCompatibilityManifest;
   auditRuntime?: typeof auditOpenClawRuntime;
   showHelp?: boolean;
@@ -87,22 +83,14 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
     configPath: options.productionConfigPath,
     configText: options.productionConfigText
   });
-  const recommendedVersion = assertValidOpenClawReleaseVersion(
-    options.recommendedVersion ?? OPENCLAW_RECOMMENDED_VERSION,
-    "Recommended OpenClaw version"
-  );
-  const supportedBaselineVersion = assertValidOpenClawReleaseVersion(
-    options.supportedBaselineVersion ?? OPENCLAW_SUPPORTED_BASELINE_VERSION,
-    "Supported OpenClaw baseline version"
-  );
-  const nativeContractVersion = assertValidOpenClawReleaseVersion(
-    options.nativeContractVersion ?? OPENCLAW_NATIVE_CONTRACT_VERSION,
-    "Native OpenClaw contract version"
+  const developmentTarget = assertValidOpenClawReleaseVersion(
+    options.developmentTarget ?? OPENCLAW_TARGET_VERSION,
+    "AgentOS OpenClaw development target"
   );
   const compatibilityManifest = options.compatibilityManifest ?? LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST;
   const targetVersion = options.targetVersion ? assertValidOpenClawReleaseVersion(options.targetVersion, "Target OpenClaw version") : null;
   const discovery = await discoverOfficialOpenClawReleases({
-    currentRecommendedVersion: recommendedVersion,
+    currentRecommendedVersion: developmentTarget,
     targetVersion,
     includePrerelease: options.includePrerelease,
     latestStableOnly: !targetVersion,
@@ -129,9 +117,7 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
   const issueClient = options.issueClient ?? createIssueClientFromEnvironment(options);
   const intakes: OpenClawReleaseWatchResult["intakes"] = [];
   let blockedIntakeCount = 0;
-  let baseVersion = targetVersion && compareOpenClawReleaseVersions(targetVersion, nativeContractVersion) > 0
-    ? nativeContractVersion
-    : recommendedVersion;
+  let baseVersion = developmentTarget;
 
   for (const release of releasesForIntake) {
     const verification = await verifyOfficialOpenClawRelease({
@@ -153,9 +139,9 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
       intakeMode: mode,
       agentosCommit,
       agentosVersion,
-      recommendedOpenClaw: recommendedVersion,
-      supportedBaselineOpenClaw: supportedBaselineVersion,
-      nativeContractOpenClaw: nativeContractVersion,
+      recommendedOpenClaw: developmentTarget,
+      supportedBaselineOpenClaw: developmentTarget,
+      nativeContractOpenClaw: developmentTarget,
       identity: verification.identity,
       contractDiff,
       releaseNotes: verification.releaseNotes,
@@ -639,7 +625,7 @@ function buildWatcherSummary(input: {
   return [
     "## OpenClaw Release Watch",
     "",
-    `- AgentOS recommended: \`${input.discovery.currentRecommendedVersion}\``,
+    `- AgentOS development target: \`${input.discovery.currentRecommendedVersion}\``,
     `- Latest official stable: \`${input.discovery.latestStableVersion ?? "unknown"}\``,
     `- npm latest: \`${input.discovery.npmLatestVersion ?? "unknown"}\``,
     `- GitHub latest stable: \`${input.discovery.githubLatestVersion ?? "unknown"}\``,

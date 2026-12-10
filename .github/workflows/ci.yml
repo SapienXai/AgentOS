@@ -29,6 +29,9 @@ jobs:
           node-version: 26.12.1
           cache: pnpm
 
+      - name: Check OpenClaw target alignment
+        run: pnpm openclaw:check-target
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

@@ -146,7 +146,7 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
   localOwnerExecution?: boolean;
 }): NormalOpenClawUpdatePolicy {
   const manifest = input.manifest ?? LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST;
-  const currentVersion = normalizeVersion(input.snapshot.update.currentVersion || input.snapshot.status.runtimeVersion || input.snapshot.status.version);
+  const currentVersion = normalizeVersion(input.snapshot.status.runtimeVersion || input.snapshot.update.currentVersion || input.snapshot.status.version);
   const nativeAvailableVersion = input.selectedVersion ?? normalizeVersion(input.snapshot.update.latestVersion);
   const discoveredAvailableVersion = normalizeVersion(input.snapshot.update.discoveredAvailableVersion);
   const availableVersion = nativeAvailableVersion || discoveredAvailableVersion;

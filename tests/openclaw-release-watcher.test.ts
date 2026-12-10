@@ -552,7 +552,7 @@ test("runner keeps fully parsed unknown policies reviewable and not certified", 
     auditRuntime: passingRuntimeAudit,
     mode: "manual",
     targetVersion: "2026.9.5",
-    recommendedVersion: "2026.9.3",
+    developmentTarget: "2026.9.3",
     dryRun: true,
     forceRefresh: true,
     outputDir,
@@ -579,7 +579,7 @@ test("watcher blocks a vulnerable, missing, or wrong-package runtime audit", asy
       const outputDir = await mkdtemp(join(tmpdir(), "agentos-openclaw-watch-security-"));
       const result = await runOpenClawReleaseWatch({
         targetVersion: "2026.9.5",
-        recommendedVersion: "2026.9.3",
+        developmentTarget: "2026.9.3",
         forceRefresh: true,
         compatibilityManifest: {
           ...LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST,
@@ -629,8 +629,7 @@ test("release watcher can replay intake selection with an explicit historical ma
     auditRuntime: passingRuntimeAudit,
     mode: "manual",
     targetVersion: "2026.9.5",
-    recommendedVersion: "2026.9.3",
-    nativeContractVersion: "2026.9.3",
+    developmentTarget: "2026.9.3",
     compatibilityManifest: historicalManifest,
     dryRun: true,
     outputDir,

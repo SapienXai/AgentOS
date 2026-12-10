@@ -88,9 +88,7 @@ For MagicDNS, HTTPS Certificates, manual Serve setup and revocation, see the [pr
 Compatibility:
 
 - Requires Node.js 24.22.1+ or 26.12.1+; Node.js 26.12.1+ is recommended.
-- Recommended OpenClaw: 2026.11.5.
-- Supported minimum: OpenClaw 2026.11.5.
-- Native contract target: OpenClaw 2026.11.10.
+- OpenClaw development target: [exact stable version](../../lib/openclaw/runtime-target.json).
 - Uses OpenClaw Gateway-first transport by default, with explicit CLI fallback for install, recovery, Gateway process control, older or unsupported Gateway methods, malformed responses, scope limits, and unavailable native auth.
 - Run `agentos doctor --deep` and check in-app diagnostics to verify OpenClaw version, Gateway protocol compatibility, native auth, scopes, fallback activity, and model readiness before the first mission.
 - Account-target browser-profile dispatch is an MVP bridge until OpenClaw exposes typed browser-profile dispatch. AgentOS enforces access rules before task launch and passes selected profile/session context; `requires_approval` rules remain blocked until approval dispatch exists.

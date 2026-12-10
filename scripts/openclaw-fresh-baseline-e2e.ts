@@ -8,7 +8,7 @@ import path from "node:path";
 import { getOpenClawInstallCommand } from "@/lib/openclaw/install";
 import { redactGatewayUrl } from "@/lib/openclaw/compat/targets";
 import { OpenClawLifecycleService } from "@/lib/openclaw/lifecycle/service";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { OPENCLAW_CERTIFICATION_TARGET_COMMIT, OPENCLAW_CERTIFICATION_TARGET_VERSION } from "@/lib/openclaw/certification-target";
 import { serializeOpenClawRuntimeCertificationArtifact } from "@/lib/openclaw/runtime-certification/serialization";
 import { redactSecretText } from "@/lib/security/redaction";
@@ -197,7 +197,7 @@ async function main() {
       },
       baselinePolicy: {
         recommendedVersion: TARGET_VERSION,
-        supportedBaselineVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION
+        supportedBaselineVersion: OPENCLAW_TARGET_VERSION
       },
       install: {
         mode: "exact-package-fixture",

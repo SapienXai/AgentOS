@@ -2,7 +2,7 @@ packages:
   - "packages/*"
 overrides:
   "@babel/core@<7.29.6": "7.29.17"
-  "@openclaw/gateway-client@2026.12.6>ws": "8.23.2"
+  "@openclaw/gateway-client>ws": "8.23.2"
   "body-parser@>=2.0.0 <2.4.0": "2.4.0"
   "brace-expansion@>=1.0.0 <1.1.20": "1.1.20"
   "browserslist@>=4.0.0 <4.28.7": "4.29.6"
@@ -10,7 +10,7 @@ overrides:
   "eslint-config-next@16.2.0>eslint-plugin-react-hooks": "7.0.1"
   "flatted@<3.4.2": "3.4.2"
   "js-yaml@>=4.0.0 <4.3.2": "4.3.2"
-  "openclaw@2026.12.1>ws": "8.23.2"
+  "openclaw>ws": "8.23.2"
   "picomatch@>=2.0.0 <2.3.2": "2.3.2"
   "picomatch@>=4.0.0 <4.0.4": "4.0.4"
   "postcss@>=8.0.0 <8.5.18": "8.5.34"

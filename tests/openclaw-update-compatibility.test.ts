@@ -14,8 +14,7 @@ import {
 import { buildOpenClawUpdatePreflightReport } from "@/lib/openclaw/update-safety";
 import type { MissionControlSnapshot } from "@/lib/openclaw/types";
 import {
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 
 const manifest: OpenClawCompatibilityManifest = {
@@ -62,18 +61,18 @@ test("certified OpenClaw version is allowed in the normal update path", () => {
   assert.equal(shouldShowDefaultOpenClawUpdate({ currentVersion: "2026.6.7", decision }), true);
 });
 
-test("OpenClaw versions below the required baseline are blocked", () => {
+test("unverified historical releases never qualify through the recommendation", () => {
   const decision = resolveOpenClawUpdateDecision({
     manifest,
     agentOsVersion: "0.7.2",
     targetVersion: "2026.7.1",
-    mode: "advanced"
+    mode: "recommended"
   });
 
-  assert.equal(decision.status, "blocked");
+  assert.equal(decision.status, "unknown");
   assert.equal(decision.allowed, false);
   assert.equal(decision.defaultVisible, false);
-  assert.match(decision.reason, /AgentOS requires OpenClaw 2026\.11\.5 or newer/);
+  assert.match(decision.reason, /Native update eligibility is evaluated separately/);
 });
 
 test("candidate OpenClaw version requires explicit opt-in", () => {
@@ -173,15 +172,14 @@ test("blocked OpenClaw version is rejected with the manifest reason", () => {
 });
 
 test("a security-blocked release cannot be installed through the advanced update path or a local override", () => {
-  for (const version of ["2026.12.6", "2026.12.7"]) {
-    const effective = resolveEffectiveOpenClawCompatibilityManifest({
-      overrideManifest: { schemaVersion: 1, source: "override", recommendedVersion: version, versions: [{ version, status: "certified" }] }
-    });
-    assert.equal(effective.recommendedVersion, OPENCLAW_RECOMMENDED_VERSION);
-    const decision = resolveOpenClawUpdateDecision({ manifest: effective, agentOsVersion: "0.11.1", mode: "advanced", targetVersion: version });
-    assert.equal(decision.status, "blocked");
-    assert.equal(decision.allowed, false);
-  }
+  const version = OPENCLAW_TARGET_VERSION;
+  const effective = resolveEffectiveOpenClawCompatibilityManifest({
+    overrideManifest: { schemaVersion: 1, source: "override", recommendedVersion: version, versions: [{ version, status: "certified" }] }
+  });
+  assert.equal(effective.recommendedVersion, OPENCLAW_TARGET_VERSION);
+  const decision = resolveOpenClawUpdateDecision({ manifest: effective, agentOsVersion: "0.11.1", mode: "advanced", targetVersion: version });
+  assert.equal(decision.status, "blocked");
+  assert.equal(decision.allowed, false);
 });
 
 test("minimum AgentOS version blocks OpenClaw update", () => {
@@ -204,18 +202,11 @@ test("offline mode uses local fallback manifest", () => {
   });
 
   assert.equal(snapshot.manifestSource, "local-fallback");
-  assert.equal(snapshot.recommendedVersion, OPENCLAW_RECOMMENDED_VERSION);
-  assert.equal(snapshot.recommendedDecision.status, "certified");
-  assert.equal(LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.versions[0]?.version, OPENCLAW_SUPPORTED_BASELINE_VERSION);
-  assert.equal(
-    LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.versions.some(
-      (entry) => entry.version === OPENCLAW_RECOMMENDED_VERSION && entry.status === "certified"
-    ),
-    true
-  );
-  assert.deepEqual(snapshot.candidateVersions.map(({ version, status }) => ({ version, status })), [
-    { version: "2026.11.10", status: "candidate" }
-  ]);
+  assert.equal(snapshot.recommendedVersion, OPENCLAW_TARGET_VERSION);
+  assert.equal(snapshot.recommendedDecision.status, "blocked");
+  assert.equal(LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.versions[0]?.version, OPENCLAW_TARGET_VERSION);
+  assert.deepEqual(snapshot.certifiedVersions, []);
+  assert.deepEqual(snapshot.candidateVersions, []);
 });
 
 test("an older local override cannot hide a newer shipped compatibility entry", () => {
@@ -312,7 +303,7 @@ test("preflight report blocks update when Gateway is not ready", () => {
   assert.match(report.recommendedNextAction, /Do not update yet/);
 });
 
-test("preflight allows updating an older installed version to the supported baseline", () => {
+test("preflight warns when updating a runtime outside the development target", () => {
   const decision = resolveOpenClawUpdateDecision({
     manifest,
     agentOsVersion: "0.7.2",
@@ -332,7 +323,7 @@ test("preflight allows updating an older installed version to the supported base
   assert.equal(report.warnings.some((check) => check.id === "installed-version"), true);
   assert.match(
     report.warnings.find((check) => check.id === "installed-version")?.message ?? "",
-    /updating to v2026\.11\.5 will bring the runtime to the supported baseline/i
+    /outside the AgentOS development target/i
   );
 });
 

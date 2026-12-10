@@ -25,8 +25,7 @@ import {
   OPENCLAW_IDENTITY_CONTRACT_VERSION
 } from "@/lib/openclaw/identity/contract";
 import {
-  OPENCLAW_RECOMMENDED_VERSION,
-  OPENCLAW_SUPPORTED_BASELINE_VERSION
+  OPENCLAW_TARGET_VERSION
 } from "@/lib/openclaw/versions";
 
 const TARGET_VERSION = OPENCLAW_IDENTITY_CONTRACT_VERSION;
@@ -58,7 +57,7 @@ test("final certification keeps code, evidence, package, runtime, and production
       migration: {
         success: true,
         provenance: {
-          source: { version: OPENCLAW_SUPPORTED_BASELINE_VERSION },
+          source: { version: OPENCLAW_TARGET_VERSION },
           target: { version: TARGET_VERSION }
         },
         checks: { stateSchemaMigrated: true }
@@ -103,12 +102,12 @@ test("final certification keeps code, evidence, package, runtime, and production
   assert.equal(report.provenance.evidenceCommit, repositoryParent);
   assert.notEqual(report.provenance.certifiedCodeHead, report.provenance.evidenceCommit);
   assert.equal(report.provenance.exactArtifact, "disposable-exact-openclaw-package");
-  assert.equal(report.versionRoles.supportedMinimum.version, OPENCLAW_SUPPORTED_BASELINE_VERSION);
-  assert.equal(report.versionRoles.recommended.version, OPENCLAW_RECOMMENDED_VERSION);
+  assert.equal(report.versionRoles.supportedMinimum.version, OPENCLAW_TARGET_VERSION);
+  assert.equal(report.versionRoles.recommended.version, OPENCLAW_TARGET_VERSION);
   assert.equal(report.versionRoles.nativeContract.version, TARGET_VERSION);
   assert.equal(report.versionRoles.packageVersions.gatewayClient.version, TARGET_VERSION);
   assert.equal(report.versionRoles.deploymentPin.version, TARGET_VERSION);
-  assert.equal(report.versionRoles.migration.sourceVersion, OPENCLAW_SUPPORTED_BASELINE_VERSION);
+  assert.equal(report.versionRoles.migration.sourceVersion, OPENCLAW_TARGET_VERSION);
   assert.equal(report.versionRoles.migration.targetVersion, TARGET_VERSION);
   assert.equal(report.versionRoles.migration.status, "verified");
   assert.equal(report.versionRoles.certifiedIdentity.status, "verified");

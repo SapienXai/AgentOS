@@ -1,4 +1,5 @@
-import { LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST, type OpenClawCompatibilityManifest } from "@/lib/openclaw/update-compatibility";
+import type { OpenClawCompatibilityManifest } from "@/lib/openclaw/update-compatibility";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import type { OpenClawReleaseIdentity, OpenClawRuntimeAudit } from "@/lib/openclaw/upstream/types";
 
 const maxAuditAgeMs = 24 * 60 * 60 * 1000;
@@ -49,18 +50,11 @@ export function openClawRuntimePromotionBlocker(input: {
     platform: string;
   };
 }): string | null {
-  const shipped = LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST;
-  const manifest = input.manifest ?? shipped;
-  const entry = manifest.versions.find(({ version }) => version === input.version);
-  const shippedBlock = shipped.versions.find(({ version, status }) => version === input.version && status === "blocked");
-  if (shippedBlock || entry?.status === "blocked") {
-    return shippedBlock?.reason ?? entry?.reason ?? "The shipped compatibility policy blocks this OpenClaw release.";
+  if (input.version !== OPENCLAW_TARGET_VERSION) {
+    return "The target is outside the OpenClaw production certification policy.";
   }
-  const certified = shipped.versions.filter(({ status }) => status === "certified");
-  if (input.version !== shipped.recommendedVersion || certified.length !== 1 || certified[0].version !== input.version ||
-      manifest.recommendedVersion !== input.version || entry?.status !== "certified") {
-    return "The target is outside the single shipped OpenClaw certification.";
-  }
+  const restriction = input.manifest?.versions.find(({ version, status }) => version === input.version && status === "blocked");
+  if (restriction) return restriction.reason ?? "The local compatibility policy blocks this OpenClaw release.";
   const evidence = input.evidence;
   if (!evidence || evidence.identity.version !== input.version) {
     return "Runtime activation requires fresh certification for the exact immutable artifact. Use the certified release channel when available.";

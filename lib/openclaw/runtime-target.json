@@ -1,0 +1,14 @@
+{
+  "targetVersion": "2026.12.7",
+  "tagObject": "8f1a5e8bf4757c1e82efc66f27f5103fd666c2a7",
+  "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+  "buildId": "2026.12.7-release-717efdcffbbe-2026-12-09T21-38-30.896Z",
+  "packageIntegrity": "sha512-2PIeN4XoEa9xzHh+mg2XX54uxaLUzpnbSysDePqxVC1Cipr+T3/lRWMNNlmlQDjZEhKHbHtrU7l3NBMo4i6CVQ==",
+  "gatewayClientIntegrity": "sha512-0kpd6fx7US+v5DdQ+iZxmJZz8GquuDmxYfP8gNuCZ5Q/krbW2Y/tOXWCyIG8/ZMizL+BVlw86M61I3wEJAPDfQ==",
+  "gatewayProtocolIntegrity": "sha512-xZlquMW3Mbjad8DcE8SSHhD61M5VRS3KmxPIrEXd66vb6SFKcZS4XXFNZOTKn1kiPR93satpc1iCFJd6eeFT4g==",
+  "imageDigest": "sha256:130ce30aa55de9bd93d766fdfe6a11fc551515c5fd138a1cf2812f668e374cb0",
+  "gatewayProtocol": 4,
+  "stateSchema": 42,
+  "agentSchema": 45,
+  "certificationPhase": "pre-merge-final-certification"
+}

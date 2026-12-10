@@ -32,7 +32,7 @@ import type {
 import type { RuntimeIssue } from "@/lib/openclaw/runtime-issues";
 import { buildOpenClawUpdatePreflightReport } from "@/lib/openclaw/update-safety";
 import { resolveOpenClawUpdateDecision } from "@/lib/openclaw/update-compatibility";
-import { OPENCLAW_RECOMMENDED_VERSION } from "@/lib/openclaw/versions";
+import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 
 export type GenerateOpenClawCompatibilityLabReportInput = {
@@ -67,11 +67,11 @@ export async function generateOpenClawCompatibilityLabReport(
     snapshot.diagnostics.updateCompatibility?.latestDecision?.version ||
     snapshot.diagnostics.latestVersion ||
     snapshot.diagnostics.updateCompatibility?.recommendedVersion ||
-    OPENCLAW_RECOMMENDED_VERSION;
+    OPENCLAW_TARGET_VERSION;
   const currentCertifiedBaseline =
     snapshot.diagnostics.updateCompatibility?.recommendedVersion ||
     snapshot.diagnostics.compatibilityReport?.openClaw.recommendedVersion ||
-    OPENCLAW_RECOMMENDED_VERSION;
+    OPENCLAW_TARGET_VERSION;
   const manifestDecision = resolveOpenClawUpdateDecision({
     agentOsVersion,
     targetVersion,
