@@ -5,6 +5,8 @@ import path from "node:path";
 import { afterEach, test } from "node:test";
 
 import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { isDeferredPayloadResult } from "@/lib/openclaw/client/payload-cache";
+import { OpenClawGatewayClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import { settleTaskListPayloadFromOpenClaw } from "@/lib/openclaw/adapter/gateway-payloads";
 import { mapOpenClawRuntimeSnapshotToRuntimes } from "@/lib/openclaw/application/runtime-state-service";
 import {
@@ -79,6 +81,17 @@ test("Gateway session keys contribute to their owning agent session count", asyn
   assert.equal(result.status, "fulfilled");
   assert.equal(result.value.source, "gateway");
   assert.equal(result.value.sessions[0]?.agentId, "agent-1");
+});
+
+test("an unsupported task ledger is optional, while a task transport failure is still reported", async () => {
+  const unsupported = new OpenClawGatewayClientError("Gateway does not advertise tasks.list.", "unsupported");
+  const timeout = new OpenClawGatewayClientError("Task inventory timed out.", "timeout");
+  for (const error of [unsupported, timeout]) {
+    const adapter = { async listTasks() { throw error; } } as unknown as OpenClawAdapter;
+    const result = await settleTaskListPayloadFromOpenClaw(1_000, adapter);
+    assert.equal(isDeferredPayloadResult(result), error === unsupported);
+    if (error === timeout) assert.deepEqual(result, { status: "rejected", reason: timeout });
+  }
 });
 
 test("the shared inventory keeps native task identity and session fallback provenance", async () => {

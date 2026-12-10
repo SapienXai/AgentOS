@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronDown,
   Eye,
@@ -25,7 +26,7 @@ import {
 import { toast } from "@/components/ui/sonner";
 import type { MissionControlSnapshot, OpenClawUpdateStreamEvent, RuntimeIssue } from "@/lib/agentos/contracts";
 import { presentOperatorRuntime } from "@/lib/agentos/ui/operator-runtime-projection";
-import { isTransientOpenClawRefreshIssue } from "@/lib/openclaw/diagnostics/issue-classification";
+import { isHistoricalWorkspaceContextIssue, isTransientOpenClawRefreshIssue } from "@/lib/openclaw/diagnostics/issue-classification";
 import { useDeploymentCapabilities } from "@/hooks/use-deployment-capabilities";
 import { cn } from "@/lib/utils";
 import type { AgentOsSurfaceTheme } from "@/components/ui/design-system";
@@ -78,9 +79,12 @@ export function RuntimeIssueIndicator({
 }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const summary = summarizeRuntimeIssues(snapshot.diagnostics.runtimeIssues);
   const operatorRuntime = useMemo(() => presentOperatorRuntime(snapshot), [snapshot]);
-  const runtimeNeedsAttention = summary.actionCount > 0 || operatorRuntime.state !== "ready";
+  const actionCount = operatorRuntime.attention.actionableCount;
+  const runtimeNeedsAttention = actionCount > 0 || operatorRuntime.state === "offline" || operatorRuntime.state === "blocked";
+  const statusLabel = runtimeNeedsAttention
+    ? workforce ? "Needs attention" : actionCount ? `Action required · ${actionCount}` : `Runtime · ${operatorRuntime.stateLabel}`
+    : operatorRuntime.state === "connecting" ? "Connecting" : workforce ? "Team status" : "Runtime status";
 
   useEffect(() => {
     if (!open) {
@@ -95,6 +99,7 @@ export function RuntimeIssueIndicator({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (menuRef.current?.contains(document.activeElement)) menuRef.current.querySelector("button")?.focus();
         setOpen(false);
       }
     };
@@ -117,26 +122,22 @@ export function RuntimeIssueIndicator({
         className={cn(
           "inline-flex h-8 items-center gap-2 rounded-full border px-2.5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45",
           workforce ? "whitespace-nowrap text-xs" : "text-[10px] uppercase tracking-[0.16em]",
-          summary.actionCount > 0
+          runtimeNeedsAttention
             ? surfaceTheme === "light"
-              ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+              ? "border-amber-300/70 bg-amber-50 text-amber-800 hover:bg-amber-100"
               : "border-amber-300/24 bg-amber-300/10 text-amber-100 hover:bg-amber-300/14"
-            : runtimeNeedsAttention
-              ? surfaceTheme === "light"
-                ? "border-amber-300/70 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                : "border-amber-300/24 bg-amber-300/10 text-amber-100 hover:bg-amber-300/14"
-              : surfaceTheme === "light"
-                ? "border-border bg-card text-muted-foreground hover:bg-muted"
-                : "border-white/10 bg-[#121d2d] text-slate-300 hover:bg-[#182538]"
+            : surfaceTheme === "light"
+              ? "border-border bg-card text-muted-foreground hover:bg-muted"
+              : "border-white/10 bg-[#121d2d] text-slate-300 hover:bg-[#182538]"
         )}
       >
         <span
           className={cn(
             "h-1.5 w-1.5 rounded-full",
-            runtimeNeedsAttention ? "bg-amber-500" : "bg-emerald-500"
+            runtimeNeedsAttention ? "bg-amber-500" : operatorRuntime.state === "ready" ? "bg-emerald-500" : "bg-muted-foreground/60"
           )}
         />
-        {workforce ? (runtimeNeedsAttention ? "Needs attention" : "Team status") : summary.actionCount > 0 ? `Action required · ${summary.actionCount}` : summary.openCount > 0 ? `Runtime · ${summary.openCount}` : `Runtime · ${operatorRuntime.stateLabel}`}
+        {statusLabel}
         <ChevronDown className={cn("h-3 w-3 transition-transform", open && "rotate-180")} />
       </button>
       {open ? (
@@ -250,6 +251,7 @@ export function RuntimeInboxPanel({
   const [hiddenIssueIds, setHiddenIssueIds] = useState<Set<string>>(() => new Set());
   const [exitingIssueIds, setExitingIssueIds] = useState<Set<string>>(() => new Set());
   const dismissTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const isDropdown = variant === "dropdown";
   const issues = useMemo(() => {
     const all = snapshot.diagnostics.runtimeIssues ?? [];
@@ -260,16 +262,19 @@ export function RuntimeInboxPanel({
     return typeof maxIssues === "number" ? visible.slice(0, maxIssues) : visible;
   }, [exitingIssueIds, hiddenIssueIds, maxIssues, snapshot.diagnostics.runtimeIssues]);
   const operatorRuntime = useMemo(() => presentOperatorRuntime(snapshot), [snapshot]);
-  const diagnosticMessages = (snapshot.diagnostics.issues ?? [])
-    .filter((issue) => !isTransientOpenClawRefreshIssue(issue))
-    .slice(0, 3);
+  const messages = (snapshot.diagnostics.issues ?? []).filter((issue) => !isTransientOpenClawRefreshIssue(issue));
+  const diagnosticMessages = messages.filter((issue) => !isHistoricalWorkspaceContextIssue(issue)).slice(0, 3);
+  const historicalNotes = messages.filter(isHistoricalWorkspaceContextIssue);
+  const hasBlocker = operatorRuntime.attention.actionableCount > 0 || operatorRuntime.state === "blocked" || operatorRuntime.state === "offline";
+  const connecting = operatorRuntime.state === "connecting";
+  const StatusIcon = hasBlocker ? AlertCircle : connecting ? LoaderCircle : CheckCircle2;
 
   useEffect(() => () => {
     dismissTimersRef.current.forEach(clearTimeout);
     dismissTimersRef.current = [];
   }, []);
 
-  const dismissOptimistically = (issueId: string) => {
+  const animateDismissal = (issueId: string) => {
     const dismissedAt = new Date().toISOString();
     setExitingIssueIds((current) => new Set(current).add(issueId));
     onSnapshotChange?.({
@@ -304,39 +309,31 @@ export function RuntimeInboxPanel({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Runtime Inbox</p>
-          <h2 className="mt-1 text-sm font-semibold text-current">Runtime Issues</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="mt-1 text-sm font-semibold text-current">Runtime Issues</h2>
         </div>
         <span className={cn("rounded-full border px-2.5 py-1 text-[10px] uppercase tracking-[0.14em]", issues.length > 0 ? issueCountClassName(surfaceTheme, issues) : "border-border bg-muted text-muted-foreground")}>
-          {issues.length ? `${issues.length} visible` : "No actionable issues"}
+          {issues.length ? `${issues.length} visible` : hasBlocker ? "Needs attention" : connecting ? "Connecting" : "No action needed"}
         </span>
       </div>
 
       {issues.length === 0 ? (
         <div className={cn("mt-3 rounded-[12px] border p-3", insetClassName(surfaceTheme))}>
           <div className="flex items-start gap-2.5">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            <StatusIcon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", hasBlocker ? "text-amber-500" : "text-muted-foreground", connecting && "motion-safe:animate-spin")} />
             <div className="min-w-0 text-xs leading-5 text-muted-foreground">
-              <p>
-                No actionable runtime issues. Current runtime state: {operatorRuntime.stateLabel.toLowerCase()}.
+              <p className="font-medium text-current">
+                {hasBlocker ? operatorRuntime.stateLabel : connecting ? "Connecting to OpenClaw…" : "Nothing needs your attention."}
               </p>
-              {diagnosticMessages.length > 0 ? (
-                <div className="mt-2 space-y-2 border-t border-border/70 pt-2">
-                  <p className="font-medium text-current">Diagnostic details</p>
-                  <ul className="space-y-1.5">
-                    {diagnosticMessages.map((message) => (
-                      <li key={message} className="break-words">{message}</li>
-                    ))}
+              {hasBlocker && <p className="mt-1">{operatorRuntime.explanation}</p>}
+              {diagnosticMessages.length > 0 && (
+                <details className="mt-2 border-t border-border/70 pt-2">
+                  <summary className="cursor-pointer font-medium">Diagnostic details</summary>
+                  <ul className="mt-2 space-y-1.5">
+                    {diagnosticMessages.map((message) => <li key={message} className="break-words">{message}</li>)}
                   </ul>
-                  <a
-                    href="/settings#diagnostics"
-                    className="inline-flex font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
-                  >
-                    View diagnostics
-                  </a>
-                </div>
-              ) : operatorRuntime.state !== "ready" ? (
-                <p className="mt-2 border-t border-border/70 pt-2">{operatorRuntime.explanation}</p>
-              ) : null}
+                </details>
+              )}
+              {(hasBlocker || diagnosticMessages.length > 0 || (variant !== "full" && historicalNotes.length > 0)) && <a href="/settings#diagnostics" className="mt-2 inline-flex font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45">View diagnostics</a>}
             </div>
           </div>
         </div>
@@ -357,11 +354,58 @@ export function RuntimeInboxPanel({
               showDetails={variant === "full"}
               onSnapshotChange={onSnapshotChange}
               onRefresh={onRefresh}
-              onOptimisticDismiss={dismissOptimistically}
+              onDismissConfirmed={animateDismissal}
             />
           ))}
         </div>
       )}
+      {historicalNotes.length > 0 && <HistoricalWorkspaceNotes notes={historicalNotes} canDismiss={variant !== "full"} onDismiss={() => headingRef.current?.focus()} />}
+    </div>
+  );
+}
+
+const hideHistoricalNotesKey = "agentos:runtime-inbox:hide-historical-workspace-notes";
+
+function subscribeToHistoricalNotesPreference(listener: () => void) {
+  function onStorage(event: StorageEvent) {
+    if (event.key === hideHistoricalNotesKey || event.key === null) listener();
+  }
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
+function readHistoricalNotesPreference() {
+  try {
+    return window.localStorage.getItem(hideHistoricalNotesKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function HistoricalWorkspaceNotes({ notes, canDismiss, onDismiss }: { notes: string[]; canDismiss: boolean; onDismiss: () => void }) {
+  const [dismissed, setDismissed] = useState(false);
+  const storedPreference = useSyncExternalStore(subscribeToHistoricalNotesPreference, readHistoricalNotesPreference, () => true);
+
+  if (canDismiss && (dismissed || storedPreference)) return null;
+
+  return (
+    <div className="mt-3 flex items-start gap-2 border-t border-border/70 pt-2 text-xs text-muted-foreground">
+      <details className="min-w-0 flex-1">
+        <summary className="cursor-pointer py-2 font-medium">Historical workspace notes</summary>
+        <p className="mt-1 leading-5">These notes concern older records. No active work is affected.</p>
+        <ul className="mt-2 max-h-44 space-y-2 overflow-auto overscroll-contain leading-5">
+          {notes.map((note) => <li key={note}>{note.replace(/^workspaceContext:\s*/, "")}</li>)}
+        </ul>
+      </details>
+      {canDismiss && <Button type="button" variant="ghost" size="sm" className="min-h-8 px-2 text-xs" onClick={() => {
+        setDismissed(true);
+        onDismiss();
+        try { window.localStorage.setItem(hideHistoricalNotesKey, "1"); }
+        catch { /* The notice remains hidden for this open inbox. */ }
+      }}>
+        <X aria-hidden="true" className="size-3.5" />
+        Dismiss
+      </Button>}
     </div>
   );
 }
@@ -374,7 +418,7 @@ function RuntimeIssueRow({
   showDetails,
   onSnapshotChange,
   onRefresh,
-  onOptimisticDismiss
+  onDismissConfirmed
 }: {
   issue: RuntimeIssue;
   surfaceTheme: SurfaceTheme;
@@ -383,7 +427,7 @@ function RuntimeIssueRow({
   showDetails?: boolean;
   onSnapshotChange?: (snapshot: MissionControlSnapshot) => void;
   onRefresh?: () => Promise<void> | void;
-  onOptimisticDismiss?: (issueId: string) => void;
+  onDismissConfirmed?: (issueId: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -429,7 +473,7 @@ function RuntimeIssueRow({
         compact={compact}
         onSnapshotChange={onSnapshotChange}
         onRefresh={onRefresh}
-        onOptimisticDismiss={onOptimisticDismiss}
+        onDismissConfirmed={onDismissConfirmed}
       />
 
       {showDetails || issue.rawOutput || issue.errorMessage ? (
@@ -462,14 +506,14 @@ function RuntimeIssueActions({
   compact,
   onSnapshotChange,
   onRefresh,
-  onOptimisticDismiss
+  onDismissConfirmed
 }: {
   issue: RuntimeIssue;
   surfaceTheme: SurfaceTheme;
   compact?: boolean;
   onSnapshotChange?: (snapshot: MissionControlSnapshot) => void;
   onRefresh?: () => Promise<void> | void;
-  onOptimisticDismiss?: (issueId: string) => void;
+  onDismissConfirmed?: (issueId: string) => void;
 }) {
   const [busyAction, setBusyAction] = useState<RuntimeAction | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -613,10 +657,6 @@ function RuntimeIssueActions({
         return;
       }
 
-      if (action === "dismiss") {
-        onOptimisticDismiss?.(issue.id);
-      }
-
       const response = await fetch("/api/runtime/issues", {
         method: "POST",
         headers: {
@@ -634,6 +674,8 @@ function RuntimeIssueActions({
       if (!response.ok) {
         throw new Error(payload?.error || "Runtime issue action failed.");
       }
+
+      if (action === "dismiss") onDismissConfirmed?.(issue.id);
 
       if (payload?.review) {
         setReview(payload.review);
@@ -971,14 +1013,6 @@ function RuntimePill({ children }: { children: string }) {
       {children}
     </span>
   );
-}
-
-function summarizeRuntimeIssues(issues: RuntimeIssue[]) {
-  const openIssues = issues.filter((issue) => issue.status === "open" || issue.status === "resolving" || issue.status === "failed");
-  return {
-    openCount: openIssues.length,
-    actionCount: openIssues.filter((issue) => issue.severity === "action_required" || issue.severity === "blocked").length
-  };
 }
 
 function formatSeverity(value: RuntimeIssue["severity"]) {

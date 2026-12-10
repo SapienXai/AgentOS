@@ -97,6 +97,17 @@ test("operator projection presents a fully ready native Gateway", () => {
   assert.equal(projection.scope.kind, "global");
 });
 
+test("historical workspace notes are informational while affected active work requires attention", () => {
+  const snapshot = makeSnapshot();
+  snapshot.diagnostics.issues = ["workspaceContext: 87 tasks with missing workspace context (0 active records)."];
+  assert.equal(presentOperatorRuntime(snapshot, { now: NOW }).attention.actionableCount, 0);
+  snapshot.diagnostics.issues.push("workspaceContext: 2 tasks with missing workspace context (1 active record).");
+  const projection = presentOperatorRuntime(snapshot, { now: NOW });
+  assert.equal(projection.state, "degraded");
+  assert.equal(projection.attention.actionableCount, 1);
+  assert.match(projection.explanation, /active work/);
+});
+
 test("healthy stream with degraded Gateway never becomes Online or ready", () => {
   const projection = presentOperatorRuntime(makeSnapshot({ rpcOk: false, health: "degraded", gatewayMode: "degraded", compatibility: "degraded" }), {
     connectionState: "live",

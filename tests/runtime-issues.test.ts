@@ -345,7 +345,7 @@ test("runtime inbox exposes recovery commands for non-scope issues", () => {
   assert.match(source, /recoveryCommand/);
   assert.match(source, /hiddenIssueIds/);
   assert.match(source, /exitingIssueIds/);
-  assert.match(source, /onOptimisticDismiss/);
+  assert.match(source, /onDismissConfirmed/);
 });
 
 test("runtime issue route exposes controlled legacy state repair", () => {

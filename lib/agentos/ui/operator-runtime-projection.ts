@@ -4,7 +4,7 @@ import {
   isGatewayFallbackDiagnosticCurrent,
   type GatewayFallbackDiagnosticLike
 } from "@/lib/openclaw/diagnostics/gateway-fallback-policy";
-import { isTransientOpenClawRefreshIssue } from "@/lib/openclaw/diagnostics/issue-classification";
+import { isActiveWorkspaceContextIssue, isHistoricalWorkspaceContextIssue, isTransientOpenClawRefreshIssue } from "@/lib/openclaw/diagnostics/issue-classification";
 
 /**
  * The Mission Control snapshot cache is refreshed on a 30 second TTL. Keep the
@@ -101,6 +101,7 @@ export function presentOperatorRuntime(
   const freshness = resolveFreshness(snapshot, options.connectionState, now);
   const scope = resolveScope(snapshot, options.scope);
   const activeIssues = (diagnostics.runtimeIssues ?? []).filter(isOpenIssue);
+  const hasActiveWorkspaceIssue = (diagnostics.issues ?? []).some(isActiveWorkspaceContextIssue);
   const actionableIssues = activeIssues.filter((issue) => issue.severity === "action_required" || issue.severity === "blocked");
   const hasGatewayPermissionIssue =
     activeIssues.some((issue) => issue.type === "scope_upgrade_pending") ||
@@ -142,6 +143,7 @@ export function presentOperatorRuntime(
     compatibility.state === "unknown" &&
     diagnostics.rpcOk &&
     diagnostics.health === "healthy" &&
+    !hasActiveWorkspaceIssue &&
     fallback.degradedOperationCount === 0
   ) {
     state = "unknown";
@@ -155,6 +157,7 @@ export function presentOperatorRuntime(
     diagnostics.transport?.gatewayMode !== "cli-forced" &&
     gatewayWritable &&
     actionableIssues.length === 0 &&
+    !hasActiveWorkspaceIssue &&
     compatibility.state === "compatible" &&
     !freshness.stale
   ) {
@@ -163,15 +166,17 @@ export function presentOperatorRuntime(
   } else {
     state = "degraded";
     const diagnosticWarningCount = (diagnostics.issues ?? []).filter(
-      (issue) => !isTransientOpenClawRefreshIssue(issue)
+      (issue) => !isTransientOpenClawRefreshIssue(issue) && !isHistoricalWorkspaceContextIssue(issue)
     ).length;
     explanation = fallback.degradedOperationCount > 0
       ? "One or more core OpenClaw operations used CLI fallback, reducing native Gateway capability."
-      : actionableIssues.length > 0
-        ? "OpenClaw is available, but one or more runtime issues need operator attention."
-        : diagnosticWarningCount > 0
-          ? `OpenClaw is connected, but ${diagnosticWarningCount} diagnostic warning${diagnosticWarningCount === 1 ? " remains" : "s remain"}. Review the runtime diagnostics for details.`
-          : "OpenClaw is installed or loaded, but native runtime readiness is incomplete.";
+      : hasActiveWorkspaceIssue
+        ? "Some active work has incomplete or mismatched workspace context. Review diagnostics before continuing."
+        : actionableIssues.length > 0
+          ? "OpenClaw is available, but one or more runtime issues need operator attention."
+          : diagnosticWarningCount > 0
+            ? `OpenClaw is connected, but ${diagnosticWarningCount} diagnostic warning${diagnosticWarningCount === 1 ? " remains" : "s remain"}. Review the runtime diagnostics for details.`
+            : "OpenClaw is installed or loaded, but native runtime readiness is incomplete.";
   }
 
   const primaryRecovery = resolvePrimaryRecovery({
@@ -205,7 +210,7 @@ export function presentOperatorRuntime(
     freshness,
     scope,
     attention: {
-      actionableCount: actionableIssues.length + fallback.blockingOperationCount + (
+      actionableCount: actionableIssues.length + fallback.blockingOperationCount + Number(hasActiveWorkspaceIssue) + (
         hasGatewayPermissionIssue &&
         fallback.blockingOperationCount === 0 &&
         !activeIssues.some((issue) => issue.type === "scope_upgrade_pending")

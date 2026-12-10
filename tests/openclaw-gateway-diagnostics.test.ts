@@ -382,7 +382,7 @@ function buildWorkspaceContextHealthDiagnostics(workspaceContextHasActiveIssues:
       recovery: null
     },
     workspaceContextHasActiveIssues,
-    issues: ["workspaceContext: 1 task with missing workspace context (0 active records)."],
+    issues: [`workspaceContext: 1 task with missing workspace context (${workspaceContextHasActiveIssues ? 1 : 0} active records).`],
     versionDiagnostics: {
       currentVersion: "2026.10.6",
       latestVersion: undefined,

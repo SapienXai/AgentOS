@@ -1175,7 +1175,13 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
     );
   }
 
-  listTasks(input: OpenClawTaskListInput = {}, options: OpenClawCommandOptions = {}) {
+  async listTasks(input: OpenClawTaskListInput = {}, options: OpenClawCommandOptions = {}) {
+    if (!this.options.forceCli && !isCliGatewayClientForcedByEnv()) {
+      const methods = readAdvertisedGatewayMethods(await this.probeNativeHandshake(options));
+      if (methods.length && !methods.includes("tasks.list")) {
+        throw new OpenClawGatewayClientError("The connected OpenClaw Gateway does not advertise tasks.list.", "unsupported");
+      }
+    }
     const { sessionId, ...taskListInput } = input;
     return this.gatewayFirst<OpenClawTaskListPayload>(
       "tasks.list",
@@ -1183,7 +1189,7 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
         ...taskListInput,
         sessionKey: taskListInput.sessionKey ?? sessionId
       },
-      options,
+      { ...options, allowCliFallback: false },
       (payload) => parseObjectGatewayPayload<OpenClawTaskListPayload>("tasks.list", payload),
       () => this.fallback.listTasks(input, options)
     );

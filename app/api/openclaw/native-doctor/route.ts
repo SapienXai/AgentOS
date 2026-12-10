@@ -104,6 +104,17 @@ export async function GET(request: Request) {
   }
   const snapshot = await getNativeDoctorSnapshot({ probe, refreshCheckout: probe, discoverAvailability: false });
   const policy = resolveNormalOpenClawUpdatePolicy(snapshot);
+  if (query.get("view") === "update-summary") {
+    return NextResponse.json(redactSecrets({
+      state: policy.state,
+      currentVersion: policy.currentVersion,
+      availableVersion: policy.nativeAvailableVersion,
+      channel: policy.effectiveChannel,
+      canReview: canManageUpdates && policy.canRunNormalUpdate,
+      reason: policy.reason
+    }), { headers: { "Cache-Control": "no-store" } });
+  }
+
   const confirmation = buildNativeDoctorConfirmation(snapshot);
   return NextResponse.json(redactSecrets({
     snapshot,

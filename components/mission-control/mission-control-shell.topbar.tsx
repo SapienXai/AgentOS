@@ -1,6 +1,6 @@
 "use client";
 
-import type { MutableRefObject } from "react";
+import { useId, type MutableRefObject } from "react";
 
 import { ArrowUpCircle, Gauge, MoonStar, Settings2, SunMedium } from "lucide-react";
 import { motion } from "motion/react";
@@ -51,6 +51,7 @@ export function CanvasTopBar({
   ...settingsPanelProps
 }: CanvasTopBarProps) {
   const { snapshot, surfaceTheme } = settingsPanelProps;
+  const settingsPanelId = useId();
   const { onOpenSetupWizard } = settingsPanelProps;
   const operatorRuntime = presentOperatorRuntime(snapshot, {
     connectionState: settingsPanelProps.connectionState
@@ -171,7 +172,8 @@ export function CanvasTopBar({
             type="button"
             aria-label="Open settings"
             aria-expanded={isSettingsOpen}
-            aria-haspopup="menu"
+            aria-controls={isSettingsOpen ? settingsPanelId : undefined}
+            data-runtime-settings-trigger
             onClick={onToggleSettings}
             className={settingsChromeButtonStyles}
           >
@@ -179,7 +181,7 @@ export function CanvasTopBar({
           </button>
         </div>
 
-        {isSettingsOpen ? <MissionControlShellSettingsPanel {...settingsPanelProps} /> : null}
+        {isSettingsOpen ? <MissionControlShellSettingsPanel {...settingsPanelProps} panelId={settingsPanelId} /> : null}
       </div>
     </div>
   );
@@ -187,7 +189,7 @@ export function CanvasTopBar({
 
 function settingsChromeButtonClassName(surfaceTheme: SurfaceTheme) {
   return cn(
-    "inline-flex h-8 w-8 items-center justify-center rounded-full border transition-[background-color,border-color,color,transform] duration-150 active:scale-[0.96]",
+    "inline-flex h-8 w-8 items-center justify-center rounded-full border transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96]",
     surfaceTheme === "light"
       ? "border-[#d0bcae] bg-[#efe5dc] text-[#7f6554] shadow-[inset_0_1px_0_rgba(255,255,255,0.55)] hover:bg-[#e7d9ce] hover:border-[#c8b09f] hover:text-[#5f4a3d] active:bg-[#ddcdbf]"
       : "border-white/12 bg-white/[0.08] text-slate-200 hover:bg-white/[0.12] hover:border-white/16 hover:text-slate-100 active:bg-white/[0.16]"

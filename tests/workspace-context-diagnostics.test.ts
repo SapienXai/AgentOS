@@ -5,6 +5,7 @@ import {
   buildWorkspaceContextDiagnosticIssues,
   buildWorkspaceContextDiagnostics
 } from "@/lib/openclaw/application/mission-control/workspace-context-diagnostics";
+import { isHistoricalWorkspaceContextIssue, countHealthAffectingOpenClawIssues } from "@/lib/openclaw/diagnostics/issue-classification";
 import type { OpenClawAgent, RuntimeRecord, TaskRecord, WorkspaceProject } from "@/lib/openclaw/types";
 
 test("workspace context diagnostics report missing runtime and task workspace links", () => {
@@ -54,7 +55,8 @@ test("historical workspace context findings stay visible without degrading activ
 
   assert.equal(report.hasActiveIssues, false);
   assert.equal(report.issues.length, 2);
-  assert.equal(report.issues.every((issue) => /0 active records/.test(issue)), true);
+  assert.equal(report.issues.every(isHistoricalWorkspaceContextIssue), true);
+  assert.equal(countHealthAffectingOpenClawIssues(report.issues, true), 0);
 });
 
 test("workspace context findings on queued work remain health-affecting", () => {
@@ -67,6 +69,8 @@ test("workspace context findings on queued work remain health-affecting", () => 
 
   assert.equal(report.hasActiveIssues, true);
   assert.match(report.issues[0], /1 active record/);
+  assert.equal(isHistoricalWorkspaceContextIssue(report.issues[0]), false);
+  assert.equal(countHealthAffectingOpenClawIssues(report.issues, true), 1);
 });
 
 test("workspace context findings on stalled work remain diagnostic without degrading live runtime health", () => {

@@ -3,9 +3,12 @@
 import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowDownToLine,
+  ArrowRight,
   CheckCircle2,
   KeyRound,
   LoaderCircle,
+  RotateCw,
   Plus,
   Settings2,
   SlidersHorizontal,
@@ -27,7 +30,7 @@ import type { GatewayNativeAuthStatus } from "@/lib/openclaw/gateway-auth";
 import { presentOperatorRuntime } from "@/lib/agentos/ui/operator-runtime-projection";
 import type { OpenClawCapabilityDiffReport } from "@/lib/openclaw/types";
 import { isOpenClawOnboardingModelReady } from "@/lib/openclaw/readiness";
-import { formatOpenClawProductUpdateStateLabel } from "@/lib/openclaw/update-presentation";
+import { formatNativeChannel, type NativeUpdateUserState } from "@/lib/openclaw/update-presentation";
 import { cn } from "@/lib/utils";
 
 type SurfaceTheme = "dark" | "light";
@@ -35,6 +38,15 @@ type SnapshotStreamState = "connecting" | "live" | "retrying";
 type UpdateRunState = "idle" | "running" | "success" | "error";
 type GatewayControlAction = "start" | "stop" | "restart" | "doctor";
 type OnboardingWizardStage = "system" | "models";
+
+type RuntimeUpdateSummary = {
+  state: NativeUpdateUserState;
+  currentVersion: string | null;
+  availableVersion: string | null;
+  channel: string | null;
+  canReview: boolean;
+  reason: string;
+};
 
 export type MissionControlShellSettingsPanelProps = {
   snapshot: MissionControlSnapshot;
@@ -79,22 +91,18 @@ export function MissionControlShellSettingsPanel({
   snapshot,
   surfaceTheme,
   connectionState,
+  panelId,
   onOpenSetupWizard,
   onOpenAddModels
-}: MissionControlShellSettingsPanelProps) {
+}: MissionControlShellSettingsPanelProps & { panelId: string }) {
+  const [update, setUpdate] = useState<RuntimeUpdateSummary | null>(null);
+  const [updateError, setUpdateError] = useState(false);
+  const [updateCheck, setUpdateCheck] = useState(0);
   const [gatewayAuthStatus, setGatewayAuthStatus] = useState<GatewayNativeAuthStatus | null>(null);
   const [gatewayAuthError, setGatewayAuthError] = useState<string | null>(null);
   const [isCheckingGatewayAuth, setIsCheckingGatewayAuth] = useState(false);
   const [isRepairingGatewayAccess, setIsRepairingGatewayAccess] = useState(false);
   const isOpenClawReady = isOpenClawOnboardingModelReady(snapshot);
-  const certifiedVersion = snapshot.diagnostics.updateCompatibility?.recommendedVersion;
-  const productUpdate = snapshot.diagnostics.updateProductState;
-  const updateIsFallback = productUpdate?.availabilitySource === "openclaw-cli-fallback";
-  const updateSummary = productUpdate
-    ? productUpdate.availableVersion && productUpdate.state !== "up-to-date"
-      ? `${formatOpenClawProductUpdateStateLabel(productUpdate.state)}: v${productUpdate.availableVersion}`
-      : formatOpenClawProductUpdateStateLabel(productUpdate.state)
-    : "Native status on Updates";
   const defaultModel =
     snapshot.diagnostics.modelReadiness.resolvedDefaultModel ||
     snapshot.diagnostics.modelReadiness.defaultModel ||
@@ -105,6 +113,21 @@ export function MissionControlShellSettingsPanel({
       (gatewayAuthStatus.native.kind === "auth" || gatewayAuthStatus.native.kind === "scope-limited")
   );
   const operatorRuntime = presentOperatorRuntime(snapshot, { connectionState });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = updateCheck ? "view=update-summary&probe=1" : "view=update-summary";
+    void fetch(`/api/openclaw/native-doctor?${query}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Update status unavailable");
+        const next = await response.json() as RuntimeUpdateSummary;
+        if (!controller.signal.aborted) setUpdate(next);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUpdateError(true);
+      });
+    return () => controller.abort();
+  }, [updateCheck]);
 
   const refreshGatewayAuthStatus = useCallback(async () => {
     setIsCheckingGatewayAuth(true);
@@ -151,77 +174,32 @@ export function MissionControlShellSettingsPanel({
   };
 
   return (
-    <div
-      role="menu"
-      aria-label="System menu"
+    <section
+      id={panelId}
+      aria-label="Runtime settings"
       className={cn(
-        "absolute right-0 top-14 z-50 w-[336px] overflow-hidden rounded-[24px] border p-3 shadow-[0_24px_68px_rgba(40,28,20,0.22)] backdrop-blur-2xl",
+        "absolute right-0 top-14 z-50 w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-7rem)] overflow-y-auto overscroll-contain rounded-[24px] border p-4 shadow-[0_24px_68px_rgba(40,28,20,0.22)] backdrop-blur-2xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-150",
         surfaceTheme === "light"
           ? "border-[#dfcfc2] bg-[#fffaf3]/96 text-[#2b211c]"
-          : "border-white/[0.10] bg-[#08101c]/98 text-slate-100 shadow-[0_28px_80px_rgba(0,0,0,0.48)]"
+          : "border-white/[0.10] bg-[#0c131e]/98 text-slate-100 shadow-[0_28px_80px_rgba(0,0,0,0.48)]"
       )}
     >
-      <div className={cn("rounded-[20px] border p-3.5", menuPanelClassName(surfaceTheme))}>
-        <div className="flex items-center justify-between gap-2.5">
-          <div>
-            <p className={cn("text-[9px] uppercase tracking-[0.22em]", mutedTextClassName(surfaceTheme))}>
-              OpenClaw
-            </p>
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span className="font-display text-[1rem]">{operatorRuntime.stateLabel}</span>
-              <OperatorTruthBadge projection={operatorRuntime} surfaceTheme={surfaceTheme} compact />
-            </div>
-          </div>
-          <div className="text-right">
-            <p className={cn("text-[9px] uppercase tracking-[0.2em]", mutedTextClassName(surfaceTheme))}>
-              Version
-            </p>
-            <p className="mt-0.5 font-mono text-[11px]">v{snapshot.diagnostics.version || "unknown"}</p>
-          </div>
-        </div>
-
-        <div className={cn("mt-3 rounded-[18px] border p-3", insetPanelClassName(surfaceTheme))}>
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <p className={cn("shrink-0 text-[9px] uppercase tracking-[0.18em]", mutedTextClassName(surfaceTheme))}>
-                Updates
-              </p>
-              <p className={cn("truncate text-right text-[9px] uppercase tracking-[0.14em]", mutedTextClassName(surfaceTheme))}>
-                {snapshot.diagnostics.updateChannel || "Channel unknown"}
-              </p>
-            </div>
-            <p className="mt-1 truncate text-[13px]">{updateSummary}</p>
-            <p className={cn("mt-1 text-[11px] leading-4", mutedTextClassName(surfaceTheme))}>
-              {snapshot.diagnostics.version ? `v${snapshot.diagnostics.version}` : "Version unknown"}
-              {productUpdate?.availableVersion && productUpdate.state !== "up-to-date"
-                ? ` · ${updateIsFallback ? "Latest reported" : "Target"} v${productUpdate.availableVersion}`
-                : certifiedVersion
-                  ? ` · AgentOS certified version v${certifiedVersion}`
-                  : " · AgentOS certification unavailable"}
-            </p>
-            {updateIsFallback ? (
-              <p className={cn("mt-1 text-[10px] leading-4", mutedTextClassName(surfaceTheme))}>
-                Review and install this release on Updates.
-              </p>
-            ) : null}
-            <div className="mt-2">
-              <Button asChild type="button" size="sm" variant="secondary" className={cn("w-full px-2 text-[10px]", quickButtonClassName(surfaceTheme))}>
-                <Link href="/updates">Manage updates <span aria-hidden="true">→</span></Link>
-              </Button>
-            </div>
-          </div>
-        </div>
+      <div className="mb-3.5 flex items-center justify-between gap-2">
+        <h2 className="font-display text-base font-semibold tracking-tight">Runtime settings</h2>
+        <OperatorTruthBadge projection={operatorRuntime} surfaceTheme={surfaceTheme} compact />
       </div>
 
-      <p className={cn("mt-2 px-1 text-[10px] leading-4", mutedTextClassName(surfaceTheme))}>
-        Runtime configuration stays here. Updates are managed from the canonical Updates page.
-      </p>
+      <RuntimeUpdateItem update={update} failed={updateError} surfaceTheme={surfaceTheme} onRetry={() => {
+        setUpdate(null);
+        setUpdateError(false);
+        setUpdateCheck((check) => check + 1);
+      }} />
 
-      <div className="mt-2.5 grid gap-1.5">
+      <div className={cn("mt-3 grid divide-y rounded-xl border px-2", menuPanelClassName(surfaceTheme), surfaceTheme === "light" ? "divide-[#e6d7c9]" : "divide-white/[0.08]")}>
         <QuickRow
           surfaceTheme={surfaceTheme}
           icon={<SlidersHorizontal className="h-3.5 w-3.5" />}
-          label="OpenClaw global default"
+          label="Default model"
           value={defaultModel}
           wrapValue
           action={
@@ -232,7 +210,7 @@ export function MissionControlShellSettingsPanel({
               onClick={() => onOpenAddModels(null)}
               className={quickButtonClassName(surfaceTheme)}
             >
-              <Plus className="h-3 w-3" />
+              <Plus aria-hidden="true" className="h-3 w-3" />
               Models
             </Button>
           }
@@ -321,6 +299,84 @@ export function MissionControlShellSettingsPanel({
           </Link>
         </Button>
       </div>
+    </section>
+  );
+}
+
+function RuntimeUpdateItem({ update, failed, surfaceTheme, onRetry }: {
+  update: RuntimeUpdateSummary | null;
+  failed: boolean;
+  surfaceTheme: SurfaceTheme;
+  onRetry: () => void;
+}) {
+  const checking = !update && !failed;
+  const running = update?.state === "running";
+  const available = (update?.state === "available-uncertified" || update?.state === "available-certified" || update?.state === "held") &&
+    Boolean(update.availableVersion);
+  const current = update?.state === "up-to-date" && Boolean(update.currentVersion);
+  const title = checking ? "Checking for updates…" : running ? "Update in progress"
+    : available ? "Update available" : current ? "OpenClaw is up to date" : "Update status unavailable";
+  const detail = checking || current || running || available ? null
+    : update?.reason || "Couldn’t reach OpenClaw. Try checking again.";
+  const channel = update?.channel ? formatNativeChannel(update.channel) : null;
+  const action = running ? "View progress" : available ? update?.canReview ? "Review update" : "View update"
+    : current ? "Manage updates" : "Open Updates";
+  const Icon = checking || running ? LoaderCircle : current ? CheckCircle2 : ArrowDownToLine;
+
+  return (
+    <div className={cn(
+      "rounded-2xl border p-3.5",
+      available ? "border-[hsl(var(--agentos-operational-accent)/0.32)] bg-[linear-gradient(140deg,hsl(var(--agentos-operational-accent)/0.13),hsl(var(--agentos-operational-accent)/0.035))]"
+        : menuPanelClassName(surfaceTheme)
+    )}>
+      <div className="flex min-w-0 items-start gap-3">
+        <span aria-hidden="true" className={cn(
+          "grid size-9 shrink-0 place-items-center rounded-xl",
+          available ? "bg-[hsl(var(--agentos-operational-accent)/0.16)] text-[hsl(var(--agentos-operational-accent))]"
+            : surfaceTheme === "light" ? "bg-black/5 text-[#685449]" : "bg-white/[0.07] text-slate-300"
+        )}>
+          <Icon className={cn("size-[18px]", (checking || running) && "motion-safe:animate-spin")} />
+        </span>
+        <div className="min-w-0 flex-1" role="status" aria-atomic="true">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+            <p className={cn("text-xs font-medium", mutedTextClassName(surfaceTheme))}>OpenClaw updates</p>
+            {channel && <span className={cn("text-[11px]", mutedTextClassName(surfaceTheme))}>{channel}</span>}
+          </div>
+          <p className="mt-0.5 text-base font-semibold leading-tight tracking-tight">{title}</p>
+          {detail && <p className={cn("mt-1 break-words text-xs leading-4", mutedTextClassName(surfaceTheme))}>{detail}</p>}
+        </div>
+      </div>
+
+      {update?.currentVersion && (
+        <div className={cn("mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums", mutedTextClassName(surfaceTheme))}>
+          <span><span className="sr-only">Running version </span>v{update.currentVersion}</span>
+          {available && <>
+            <ArrowRight aria-hidden="true" className="size-3.5" />
+            <span className="font-semibold text-foreground"><span className="sr-only">Available version </span>v{update.availableVersion}</span>
+          </>}
+        </div>
+      )}
+
+      {!checking && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link href="/updates" className={cn(
+            "group inline-flex min-h-10 flex-1 items-center justify-between gap-2 rounded-xl border px-3 text-xs font-semibold outline-none transition-[background-color,filter] focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+            available ? cn(
+              "border-transparent bg-[hsl(var(--agentos-operational-accent))]",
+              surfaceTheme === "light" ? "text-white hover:brightness-95" : "text-slate-950 hover:brightness-110"
+            ) : surfaceTheme === "light" ? "border-black/10 hover:bg-black/5" : "border-white/10 hover:bg-white/[0.08]"
+          )}>
+            {action}
+            <ArrowRight aria-hidden="true" className="size-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
+          </Link>
+          {!running && !available && !current && (
+            <Button type="button" variant="ghost" size="sm" onClick={onRetry} className="min-h-10 gap-1.5 rounded-xl px-2 text-xs">
+              <RotateCw aria-hidden="true" className="size-3.5" />
+              Check again
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -330,7 +386,6 @@ function QuickRow({
   icon,
   label,
   value,
-  detail,
   action,
   wrapValue = false
 }: {
@@ -338,12 +393,11 @@ function QuickRow({
   icon: ReactNode;
   label: string;
   value: string;
-  detail?: string;
   action?: ReactNode;
   wrapValue?: boolean;
 }) {
   return (
-    <div className={cn("flex items-center gap-3 rounded-[20px] border p-3", menuPanelClassName(surfaceTheme))}>
+    <div className="flex min-h-16 items-center gap-2.5 px-1.5 py-2">
       <span
         className={cn(
           "flex h-9 w-9 shrink-0 items-center justify-center rounded-full border",
@@ -355,21 +409,16 @@ function QuickRow({
         {icon}
       </span>
       <div className="min-w-0 flex-1">
-        <p className={cn("text-[10px] uppercase tracking-[0.18em]", mutedTextClassName(surfaceTheme))}>{label}</p>
+        <p className={cn("text-xs font-medium", mutedTextClassName(surfaceTheme))}>{label}</p>
         <p
           className={cn(
-            "mt-1 text-sm font-medium",
+            "mt-0.5 text-xs font-semibold",
             wrapValue ? "break-words leading-4" : "truncate"
           )}
           title={value}
         >
           {value}
         </p>
-        {detail ? (
-          <p className={cn("mt-0.5", wrapValue ? "break-words text-[11px] leading-4" : "truncate text-xs", mutedTextClassName(surfaceTheme))}>
-            {detail}
-          </p>
-        ) : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </div>
@@ -397,14 +446,8 @@ function menuPanelClassName(surfaceTheme: SurfaceTheme) {
     : "border-white/[0.08] bg-[#0d1624]/96";
 }
 
-function insetPanelClassName(surfaceTheme: SurfaceTheme) {
-  return surfaceTheme === "light"
-    ? "border-[#eadbcf] bg-[#f9f1e8]/80"
-    : "border-white/[0.08] bg-[#101a2a]/92";
-}
-
 function mutedTextClassName(surfaceTheme: SurfaceTheme) {
-  return surfaceTheme === "light" ? "text-[#8c7564]" : "text-slate-400";
+  return surfaceTheme === "light" ? "text-[#756153]" : "text-slate-400";
 }
 
 function dividerClassName(surfaceTheme: SurfaceTheme) {

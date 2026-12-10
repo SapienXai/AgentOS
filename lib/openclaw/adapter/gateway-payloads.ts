@@ -1,5 +1,8 @@
 import "server-only";
 
+import { normalizeClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
+import { createDeferredPayloadResult } from "@/lib/openclaw/client/payload-cache";
+
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import type {
   GatewayStatusPayload,
@@ -105,6 +108,8 @@ export async function settleTaskListPayloadFromOpenClaw(
       value
     };
   } catch (error) {
+    // The task ledger is optional. Keep sessions and the local runtime history available.
+    if (normalizeClientError(error).kind === "unsupported") return createDeferredPayloadResult();
     return {
       status: "rejected",
       reason: error

@@ -2102,6 +2102,10 @@ export function MissionControlShell({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        const settings = settingsRef.current;
+        if (settings?.contains(document.activeElement)) {
+          settings.querySelector<HTMLButtonElement>("[data-runtime-settings-trigger]")?.focus();
+        }
         setIsSettingsOpen(false);
       }
     };

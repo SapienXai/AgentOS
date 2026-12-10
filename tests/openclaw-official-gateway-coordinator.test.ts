@@ -77,6 +77,23 @@ test("official-backed domain client preserves representative reads and identity"
   }
 });
 
+test("official transport does not call an unadvertised optional tasks.list RPC", async () => {
+  const harness = await OfficialGatewayHarness.create({
+    methods: ["sessions.list"],
+    routes: { "sessions.list": ({ respond }) => respond({ sessions: [] }) }
+  });
+  const client = createOfficialBackedOpenClawGatewayClient({ url: harness.url, token: "optional-task-test" });
+  try {
+    await assert.rejects(client.listTasks(), /does not advertise tasks.list/);
+    assert.equal(countRequests(harness, "tasks.list"), 0);
+    assert.equal(client.getDiagnostics().fallbackCounts["tasks.list"], undefined);
+    assert.deepEqual((await client.listSessions()).sessions, []);
+  } finally {
+    client.close();
+    await harness.close();
+  }
+});
+
 test("official-backed domain path preserves AgentOS read-policy semantics", async () => {
   let now = 1_000;
   let readCount = 0;
