@@ -57,24 +57,16 @@ export function resolveEffectiveOpenClawCompatibilityManifest(input: {
   }
   for (const entry of overrideManifest.versions) {
     const version = normalizeVersion(entry.version);
-    if (version && entries.get(version)?.status !== "blocked") {
-      // An operator decision can refine compatibility but cannot clear a shipped block.
+    if (version && entry.status !== "certified" && entries.get(version)?.status !== "blocked") {
+      // Local evidence may restrict runtime compatibility.
       entries.set(version, { ...entry, version });
     }
   }
 
-  const localRecommendedVersion = normalizeVersion(localManifest.recommendedVersion);
-  const overrideCandidate = normalizeVersion(overrideManifest.recommendedVersion);
-  const overrideRecommendedVersion = overrideCandidate && entries.get(overrideCandidate)?.status !== "blocked"
-    ? overrideCandidate
-    : null;
-  const recommendedVersion = maxVersion(localRecommendedVersion, overrideRecommendedVersion)
-    ?? localManifest.recommendedVersion;
-
   return {
     schemaVersion: 1,
     source: "override",
-    recommendedVersion,
+    recommendedVersion: localManifest.recommendedVersion,
     minRequiredAgentOsVersion: maxVersion(
       normalizeVersion(localManifest.minRequiredAgentOsVersion),
       normalizeVersion(overrideManifest.minRequiredAgentOsVersion)

@@ -90,11 +90,16 @@ export function normalizeRuntimeStartedBy(
 }
 
 export function resolveOpenClawCompatibilityExit(input: {
-  report: Pick<OpenClawCompatibilityReport, "status" | "target">;
+  report: Pick<OpenClawCompatibilityReport, "status" | "target"> & Partial<Pick<OpenClawCompatibilityReport, "summary">>;
+  failOnContractFailure?: boolean;
   failOnIncompatible: boolean;
   failOnDegraded: boolean;
   allowDegraded: boolean;
 }) {
+  if (input.failOnContractFailure && input.report.summary?.failedOperationCount !== 0) {
+    return { exitCode: 1, reason: "A required OpenClaw contract probe failed or did not report its result." };
+  }
+
   if (input.report.status === "incompatible" && input.failOnIncompatible) {
     return {
       exitCode: 1,

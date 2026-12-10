@@ -212,3 +212,14 @@ test("certification freshness fails when final certification is blocked", () => 
   assert.equal(result.ok, false);
   assert.equal(result.status, "certification-failed");
 });
+
+test("development quality and Mission Control smoke remain independent from production freshness", async () => {
+  const development = await readFile(".github/workflows/ci.yml", "utf8");
+  const production = await readFile(".github/workflows/production-certification.yml", "utf8");
+  assert.doesNotMatch(development, /check:certification-freshness|check:production-release/);
+  assert.match(development, /pnpm audit --prod --audit-level high/);
+  assert.match(development, /--target simulated-stable --fail-on-contract-failure/);
+  assert.match(development, /mission-control-browser-smoke:[\s\S]*needs: quality-gates[\s\S]*pnpm smoke:mission-control/);
+  assert.match(production, /pnpm check:certification-freshness/);
+  assert.doesNotMatch(production, /continue-on-error/);
+});

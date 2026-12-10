@@ -1,3 +1,4 @@
+import { openClawRuntimeAuditBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { createHash } from "node:crypto";
 
 import {
@@ -106,7 +107,8 @@ export function buildOpenClawCompatibilityIntake(input: {
     lifecycle: buildReleaseLifecycle({
       identity: input.identity,
       contractDiff: input.contractDiff,
-      runtimeAudit
+      securityBlocker: openClawRuntimeAuditBlocker(input.identity, runtimeAudit, Date.parse(input.generatedAt ?? new Date().toISOString())),
+      manifestBlocked: manifestStatus.status === "blocked"
     }),
     impact,
     certification: {
@@ -125,7 +127,10 @@ export function buildOpenClawCompatibilityIntake(input: {
   const { generatedAt, ...fingerprintBase } = base;
   void generatedAt;
   const intakeHash = createHash("sha256")
-    .update(stableStringify(fingerprintBase))
+    .update(stableStringify({
+      ...fingerprintBase,
+      runtimeAudit: runtimeAudit.status === "unavailable" ? runtimeAudit : { ...runtimeAudit, auditedAt: undefined }
+    }))
     .digest("hex");
   return { ...base, intakeHash };
 }
@@ -133,26 +138,28 @@ export function buildOpenClawCompatibilityIntake(input: {
 function buildReleaseLifecycle(input: {
   identity: OpenClawReleaseIdentity;
   contractDiff: OpenClawReleaseContractDiff;
-  runtimeAudit: OpenClawRuntimeAudit;
+  securityBlocker: string | null;
+  manifestBlocked: boolean;
 }): OpenClawReleaseLifecycle {
   const certificationBlocked = input.identity.status !== "verified" ||
     input.contractDiff.source === "unavailable" ||
     input.contractDiff.evidenceGaps.length > 0;
 
-  const securityBlocked = input.runtimeAudit.status !== "no-high-or-critical-findings";
   return {
     currentStage: "certification",
     nonMutating: true,
     stages: [
       { id: "discovered", label: "Discovered", status: "complete", evidence: ["Selected from official upstream release discovery."] },
       { id: "intake", label: "Intake", status: "complete", evidence: ["Structured compatibility intake generated."] },
-      { id: "audit", label: "Audit", status: "complete", evidence: ["Release identity and contract diff evidence captured."] },
+      { id: "audit", label: "Audit", status: input.securityBlocker ? "blocked" : "complete", evidence: [input.securityBlocker ?? "Official package and dependency audit verified."] },
       {
         id: "certification",
         label: "Certification",
-        status: certificationBlocked || securityBlocked ? "blocked" : "pending",
-        evidence: securityBlocked
-          ? ["Certification requires complete production dependency audit evidence with no unresolved high or critical findings."]
+        status: certificationBlocked || input.securityBlocker || input.manifestBlocked ? "blocked" : "pending",
+        evidence: input.securityBlocker
+          ? [input.securityBlocker]
+          : input.manifestBlocked
+          ? ["The shipped security block requires a reviewed policy transition."]
           : certificationBlocked
           ? ["Certification is blocked until identity and contract evidence is complete."]
           : input.contractDiff.status === "unknown"

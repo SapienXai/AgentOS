@@ -50,20 +50,14 @@ jobs:
       - name: Run workspace creation certification
         run: pnpm test -- tests/workspace-creation-run.test.ts tests/workspace-provisioning-executable.test.ts tests/workspace-create-experience.test.ts tests/workspace-freshness.test.ts tests/workspace-creation-production-certification.test.ts
 
-      - name: Run simulated OpenClaw compatibility
-        run: pnpm openclaw:compat -- --target simulated-stable --json-only
+      - name: Run required stable compatibility checks
+        run: pnpm openclaw:compat -- --target simulated-stable --fail-on-contract-failure --json-only
 
       - name: Run build
         run: pnpm build
 
       - name: Run release consistency check
         run: pnpm check:release
-
-      # Keep ordinary quality signal visible even when historical certification
-      # evidence is stale. Freshness remains a required failure before merge.
-      - name: Check OpenClaw certification freshness
-        if: always()
-        run: pnpm check:certification-freshness
 
   openclaw-compatibility:
     runs-on: ubuntu-latest
@@ -94,7 +88,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run OpenClaw compatibility report
-        run: pnpm openclaw:compat -- --target ${{ matrix.target }} --json-output .compat/openclaw-${{ matrix.channel }}.json
+        run: pnpm openclaw:compat -- --target ${{ matrix.target }} --fail-on-contract-failure --json-output .compat/openclaw-${{ matrix.channel }}.json
 
       - uses: actions/upload-artifact@v6
         if: always()

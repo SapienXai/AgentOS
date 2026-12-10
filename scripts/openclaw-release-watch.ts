@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import {
   LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST
 } from "@/lib/openclaw/update-compatibility";
-import { getOpenClawManifestStatus } from "@/lib/openclaw/upstream/impact-classifier";
+import { openClawRuntimeAuditBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import {
   OPENCLAW_FINAL_CERTIFICATION_PHASE,
   OPENCLAW_NATIVE_CONTRACT_VERSION,
@@ -25,7 +25,6 @@ import type {
   OpenClawCertifiedEvidenceLookup,
   OpenClawCompatibilityIntake,
   OpenClawProductionConfigPin,
-  OpenClawReleaseCandidate,
   OpenClawReleaseReconciliation
 } from "@/lib/openclaw/upstream/types";
 import { verifyOfficialOpenClawRelease } from "@/lib/openclaw/upstream/release-identity";
@@ -116,16 +115,11 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
     return { status: "discovery-failed", discovery, intakes: [], productionConfig, message: discovery.error ?? "Official discovery failed." };
   }
 
-  const releasesForIntake = selectOpenClawReleasesForIntake(discovery.releases, compatibilityManifest);
+  const releasesForIntake = discovery.releases;
   if (releasesForIntake.length === 0) {
-    if (!discovery.latestStableVersion) {
-      const message = "No stable OpenClaw release was confirmed across npm and GitHub.";
-      await writeWatcherSummary(buildWatcherSummary({ discovery, intakes: [], message, productionConfig }), options);
-      return { status: "discovery-failed", discovery, intakes: [], productionConfig, message };
-    }
-    const message = "The current baseline covers the latest jointly published stable release.";
+    const message = "No requested OpenClaw release was confirmed for intake.";
     await writeWatcherSummary(buildWatcherSummary({ discovery, intakes: [], message, productionConfig }), options);
-    return { status: "current", discovery, intakes: [], productionConfig, message };
+    return { status: "discovery-failed", discovery, intakes: [], productionConfig, message };
   }
 
   const outputDir = options.outputDir ?? path.join(process.cwd(), ".openclaw-release-intake");
@@ -182,7 +176,7 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
     const issuePath = await writeTextArtifact(outputDir, `openclaw-${release.version}-issue.md`, renderOpenClawCompatibilityIssue(intake));
     let issueAction = "not-requested";
     let issueMetadataStatus: OpenClawReleaseWatchResult["intakes"][number]["issueMetadataStatus"] = "not-requested";
-    if (reconciliation.status === "blocked") {
+    if (reconciliation.identityStatus === "mismatch" || certifiedEvidence.status === "invalid") {
       issueAction = reconciliation.identityStatus === "mismatch" ? "identity-mismatch" : "certification-evidence-invalid";
       if (reconciliation.identityStatus === "mismatch") issueMetadataStatus = "identity-mismatch";
     } else if (issueClient) {
@@ -207,11 +201,7 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
       issueMetadataStatus
     });
     if (
-      reconciliation.status === "blocked" ||
-      intake.runtimeAudit.status !== "no-high-or-critical-findings" ||
-      intake.identity.status !== "verified" ||
-      intake.contractDiff.source === "unavailable" ||
-      intake.contractDiff.evidenceGaps.length > 0
+      reconciliation.status === "blocked"
     ) {
       blockedIntakeCount += 1;
     }
@@ -231,13 +221,6 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
     : `Generated ${intakes.length} OpenClaw compatibility intake(s).`;
   await writeWatcherSummary(buildWatcherSummary({ discovery, intakes, message, productionConfig }), options);
   return { status, discovery, intakes, productionConfig, message };
-}
-
-export function selectOpenClawReleasesForIntake(
-  releases: OpenClawReleaseCandidate[],
-  manifest: OpenClawCompatibilityManifest
-) {
-  return releases.filter((release) => getOpenClawManifestStatus({ manifest, version: release.version }).status !== "certified");
 }
 
 export async function loadOpenClawCertifiedEvidence(input: {
@@ -361,7 +344,9 @@ export function reconcileOpenClawReleaseEvidence(input: {
   certifiedEvidence: OpenClawCertifiedEvidenceLookup;
   productionConfig: OpenClawProductionConfigPin;
 }): OpenClawReleaseReconciliation {
-  const reasons: string[] = [];
+  const securityBlocker = openClawRuntimeAuditBlocker(input.intake.identity, input.intake.runtimeAudit, Date.parse(input.intake.generatedAt));
+  const reasons: string[] = securityBlocker ? [securityBlocker] : [];
+  const intakeBlocked = input.intake.lifecycle.stages.some(({ id, status }) => id === "certification" && status === "blocked");
   let identityStatus: OpenClawReleaseReconciliation["identityStatus"] = "unavailable";
   if (input.certifiedEvidence.status !== "found" || !input.certifiedEvidence.evidence) {
     reasons.push(input.certifiedEvidence.reason);
@@ -399,7 +384,7 @@ export function reconcileOpenClawReleaseEvidence(input: {
   }
 
   return {
-    status: identityStatus === "mismatch" || input.certifiedEvidence.status === "invalid" ? "blocked" : "reviewable",
+    status: intakeBlocked || identityStatus === "mismatch" || input.certifiedEvidence.status === "invalid" ? "blocked" : "reviewable",
     identityStatus,
     certifiedEvidenceStatus: input.certifiedEvidence.status,
     productionConfigStatus,

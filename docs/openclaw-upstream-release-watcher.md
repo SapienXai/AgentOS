@@ -27,23 +27,13 @@ The watcher reads only official OpenClaw sources:
 The community stability service is deliberately not imported by the watcher.
 It remains an advisory runtime/UI source only.
 
-Scheduled runs select stable OpenClaw releases newer than the current
-`OPENCLAW_RECOMMENDED_VERSION`. Known `alpha`, `beta`, `rc`, `canary`,
-`nightly`, `dev`, `next`, and `preview` suffixes are ignored by default.
-Manual dispatch can provide one validated exact target and opt into prerelease
-inspection. Versions are parsed numerically, so `2026.9.10` sorts after
-`2026.9.2`.
-
-The watcher processes the newest 50 releases per scheduled run in ascending order.
-Each target gets its own intake and is compared sequentially. The first comparison
-starts at the current recommended version. An oversized backlog is reported as
-incomplete while the newest release remains visible. A manual exact target can
-review a version outside that window. Exact targets newer than the native contract
-are compared against that contract.
+Scheduled runs audit the newest stable release jointly published on npm and
+GitHub, including one previously certified in the shipped manifest. A manual
+dispatch can review one exact release and opt into prerelease diagnostics.
 
 ## Identity and evidence
 
-Follow the [Single Certified Runtime policy](openclaw-single-certified-runtime.md). For each candidate the watcher verifies the official npm package before installing it with lifecycle scripts disabled in a private disposable directory. It binds the production audit to the npm integrity and lockfile SHA-256. High or critical findings and missing audit evidence block the candidate. The tracked intake keeps package and distinct advisory counts in addition to the contract diff. The workflow records the blocker without changing runtime pins, approvals, or the existing main CI gate.
+Follow the [Single Certified Runtime policy](openclaw-single-certified-runtime.md). For each candidate the watcher verifies the official npm package before installing it with lifecycle scripts disabled in a private disposable directory. It binds the production audit to the npm integrity and lockfile SHA-256, platform and scan time. High or critical findings and missing audit evidence block the candidate. The tracked intake keeps package and distinct advisory counts in addition to the contract diff. The workflow records the blocker without changing runtime pins, approvals, or the existing main CI gate.
 
 An intake verifies the exact package version and npm integrity, GitHub release
 tag, resolved Git commit, publication metadata, and protocol/client package
@@ -96,14 +86,12 @@ and shared-Gateway trust review; update evidence requires Native Doctor,
 durable lifecycle, reconnect, and target verification; config/default changes
 require fresh-baseline and migration checks.
 
-The intake always has certification status `not-certified`. That means the
-watcher has not certified or promoted the exact version; it does not decide
-whether a user may use OpenClaw's native updater. Normal update eligibility is
-recomputed from fresh Gateway status, authorization, safety preflight, explicit
-manifest blockers, AgentOS requirements, and confirmation. An exact stable
-target absent from the manifest is not yet verified, not automatically denied.
-Version ordering never infers certification. A closed issue is not a
-certification decision.
+The intake always has certification status `not-certified`. A complete, clean
+audit and contract comparison hand off to human certification review. Blocking
+findings and incomplete evidence remain visible on the review issue. Identity
+mismatches stop issue reconciliation. A reviewed production approval is required
+to change runtime policy and pins. The watcher never closes an issue or
+publishes, deploys or changes the runtime.
 
 ## Artifacts and issues
 

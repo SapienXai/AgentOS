@@ -1,10 +1,10 @@
+import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { NextResponse } from "next/server";
 import path from "node:path";
 import { z } from "zod";
 
 import { clearMissionControlCaches, getMissionControlSnapshot } from "@/lib/agentos/control-plane";
 import {
-  assertExecutableOpenClawBinary,
   createDefaultOpenClawBinarySelection,
   readOpenClawBinarySelection,
   resolveGlobalOpenClawBinaryPath,
@@ -49,7 +49,13 @@ export async function PATCH(request: Request) {
     const input = openClawBinarySelectionSchema.parse(await request.json());
     const nextSelection = await resolveSelection(input);
 
-    await writeOpenClawBinarySelection(nextSelection);
+    const currentSelection = await readOpenClawBinarySelection();
+    if (currentSelection.mode !== nextSelection.mode || currentSelection.path !== nextSelection.path) {
+      // A local executable path does not identify a certified package or deployment artifact.
+      const error = openClawRuntimePromotionBlocker({ version: "" });
+      if (error) return NextResponse.json({ error }, { status: 409 });
+      await writeOpenClawBinarySelection(nextSelection);
+    }
     resetOpenClawBinCache();
     clearMissionControlCaches();
 
@@ -78,7 +84,6 @@ async function resolveSelection(
 
   if (input.mode === "local-prefix") {
     const binPath = getOpenClawLocalPrefixBinPath();
-    await assertExecutableOpenClawBinary(binPath);
 
     return {
       mode: "local-prefix" as const,
@@ -91,7 +96,6 @@ async function resolveSelection(
 
   if (input.mode === "global-path") {
     const binPath = await resolveGlobalOpenClawBinaryPath();
-    await assertExecutableOpenClawBinary(binPath);
 
     return {
       mode: "global-path" as const,
@@ -103,7 +107,6 @@ async function resolveSelection(
   }
 
   const binPath = normalizeCustomPath(input.path);
-  await assertExecutableOpenClawBinary(binPath);
 
   return {
     mode: "custom" as const,

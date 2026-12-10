@@ -137,19 +137,16 @@ export async function discoverOfficialOpenClawReleases(input: {
       readNpmReleaseIndex({ fetchImpl, githubToken: input.githubToken }),
       readGitHubReleaseIndex({ fetchImpl, githubToken: input.githubToken })
     ]);
-    const candidates = mergeReleaseCandidates(npm, github, {
-      currentRecommendedVersion,
-      targetVersion,
-      includePrerelease
-    });
     const latestStableOnly = input.latestStableOnly === true && !targetVersion;
     const stableVersions = latestStableOnly
       ? github.versions.filter((version) => npm.metadata.has(version))
       : [...new Set([...npm.versions, ...github.versions])];
     const latestStableVersion = stableVersions.filter(isStableOpenClawRelease).sort(compareOpenClawReleaseVersions).at(-1) ?? null;
-    const selected = latestStableOnly
-      ? candidates.filter((candidate) => candidate.version === latestStableVersion)
-      : candidates;
+    const selected = latestStableOnly && !latestStableVersion ? [] : mergeReleaseCandidates(npm, github, {
+      currentRecommendedVersion,
+      targetVersion: latestStableOnly ? latestStableVersion : targetVersion,
+      includePrerelease
+    });
     const bounded = selected.slice(-maxReleases);
 
     return {

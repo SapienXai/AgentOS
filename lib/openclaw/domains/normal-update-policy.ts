@@ -1,3 +1,4 @@
+import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import type { NativeDoctorSnapshot } from "@/lib/openclaw/application/native-doctor-service";
 import {
   LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST,
@@ -171,14 +172,11 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
     input.snapshot.config.valid === true &&
     input.snapshot.config.application === "applied" &&
     input.snapshot.recovery.status === "healthy";
-  const targetCompatibilityAllowsNativeUpdate = Boolean(
-    agentOsDecision &&
-    agentOsDecision.status !== "blocked" &&
-    !agentOsDecision.requiresAgentOsUpdate
-  );
-  const canRunNormalUpdate = Boolean(
-    state === "available-certified" || state === "available-uncertified"
-  ) &&
+  // Gateway update.run resolves a mutable channel and cannot bind an audited artifact.
+  const promotionBlocker = nativeAvailableVersion
+    ? openClawRuntimePromotionBlocker({ version: nativeAvailableVersion, manifest })
+    : null;
+  const canRunNormalUpdate = state === "available-certified" &&
     input.snapshot.update.readStatus === "available" &&
     input.snapshot.update.status === "available" &&
     input.snapshot.update.updateAvailable === true &&
@@ -192,15 +190,19 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
     nativeAuthorizationAvailable &&
     nativeIdentityAvailable &&
     nativePreflightAvailable &&
-    targetCompatibilityAllowsNativeUpdate;
-  const productUpdate = resolveOpenClawProductUpdateState({
+    !promotionBlocker;
+  const projection = {
     nativeState: state,
     currentVersion,
     availableVersion,
     availabilitySource,
     agentOsDecision,
     normalNativeUpdateEligible: canRunNormalUpdate
-  });
+  };
+  const productUpdate = promotionBlocker && input.snapshot.update.status === "available" &&
+    !agentOsDecision?.requiresAgentOsUpdate
+    ? buildProductUpdateProjection(projection, "blocked", "view-compatibility", promotionBlocker)
+    : resolveOpenClawProductUpdateState(projection);
 
   return {
     agentOsVersion: normalizeVersion(input.agentOsVersion) ?? input.agentOsVersion,
@@ -214,7 +216,7 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
     state,
     productUpdate,
     canRunNormalUpdate,
-    requiresInformedConfirmation: Boolean(agentOsDecision && agentOsDecision.status !== "certified"),
+    requiresInformedConfirmation: false,
     canHoldUpdate: canHoldNativeUpdate(input.snapshot.update),
     reason: normalUpdatePolicyReason({
       state,
@@ -228,7 +230,8 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
       targetIsStableVersion,
       currentIsStableVersion,
       targetAdvancesRuntime,
-      availabilitySource
+      availabilitySource,
+      promotionBlocker
     })
   };
 }
@@ -258,10 +261,7 @@ export function guardNormalOpenClawUpdate(input: {
     if (!input.policy.nativeAuthorizationAvailable) return { allowed: false, code: "NATIVE_UPDATE_AUTHORIZATION_REQUIRED", status: 403, error: "OpenClaw did not confirm operator admin access for update.run." };
     if (!input.policy.nativeIdentityAvailable) return { allowed: false, code: "NATIVE_UPDATE_IDENTITY_UNAVAILABLE", status: 503, error: "The Gateway connection ID or reconnect generation cannot be bound to this update." };
     if (!input.policy.nativePreflightAvailable) return { allowed: false, code: "UPDATE_PREFLIGHT_UNAVAILABLE", status: 503, error: "OpenClaw health, configuration, or recovery state must be available and healthy before updating." };
-    return { allowed: false, code: "NATIVE_UPDATE_STATUS_UNAVAILABLE", status: 503, error: input.policy.reason };
-  }
-  if (input.policy.requiresInformedConfirmation && input.unverifiedAcknowledged !== true) {
-    return { allowed: false, code: "UPDATE_CONFIRMATION_REQUIRED", status: 409, error: "This release has not yet been verified by AgentOS. Confirm that you want to continue with OpenClaw's native update." };
+    return { allowed: false, code: "UPDATE_POLICY_BLOCKED", status: 409, error: input.policy.reason };
   }
   return { allowed: true };
 }
@@ -302,6 +302,7 @@ function normalUpdatePolicyReason(input: {
   currentIsStableVersion: boolean;
   targetAdvancesRuntime: boolean;
   availabilitySource: OpenClawProductUpdateAvailabilitySource;
+  promotionBlocker: string | null;
 }) {
   if (input.state === "unavailable") return input.update.readStatus === "forbidden" ? "OpenClaw update status requires operator admin access." : "The native OpenClaw update status method is unavailable.";
   if (input.state === "unknown") return "AgentOS could not verify the current native OpenClaw update state.";
@@ -318,8 +319,7 @@ function normalUpdatePolicyReason(input: {
   if (!input.nativeAuthorizationAvailable) return "OpenClaw operator admin authorization for update.run could not be verified.";
   if (!input.nativeIdentityAvailable) return "Gateway connection ID and reconnect generation cannot be bound to this update.";
   if (!input.nativePreflightAvailable) return "OpenClaw health, configuration, or recovery state is not ready for an update.";
-  if (input.decision?.status !== "certified") return `OpenClaw ${input.nativeAvailableVersion} is available. This release has not yet been verified by AgentOS.`;
-  return input.decision.reason;
+  return input.promotionBlocker ?? input.decision?.reason ?? "The runtime update could not be authorized.";
 }
 
 function buildAvailableProductUpdateProjection(

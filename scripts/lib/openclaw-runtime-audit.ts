@@ -91,6 +91,7 @@ export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity): P
     return {
       status: report.blockingPackages.length ? "blocked" : "no-high-or-critical-findings",
       packageIntegrity: identity.packageIntegrity,
+      auditedAt: new Date().toISOString(),
       lockSha256: createHash("sha256").update(lock).digest("hex"),
       platform: `${process.platform}/${process.arch}`,
       ...report

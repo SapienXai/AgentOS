@@ -30,8 +30,7 @@ import { classifyOpenClawReleaseImpact } from "@/lib/openclaw/upstream/impact-cl
 import {
   loadOpenClawCertifiedEvidence,
   reconcileOpenClawReleaseEvidence,
-  runOpenClawReleaseWatch,
-  selectOpenClawReleasesForIntake
+  runOpenClawReleaseWatch
 } from "@/scripts/openclaw-release-watch";
 import {
   getOpenClawFinalCertificationArtifactType,
@@ -512,11 +511,11 @@ test("intake JSON and issue output agree when identity is verified but contract 
   assert.match(issue, /Release-watch lifecycle/);
 });
 
-const passingRuntimeAudit: NonNullable<Parameters<typeof runOpenClawReleaseWatch>[0]>["auditRuntime"] =
-  async (identity) => ({
-    status: "no-high-or-critical-findings",
+const passingRuntimeAudit = async (identity: OpenClawReleaseIdentity) => ({
+    status: "no-high-or-critical-findings" as const,
     packageIntegrity: identity.packageIntegrity!,
     lockSha256: "a".repeat(64),
+    auditedAt: new Date().toISOString(),
     platform: "linux/x64",
     counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 },
     blockingPackages: [],
@@ -534,7 +533,6 @@ test("runner returns intake-blocked and writes incomplete evidence for an author
     outputDir,
     agentosCommit: repositoryHead,
     agentosVersion: "0.8.0",
-    now: () => new Date("2026-09-06T00:00:00.000Z"),
     fetchImpl: releaseWatchIncompleteContractFetch("2026.9.5")
   });
 
@@ -560,7 +558,6 @@ test("runner keeps fully parsed unknown policies reviewable and not certified", 
     outputDir,
     agentosCommit: repositoryHead,
     agentosVersion: "0.8.0",
-    now: () => new Date("2026-09-06T00:00:00.000Z"),
     fetchImpl: releaseWatchUnknownPolicyFetch("2026.9.5")
   });
 
@@ -584,6 +581,11 @@ test("watcher blocks a vulnerable, missing, or wrong-package runtime audit", asy
         targetVersion: "2026.9.5",
         recommendedVersion: "2026.9.3",
         forceRefresh: true,
+        compatibilityManifest: {
+          ...LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST,
+          recommendedVersion: "2026.9.5",
+          versions: [{ version: "2026.9.5", status: "certified" }]
+        },
         dryRun: true,
         outputDir,
         agentosCommit: repositoryHead,
@@ -595,6 +597,7 @@ test("watcher blocks a vulnerable, missing, or wrong-package runtime audit", asy
             status: variant === "blocked" ? variant : "no-high-or-critical-findings",
             packageIntegrity: variant === "wrong-package" ? "sha512-wrong" : identity.packageIntegrity!,
             lockSha256: "b".repeat(64),
+            auditedAt: new Date().toISOString(),
             platform: "linux/x64",
             counts: { info: 0, low: 0, moderate: 0, high: 1, critical: 0, total: 1 },
             blockingPackages: ["ws"],
@@ -636,8 +639,8 @@ test("release watcher can replay intake selection with an explicit historical ma
     fetchImpl: releaseWatchUnknownPolicyFetch("2026.9.5")
   });
 
-  assert.equal(result.status, "current");
-  assert.equal(result.intakes.length, 0);
+  assert.equal(result.status, "intake-generated");
+  assert.equal(result.intakes[0].version, "2026.9.5");
 });
 
 test("release-watch dry-run reconciles certified evidence and repository pin without mutating issue state", async () => {
@@ -689,7 +692,6 @@ test("release-watch dry-run reconciles certified evidence and repository pin wit
     issueClient,
     agentosCommit: repositoryHead,
     agentosVersion: "0.8.0",
-    now: () => new Date("2026-09-06T00:00:00.000Z"),
     fetchImpl: releaseWatchIncompleteContractFetch("2026.9.5")
   });
 
@@ -779,8 +781,9 @@ test("release-watch accepts a complete pre-merge final evidence record", async (
   assert.equal(lookup.evidence?.version, "2026.9.5");
 });
 
-test("release-watch keeps missing evidence reviewable and present invalid evidence blocked", () => {
-  const intake = buildOpenClawCompatibilityIntake(intakeInput());
+test("release-watch keeps missing certification reviewable only after a passing runtime audit", async () => {
+  const input = intakeInput();
+  const intake = buildOpenClawCompatibilityIntake({ ...input, generatedAt: undefined, runtimeAudit: await passingRuntimeAudit(input.identity) });
   const productionConfig = {
     status: "missing" as const,
     path: null,
@@ -919,26 +922,6 @@ test("unmanifested releases remain unverified in compatibility evidence and watc
     readFileSync("lib/openclaw/upstream/github-issue-client.ts", "utf8")
   ].join("\n");
   assert.doesNotMatch(watcherSource, /update\.run|\/api\/update|spawn\(|isitstable\.iclaw\.digital|getOpenClawStabilitySnapshot/);
-});
-
-test("an exact certified target is not re-intaken while candidate and blocked targets remain reviewable", () => {
-  const releases = [
-    { version: "2026.9.2", tag: "v2026.9.2", prerelease: false, publishedAt: null, releaseUrl: null, source: "manual" as const },
-    { version: "2026.9.3", tag: "v2026.9.3", prerelease: false, publishedAt: null, releaseUrl: null, source: "manual" as const },
-    { version: "2026.9.10", tag: "v2026.9.10", prerelease: false, publishedAt: null, releaseUrl: null, source: "manual" as const }
-  ];
-  const manifest = {
-    ...LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST,
-    versions: [
-      ...LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST.versions,
-      { version: "2026.9.3", status: "candidate" as const },
-      { version: "2026.9.10", status: "blocked" as const }
-    ]
-  };
-  assert.deepEqual(
-    selectOpenClawReleasesForIntake(releases, manifest).map((release) => release.version),
-    ["2026.9.2", "2026.9.3", "2026.9.10"]
-  );
 });
 
 test("GitHub issue client validates repository identity and sends only read/issue operations", async () => {

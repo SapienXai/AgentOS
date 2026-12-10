@@ -1,4 +1,8 @@
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, createReadStream, openSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 
@@ -10,6 +14,7 @@ import {
   OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT,
   OPENCLAW_IDENTITY_CONTRACT_TAG
 } from "@/lib/openclaw/identity/contract";
+import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { verifyOfficialOpenClawRelease } from "@/lib/openclaw/upstream/release-identity";
 import { LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST } from "@/lib/openclaw/update-compatibility";
 import {
@@ -37,9 +42,32 @@ const desktopPackages = [
   { name: "linux-x64.rpm", platform: "linux-x64", launch: "linux-x64-rpm", target: "linux-x86_64-rpm", update: "linux-x64.rpm", checks: ["cleanInstall", "updaterSignature", "autoUpdate"] }
 ] as const;
 
+async function requirePassingMainCI() {
+  const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  if (execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { encoding: "utf8" }).trim()) {
+    throw new Error("Production release requires a clean tracked checkout.");
+  }
+  const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
+  const response = await fetch(`https://api.github.com/repos/SapienXai/AgentOS/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${sha}&per_page=1`, {
+    headers: token ? { authorization: `Bearer ${token}` } : undefined,
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (!response.ok) throw new Error(`GitHub could not verify main CI (HTTP ${response.status}).`);
+  const { workflow_runs: [run] } = await response.json();
+  if (run?.head_sha !== sha || run.event !== "push" || run.status !== "completed" || run.conclusion !== "success") {
+    throw new Error(`Development CI must pass on main for release checkout ${sha}.`);
+  }
+}
+
 const acceptanceSchema = z.object({
   version: z.string(),
   candidateCommit: z.string().regex(/^[0-9a-f]{40}$/),
+  runtime: z.object({
+    packageIntegrity: z.string(),
+    lockSha256: z.string().regex(/^[0-9a-f]{64}$/),
+    platform: z.string(),
+    imageDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/)
+  }),
   desktopPreviewCandidates: z.array(z.enum(["windows-x64", "linux-x64-deb"])).default([]),
   releaseArtifact: z.object({
     runId: z.number().int().positive(),
@@ -111,6 +139,8 @@ async function main() {
   if (!freshness.ok || !freshness.expectedVersion || !freshness.certifiedCodeHead) {
     throw new Error(freshness.reason);
   }
+  await requirePassingMainCI();
+  execFileSync("pnpm", ["audit", "--prod", "--audit-level", "high"], { stdio: ["ignore", 2, 2], timeout: 120_000 });
   const certification = await loadOpenClawCertifiedEvidence({ version: freshness.expectedVersion, repositoryPath: repoRoot });
   if (certification.status !== "found") {
     throw new Error(certification.reason);
@@ -134,12 +164,6 @@ async function main() {
       identity.gatewayProtocolPackage.version !== freshness.expectedVersion) {
     throw new Error("The official OpenClaw package and SDK identities must match the certified production contract.");
   }
-  const audit = await auditOpenClawRuntime(identity);
-  if (audit.status !== "no-high-or-critical-findings") {
-    const detail = audit.status === "unavailable" ? audit.reason : audit.blockingPackages.join(", ");
-    throw new Error(`OpenClaw production dependency audit ${audit.status}. ${detail}`);
-  }
-
   const { version } = JSON.parse(await readFile(join(repoRoot, "packages/agentos/package.json"), "utf8"));
   const evidencePath = join(repoRoot, "docs/evidence", `agentos-${version}-production-acceptance.json`);
   const acceptance = acceptanceSchema.parse(JSON.parse(await readFile(evidencePath, "utf8")));
@@ -148,7 +172,38 @@ async function main() {
   }
 
   const pass = (platform: string, check: string) => acceptance.checks[platform]?.[check]?.status === "PASS";
-  if (process.argv.includes("--plan")) {
+  const pin = await readOpenClawProductionConfigPin({ configPath: join(repoRoot, "Dockerfile.railway") });
+  const certifiedPin = certification.evidence?.deploymentPin;
+  if (pin.status !== "found" || !pin.digest || certifiedPin?.version !== freshness.expectedVersion ||
+      certifiedPin.digest !== pin.digest || acceptance.runtime.packageIntegrity !== identity.packageIntegrity) {
+    throw new Error("The approved OpenClaw deployment and package identities must match production pins.");
+  }
+  const blocker = openClawRuntimePromotionBlocker({
+    version: freshness.expectedVersion,
+    evidence: {
+      identity,
+      audit: await auditOpenClawRuntime(identity),
+      acceptedArtifact: acceptance.runtime.imageDigest,
+      activationArtifact: pin.digest,
+      lockSha256: acceptance.runtime.lockSha256,
+      platform: acceptance.runtime.platform,
+      candidateCommit: acceptance.candidateCommit,
+      certifiedCommit: freshness.certifiedCodeHead,
+      approved: pass("production-runtime", "artifactApproval"),
+      rollbackVerified: pass("production-runtime", "rollback") && pass("production-runtime", "imageSecurity")
+    }
+  });
+  if (blocker) throw new Error(blocker);
+  if (process.argv.includes("--check-deployment")) {
+    if (!pass("production-runtime", "railwayAcceptance")) throw new Error("Verified Railway platform acceptance is required.");
+    console.log(`Railway runtime authorization: PASS for AgentOS ${version} and OpenClaw ${freshness.expectedVersion}.`);
+    return;
+  }
+
+  const missing = Object.values(cliPlatforms).map(({ platform }) => platform)
+    .filter((platform) => !pass(platform, "cleanInstall") || !pass(platform, "updateCheck"));
+
+  if (process.argv.includes("--plan") || process.argv.includes("--publish-npm")) {
     const { releaseArtifact } = acceptance;
     if (!releaseArtifact) throw new Error("The certified release artifact must be identified.");
     const targets = Object.keys(cliPlatforms) as (keyof typeof cliPlatforms)[];
@@ -170,14 +225,53 @@ async function main() {
         verifyInstaller: launch === "windows-x64" || launch === "linux-x64-deb"
       };
     });
+    if (process.argv.includes("--publish-npm")) {
+      if (missing.length) throw new Error(`Missing CLI package acceptance for ${missing.join(", ")}.`);
+      await publishNpm(releaseArtifact, freshness.certifiedCodeHead, cliProofs["linux-x64"]);
+      return;
+    }
     console.log(JSON.stringify({ version, commit: freshness.certifiedCodeHead, source: releaseArtifact, cli, cliProofs, cliSmokes, desktop }));
     return;
   }
 
-  const missing = Object.values(cliPlatforms).map(({ platform }) => platform)
-    .filter((platform) => !pass(platform, "cleanInstall") || !pass(platform, "updateCheck"));
   if (missing.length) throw new Error(`Missing CLI package acceptance for ${missing.join(", ")}.`);
   console.log(`CLI package acceptance: PASS for AgentOS ${version} with OpenClaw ${freshness.expectedVersion}.`);
+}
+
+async function sha256(file: string) {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+async function publishNpm(source: NonNullable<z.infer<typeof acceptanceSchema>["releaseArtifact"]>, commit: string, digest?: string) {
+  if (!digest) throw new Error("The npm tarball requires exact Linux x64 install and update acceptance.");
+  const run = JSON.parse(execFileSync("gh", ["api", `repos/SapienXai/AgentOS/actions/runs/${source.runId}`], { encoding: "utf8", timeout: 30_000 }));
+  const artifact = JSON.parse(execFileSync("gh", ["api", `repos/SapienXai/AgentOS/actions/artifacts/${source.id}`], { encoding: "utf8", timeout: 30_000 }));
+  if (run.head_sha !== commit || run.conclusion !== "success" || run.path !== ".github/workflows/release-agentos.yml" ||
+      artifact.workflow_run?.id !== source.runId || artifact.name !== "finalized-agentos-release" ||
+      artifact.digest !== `sha256:${source.sha256}` || artifact.expired !== false) {
+    throw new Error("The npm candidate artifact does not match certified provenance.");
+  }
+  const directory = await mkdtemp(join(tmpdir(), "agentos-npm-release-"));
+  try {
+    const zip = join(directory, "release.zip");
+    const tarball = join(directory, "agentos-linux-x64.tgz");
+    const output = openSync(zip, "w", 0o600);
+    try {
+      execFileSync("gh", ["api", `repos/SapienXai/AgentOS/actions/artifacts/${source.id}/zip`], {
+        stdio: ["ignore", output, 2], timeout: 180_000
+      });
+    } finally {
+      closeSync(output);
+    }
+    if (await sha256(zip) !== source.sha256) throw new Error("The release archive digest changed.");
+    execFileSync("unzip", ["-jq", zip, "agentos-linux-x64.tgz", "-d", directory], { timeout: 60_000 });
+    if (await sha256(tarball) !== digest) throw new Error("The npm tarball digest changed.");
+    execFileSync("npm", ["publish", tarball, "--access", "public", "--ignore-scripts"], { stdio: "inherit", timeout: 180_000 });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }
 
 main().catch((error) => {

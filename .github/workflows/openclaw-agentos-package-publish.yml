@@ -27,6 +27,9 @@ concurrency:
 jobs:
   build-package:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       versions: ${{ steps.release.outputs.versions }}
       previous: ${{ steps.release.outputs.previous }}
@@ -65,6 +68,13 @@ jobs:
         run: |
           pnpm install --frozen-lockfile --filter @sapienx/openclaw-agentos...
           npm install --global "clawhub@$CLAWHUB_VERSION"
+      - name: Require production authorization
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish && !inputs.verify_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --silent check:production-release --plan > /dev/null
       - name: Check pull request version impact
         if: github.event_name == 'pull_request'
         env:

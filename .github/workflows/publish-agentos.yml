@@ -42,10 +42,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ci="$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')"
-          test "$ci" = success
           pnpm check:release
-          pnpm audit --prod --audit-level high
           pnpm --silent check:production-release --plan > release-plan.json
           run="$(jq -r '.source.runId' release-plan.json)"
           artifact="$(jq -r '.source.id' release-plan.json)"
@@ -238,10 +235,17 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
       - uses: actions/setup-node@v5
         with:
           node-version: 26.12.1
-          package-manager-cache: false
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v5
         with:
           name: publication-plan
@@ -263,4 +267,6 @@ jobs:
           unzip -q release.zip -d release-assets
           sudo apt-get update
           sudo apt-get install -y minisign
-          node scripts/publish-agentos-release.mjs publish plan/release-plan.json release-assets proofs
+          pnpm --silent check:production-release --plan > rechecked-plan.json
+          cmp plan/release-plan.json rechecked-plan.json
+          node scripts/publish-agentos-release.mjs publish rechecked-plan.json release-assets proofs

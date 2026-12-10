@@ -157,6 +157,7 @@ export type OpenClawRuntimeAudit =
     status: "blocked" | "no-high-or-critical-findings";
     packageIntegrity: string;
     lockSha256: string;
+    auditedAt: string;
     platform: string;
     counts: { info: number; low: number; moderate: number; high: number; critical: number; total: number };
     blockingPackages: string[];

@@ -5,7 +5,6 @@ import { createHash } from "node:crypto";
 import {
   listOpenClawCertificationScorecards,
   persistOpenClawCompatibilityCertificationPromotion,
-  persistOpenClawCompatibilityManifestOverride,
   readOpenClawCompatibilityLabReport
 } from "@/lib/openclaw/compatibility-lab/store";
 import type {
@@ -17,6 +16,7 @@ import {
   LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST,
   type OpenClawCompatibilityManifest
 } from "@/lib/openclaw/update-compatibility";
+import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { redactSecrets } from "@/lib/security/redaction";
 
 export async function promoteOpenClawCompatibilityCertification(input: {
@@ -33,6 +33,8 @@ export async function promoteOpenClawCompatibilityCertification(input: {
   }
 
   validatePromotionEvidence(report, scorecard);
+  const blocker = openClawRuntimePromotionBlocker({ version: report.targetOpenClawVersion });
+  if (blocker) throw new Error(blocker);
 
   const promotedAt = new Date().toISOString();
   const promotion = redactSecrets(buildPromotionArtifact({
@@ -49,7 +51,6 @@ export async function promoteOpenClawCompatibilityCertification(input: {
   });
 
   await persistOpenClawCompatibilityCertificationPromotion(promotion);
-  await persistOpenClawCompatibilityManifestOverride(redactSecrets(manifest));
 
   return {
     promotion,

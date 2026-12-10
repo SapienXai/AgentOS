@@ -1,3 +1,4 @@
+import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -228,6 +229,12 @@ export async function POST(request: Request) {
     });
 
     return NextResponse.json(redactSecrets({ report }));
+  }
+
+  if (updateRequest.action === "certify-round-trip" ||
+      (updateRequest.action === "update" && !isTargetOpenClawInstalled(snapshot, targetVersion))) {
+    const error = openClawRuntimePromotionBlocker({ version: targetVersion });
+    if (error) return NextResponse.json({ error, decision: updateDecision }, { status: 409 });
   }
 
   const stream = new TransformStream();
@@ -2368,6 +2375,12 @@ async function runRollbackOpenClaw(
         recovery.stderr
       ].filter(Boolean).join("\n")
     };
+  }
+
+  // The rollback snapshot covers configuration, not a trusted executable artifact.
+  const blocker = openClawRuntimePromotionBlocker({ version: rollbackSnapshot.version });
+  if (blocker) {
+    return { ok: false, message: blocker, exitCode: null, stdout: "", stderr: "" };
   }
 
   const restoringToOlderVersion = Boolean(

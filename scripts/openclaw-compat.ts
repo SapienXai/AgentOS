@@ -39,6 +39,7 @@ type CliOptions = {
   humanOutput: string | null;
   jsonOnly: boolean;
   failOnIncompatible: boolean;
+  failOnContractFailure: boolean;
   failOnDegraded: boolean;
   allowDegraded: boolean;
   noShapeChecks: boolean;
@@ -203,6 +204,7 @@ async function main() {
     const exitDecision = resolveOpenClawCompatibilityExit({
       report,
       failOnIncompatible: options.failOnIncompatible,
+      failOnContractFailure: options.failOnContractFailure,
       failOnDegraded,
       allowDegraded: options.allowDegraded
     });
@@ -239,6 +241,7 @@ function parseArgs(args: string[]): CliOptions {
     humanOutput: null,
     jsonOnly: false,
     failOnIncompatible: true,
+    failOnContractFailure: false,
     failOnDegraded: false,
     allowDegraded: false,
     runtimeStartedBy: null,
@@ -304,6 +307,9 @@ function parseArgs(args: string[]): CliOptions {
         break;
       case "--fail-on-incompatible":
         parsed.failOnIncompatible = true;
+        break;
+      case "--fail-on-contract-failure":
+        parsed.failOnContractFailure = true;
         break;
       case "--fail-on-degraded":
         parsed.failOnDegraded = true;
@@ -616,6 +622,8 @@ function buildTestGatewayPayload(method: string, params: Record<string, unknown>
       return { schema: { type: "object" } };
     case "logs.tail":
       return { lines: [], cursor: 0, size: 0 };
+    case "memory.search":
+      return { agentId: params.agentId, provider: "local", searchMode: "fts-only", results: [] };
     case "skills.status":
       return { skills: [] };
     case "browser.request":

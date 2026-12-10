@@ -16,7 +16,7 @@
     "check:release": "node scripts/check-release-consistency.mjs",
     "prepare:bundle": "node scripts/prepare-bundle.mjs",
     "prepack": "node scripts/check-release-consistency.mjs && node scripts/run-prepack.mjs",
-    "prepublishOnly": "node scripts/check-release-consistency.mjs"
+    "prepublishOnly": "node -e \"console.error('Publish the certified archive via pnpm publish:agentos from the repository root.'); process.exit(1)\""
   },
   "keywords": [
     "agentos",

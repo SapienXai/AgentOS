@@ -1,3 +1,4 @@
+import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -301,6 +302,11 @@ export async function POST(request: Request) {
       }
 
       if (!openClawBin) {
+        const blocker = openClawRuntimePromotionBlocker({ version: OPENCLAW_INSTALL_TARGET_VERSION });
+        if (blocker) {
+          await fail("installing-cli", blocker, { snapshot: await loadSnapshot(), docsUrl });
+          return;
+        }
         const installCommand = getOpenClawInstallCommand();
 
         const installedOpenClawBin = await installOpenClawCli(send, appendOutput, installCommand);

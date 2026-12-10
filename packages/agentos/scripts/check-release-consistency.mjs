@@ -219,7 +219,7 @@ function validateAgentosPackage(context, agentosPackage) {
     AGENTOS_PACKAGE_JSON,
     "scripts.prepublishOnly",
     agentosPackage.scripts?.prepublishOnly,
-    "node scripts/check-release-consistency.mjs"
+    `node -e "console.error('Publish the certified archive via pnpm publish:agentos from the repository root.'); process.exit(1)"`
   );
 }
 
@@ -453,7 +453,7 @@ function validateBuildScripts(context, rootPackage, agentosPackage, prepareBundl
     "package.json",
     "scripts.publish:agentos",
     rootPackage.scripts?.["publish:agentos"],
-    "pnpm check:release && pnpm check:production-release && npm publish ./packages/agentos --access public --cache /tmp/agentos-npm-cache"
+    "pnpm check:release && pnpm check:production-release -- --publish-npm"
   );
 
   if (prepareBundle) {

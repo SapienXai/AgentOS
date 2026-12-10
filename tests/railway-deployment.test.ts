@@ -51,7 +51,9 @@ test("Railway image pins OpenClaw, avoids service-bound cache mounts, and maps e
   assert.match(dockerfile, /ghcr\.io\/openclaw\/openclaw:2026\.11\.10@sha256:230afbdd8344310cac1e2d8e5dfad67315e82f3757692014310e77653639acb0/);
   assert.match(dockerfile, /for ws_package in node_modules\/\.pnpm\/ws@\*\/node_modules\/ws/);
   assert.match(dockerfile, /runtime-extras\/node_modules\/\.pnpm \.\/node_modules\/\.pnpm/);
-  assert.match(dockerfile, /COPY packages\/openclaw-agentos\/package\.json/);
+  assert.match(dockerfile, /git checkout --detach "\$RAILWAY_GIT_COMMIT_SHA"/);
+  assert.match(dockerfile, /cmp \/tmp\/agentos-requested\.Dockerfile Dockerfile\.railway/);
+  assert.match(dockerfile, /ARG RAILWAY_DEPLOYMENT_ID[\s\S]*pnpm check:production-release -- --check-deployment[\s\S]*RUN pnpm build/);
   assert.match(dockerignore, /^apps\/desktop\/runtime$/m);
   assert.match(dockerignore, /^apps\/desktop\/src-tauri\/target$/m);
   assert.match(dockerignore, /^\.desktop-cache$/m);

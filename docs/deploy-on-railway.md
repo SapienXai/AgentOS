@@ -258,6 +258,14 @@ default. When AgentOS' Railway runtime contract changes, update the existing
 public template instead of creating an ad hoc second template unless the new
 template code is intentional and documented.
 
+The production Docker build uses the exact official commit supplied in
+`RAILWAY_GIT_COMMIT_SHA`. It verifies the Dockerfile at that commit and requires
+development CI, current production evidence, a fresh dependency audit, the
+pinned OpenClaw image and Railway platform acceptance before building the
+service. A manual Docker build for the template must supply the same commit as
+a build argument and a unique `RAILWAY_DEPLOYMENT_ID` to refresh the security
+check for every deployment.
+
 Use this update sequence:
 
 1. Land the repo changes for `Dockerfile.railway`,
