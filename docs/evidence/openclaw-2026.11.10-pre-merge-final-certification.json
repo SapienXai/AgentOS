@@ -2,16 +2,16 @@
   "schemaVersion": 2,
   "artifactType": "openclaw-2026.11.10-pre-merge-final-certification",
   "phase": "pre-merge-final-certification",
-  "generatedAt": "2026-12-07T06:55:53.938Z",
-  "certifiedAt": "2026-12-07T06:55:53.938Z",
-  "agentosHead": "bddb6d9be00bed9585cdfda36adc56a057f35144",
+  "generatedAt": "2026-12-10T12:13:32.277Z",
+  "certifiedAt": "2026-12-10T12:13:32.277Z",
+  "agentosHead": "a547fdd32b64aa821a2492ad5d1d52e9b04b8492",
   "openclawVersion": "2026.11.10",
   "openclawSourceSha": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
   "upstreamEvidenceHashes": {},
   "contractAudit": null,
   "compatibility": {
     "report": {
-      "generatedAt": "2026-12-07T06:48:47.867Z",
+      "generatedAt": "2026-12-10T12:09:40.737Z",
       "target": {
         "name": "simulated-stable",
         "kind": "simulated",
@@ -1351,14 +1351,14 @@
             "operator.read"
           ],
           "missingScopes": [],
-          "nativeGatewaySupported": false,
+          "nativeGatewaySupported": true,
           "cliFallbackAvailable": false,
-          "responseShapeStatus": "invalid",
-          "responseShapeValid": false,
-          "status": "failed",
-          "reason": "Memory search was advertised, but the native Gateway response shape did not match AgentOS' contract.",
-          "suggestedRecovery": "Update OpenClaw or AgentOS so the Memory search Gateway response matches the contract, then rerun compatibility checks.",
-          "epistemicStatus": "malformed-response",
+          "responseShapeStatus": "valid",
+          "responseShapeValid": true,
+          "status": "ok",
+          "reason": "Memory search is native through memory.search and the response shape matched AgentOS' contract.",
+          "suggestedRecovery": "No recovery action required.",
+          "epistemicStatus": "observed-native-success",
           "fallbackStatus": "not-allowed",
           "fallbackUsed": false,
           "expectedMethod": "memory.search",
@@ -3693,8 +3693,8 @@
         }
       ],
       "summary": {
-        "nativeGatewayCoveragePercent": 67,
-        "nativeGatewayCoverageLabel": "59/88 operations",
+        "nativeGatewayCoveragePercent": 68,
+        "nativeGatewayCoverageLabel": "60/88 operations",
         "cliFallbackOperationCount": 19,
         "activeCliFallbackCount": 0,
         "degradedSurfaces": [
@@ -3729,16 +3729,14 @@
           "Task history",
           "Task suggestions"
         ],
-        "failedSurfaces": [
-          "Memory search"
-        ],
+        "failedSurfaces": [],
         "supportedOpenClawVersion": "2026.11.5",
         "testedOpenClawVersions": [
           "2026.11.5"
         ],
         "unsupportedOperationCount": 9,
         "degradedOperationCount": 19,
-        "failedOperationCount": 1,
+        "failedOperationCount": 0,
         "targetName": "simulated-stable",
         "targetKind": "simulated",
         "isRealRuntime": false,
@@ -3751,7 +3749,7 @@
       "targetKind": "simulated",
       "isRealRuntime": false,
       "isSimulatedRuntime": true,
-      "nativeGatewayCoveragePercent": 67,
+      "nativeGatewayCoveragePercent": 68,
       "cliFallbackCount": 19,
       "degradedSurfaces": [
         "Agent identity sync",
@@ -3801,9 +3799,9 @@
   ],
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "certifiedCodeHead": "bddb6d9be00bed9585cdfda36adc56a057f35144",
-    "evidenceCommit": "3d4e5ec5f6881501d76b6d9057d000d21bfc73a4",
-    "branch": "",
+    "certifiedCodeHead": "a547fdd32b64aa821a2492ad5d1d52e9b04b8492",
+    "evidenceCommit": "ad725627f1e845d887bbee6cd1dc33c55b3f3281",
+    "branch": "main",
     "node": "v24.22.1",
     "openClaw": {
       "version": "2026.11.10",
@@ -4030,7 +4028,7 @@
       "doctor-hardening": {
         "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery-hardening.json",
         "status": "PASS",
-        "skips": 4,
+        "skips": 2,
         "environmentLimited": 0,
         "expectedDenials": 0
       },
@@ -4043,7 +4041,7 @@
       }
     }
   },
-  "skips": 87,
+  "skips": 85,
   "expectedAuthorizationDenials": 69,
   "production": {
     "status": "not-tested",
@@ -4172,7 +4170,7 @@
     "doctor-hardening": {
       "path": "docs/evidence/openclaw-2026.11.10-doctor-update-recovery-hardening.json",
       "status": "PASS",
-      "skips": 4,
+      "skips": 2,
       "environmentLimited": 0,
       "expectedDenials": 0
     },
@@ -4187,7 +4185,7 @@
   "classification": {
     "pass": 18,
     "fail": 0,
-    "skipped": 87,
+    "skipped": 85,
     "environmentLimited": 0,
     "expectedAuthorizationDenials": 69,
     "productionGatewayTouched": false,
