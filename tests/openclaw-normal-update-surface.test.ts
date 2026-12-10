@@ -48,21 +48,19 @@ test("advanced update failures link operators to native OpenClaw diagnostics", (
 test("normal native update endpoint enforces the shared server policy and target confirmation", () => {
   const route = read("app/api/openclaw/native-doctor/route.ts");
   const policyDomain = read("lib/openclaw/domains/normal-update-policy.ts");
-  const policyService = read("lib/openclaw/application/normal-update-policy-service.ts");
 
-  assert.match(route, /getNormalOpenClawUpdatePolicy/);
+  assert.match(route, /resolveNormalOpenClawUpdatePolicy/);
   assert.match(route, /guardNormalOpenClawUpdate/);
   assert.match(route, /requireOwnerProductPermission\(permission\.actor, "updates\.manage"\)/);
   assert.match(route, /unverifiedAcknowledged: input\.unverifiedAcknowledged === true/);
   assert.match(route, /refreshCheckout:\s*true/);
   assert.match(route, /action:\s*z\.literal\("update\.run"\)/);
   assert.match(route, /availableVersion:\s*z\.string\(\)\.nullable\(\)/);
-  assert.match(route, /reconcileAgentOsSessionSecurityDefaults/);
-  assert.match(route, /AgentOS made session-security defaults explicit/);
+  assert.match(route, /executeNativeDoctorMutation\(\{ action: "update\.run"/);
+  assert.doesNotMatch(route, /runOwnerOpenClawUpdate|reconcileAgentOsSessionSecurityDefaults|getOpenClawLifecycleService/);
   assert.doesNotMatch(route, /override\s*:/);
-  assert.match(policyDomain, /resolveOpenClawUpdateDecision/);
+  assert.doesNotMatch(policyDomain, /resolveOpenClawUpdateDecision|agentos-managed|localOwnerExecution/);
   assert.match(policyDomain, /resolveOpenClawProductUpdateState/);
-  assert.doesNotMatch(policyService, /readOpenClawCompatibilityManifestOverride/);
 });
 
 test("Settings and Native Doctor link to Updates without duplicate normal update actions", () => {

@@ -1,5 +1,5 @@
 import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
-import { readOpenClawUpdateProgress, subscribeOwnerUpdateActivity } from "@/lib/openclaw/application/update-progress-service";
+import { readOpenClawUpdateProgress } from "@/lib/openclaw/application/update-progress-service";
 import { subscribeOpenClawEventBridgeEvents } from "@/lib/openclaw/application/event-bridge-service";
 import { redactSecrets } from "@/lib/security/redaction";
 
@@ -33,9 +33,9 @@ export async function GET(request: Request) {
             cleanup();
             return;
           }
-          const progress = await readOpenClawUpdateProgress(current.actor.actorId);
+          const progress = await readOpenClawUpdateProgress();
           send("progress", progress);
-          if (progress.connected && !progress.ownerActivity && progress.run?.status !== "running" && progress.verification.status === "verified") delay = 15_000;
+          if (progress.connected && progress.run?.status !== "running" && progress.verification.status === "verified") delay = 15_000;
         } catch {
           send("unavailable", { message: "Waiting for the Gateway. Tracking will resume automatically." });
         } finally {
@@ -49,13 +49,11 @@ export async function GET(request: Request) {
       const unsubscribe = subscribeOpenClawEventBridgeEvents((frame) => {
         if (frame.event === "update.run.changed") void observe();
       });
-      const unsubscribeOwner = subscribeOwnerUpdateActivity(permission.actor.actorId, () => { void observe(); });
       cleanup = () => {
         if (closed) return;
         closed = true;
         if (timer) clearTimeout(timer);
         unsubscribe();
-        unsubscribeOwner();
         request.signal.removeEventListener("abort", cleanup);
         try { controller.close(); } catch { /* Already cancelled. */ }
       };

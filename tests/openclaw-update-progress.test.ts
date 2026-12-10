@@ -5,7 +5,6 @@ import { isUpdateTargetRunning, matchesUpdateAttempt, mergeUpdateProgress, parse
 import { nativeUpdateStatusPayloadSchema } from "@/lib/openclaw/client/native-ws-gateway-payloads";
 import { projectUpdateRun } from "@/lib/openclaw/application/native-doctor-service";
 import type { OpenClawUpdateProgress } from "@/lib/openclaw/application/update-progress-service";
-import { getOwnerUpdateActivity, subscribeOwnerUpdateActivity, trackOwnerUpdateActivity } from "@/lib/openclaw/application/update-progress-service";
 
 const attempt = {startedAtMs: 10_000, targetVersion: "2026.10.9", beforeVersion: "2026.10.6", previousRunIds: ["previous"]};
 const progress = {observedAt: "2026-10-30T10:00:00.000Z", connected: true, currentVersion: "2026.10.6", run: {runId: "current", createdAtMs: 11_000, updatedAtMs: 12_000, status: "running", phase: "activating", targetVersion: "2026.10.9"}, verification: {status: "unknown", message: "Waiting", connectionGeneration: 1}} as OpenClawUpdateProgress;
@@ -43,26 +42,6 @@ test("persisted tracking metadata expires and malformed values never hydrate", (
     assert.equal(parseUpdateAttempt(value, 11_000), null);
   }
   assert.equal(parseUpdateAttempt(JSON.stringify(attempt), 90_000_000), null);
-});
-
-test("pre-install activity is only visible to the admitted owner and is cleared on completion", () => {
-  const phases: string[] = [];
-  const unsubscribe = subscribeOwnerUpdateActivity("owner", () => phases.push(getOwnerUpdateActivity("owner")?.phase ?? "closed"));
-  const unsubscribeOther = subscribeOwnerUpdateActivity("other", () => assert.fail("owner activity leaked to another actor"));
-  const activity = trackOwnerUpdateActivity("owner", "2026.12.7");
-  try {
-    activity.report("backup");
-    assert.equal(getOwnerUpdateActivity("other"), null);
-    assert.equal(getOwnerUpdateActivity(undefined), null);
-    assert.equal(getOwnerUpdateActivity("owner")?.targetVersion, "2026.12.7");
-    activity.report("handoff");
-  } finally {
-    activity.close();
-    unsubscribe();
-    unsubscribeOther();
-  }
-  assert.deepEqual(phases, ["package", "backup", "handoff", "closed"]);
-  assert.equal(getOwnerUpdateActivity("owner"), null);
 });
 
 test("long native diagnostics cannot hide a completed 2026.12.1 update record", () => {

@@ -11,7 +11,6 @@ import {
   resolveNormalOpenClawUpdatePolicy
 } from "@/lib/openclaw/update-presentation";
 import { isStableOpenClawVersion } from "@/lib/openclaw/domains/normal-update-policy";
-import type { OpenClawCompatibilityManifest } from "@/lib/openclaw/update-compatibility";
 import type { NativeDoctorSnapshot } from "@/lib/openclaw/application/native-doctor-service";
 
 function update(overrides: Partial<NativeDoctorSnapshot["update"]> = {}): NativeDoctorSnapshot["update"] {
@@ -250,25 +249,6 @@ test("native forbidden, unavailable, and unknown reads are not reported as up to
   );
 });
 
-test("product update state keeps a discovered target visible when native mutation is unavailable", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot({
-      ...update({ currentVersion: "2026.11.7" }),
-      discoveredAvailableVersion: "2026.11.8",
-      availabilitySource: "openclaw-cli-fallback"
-    }),
-    agentOsVersion: "0.7.9",
-    manifest: manifest([{ version: "2026.11.8", status: "certified" }])
-  });
-
-  assert.equal(policy.nativeAvailableVersion, null);
-  assert.equal(policy.productUpdate.state, "available-fallback");
-  assert.equal(policy.productUpdate.action, "advanced");
-  assert.equal(policy.productUpdate.availableVersion, "2026.11.8");
-  assert.match(policy.productUpdate.reason, /read-only CLI status fallback/);
-  assert.equal(policy.canRunNormalUpdate, false);
-});
-
 test("product update state separates availability from certification and AgentOS prerequisites", () => {
   const available = resolveOpenClawProductUpdateState({
     nativeState: "available-uncertified",
@@ -345,15 +325,6 @@ test("native channel and automatic update labels preserve the official payload",
   assert.equal(formatAutomaticUpdateState(null), "Not reported");
 });
 
-function manifest(entries: OpenClawCompatibilityManifest["versions"]): OpenClawCompatibilityManifest {
-  return {
-    schemaVersion: 1,
-    source: "override",
-    recommendedVersion: "2026.11.7",
-    versions: entries
-  };
-}
-
 function policyUpdate(latestVersion: string) {
   return {
     status: "available" as const,
@@ -412,129 +383,39 @@ function policySnapshot(updateValue: NativeDoctorSnapshot["update"]): NativeDoct
   };
 }
 
-test("exact manifest status wins over version ordering", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.6")),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([
-      { version: "2026.11.5", status: "certified" },
-      { version: "2026.11.6", status: "blocked" },
-      { version: "2026.11.7", status: "certified" }
-    ])
-  });
-
-  assert.equal(policy.agentOsDecision?.status, "blocked");
-  assert.equal(policy.canRunNormalUpdate, false);
-  assert.equal(policy.state, "blocked");
+test("owner update follows the authenticated remote Gateway's stable, beta or extended stable target", () => {
+  for (const [channel, target] of [["stable", "2026.12.8"], ["beta", "2026.12.9-beta.3"], ["extended-stable", "2026.10.35"]]) {
+    const snapshot = policySnapshot({ ...policyUpdate(target), effectiveChannel: channel, availabilitySource: "native-gateway" });
+    const policy = resolveNormalOpenClawUpdatePolicy({
+      ...snapshot,
+      status: { ...snapshot.status, gatewayMode: "remote", runtimeVersion: "2026.12.5" },
+      identity: { ...snapshot.identity, deviceId: null }
+    });
+    assert.equal(policy.currentVersion, "2026.12.5");
+    assert.equal(policy.nativeAvailableVersion, target);
+    assert.equal(policy.effectiveChannel, channel);
+    assert.equal(policy.productUpdate.action, "update-openclaw");
+    assert.equal(policy.requiresInformedConfirmation, true);
+    assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, true);
+    assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true }).allowed, false);
+    assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: false, unverifiedAcknowledged: true }).allowed, false);
+  }
 });
 
-test("unknown manifest gaps remain uncertified even below a certified release", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.6")),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([
-      { version: "2026.11.5", status: "certified" },
-      { version: "2026.11.7", status: "certified" }
-    ])
-  });
-
-  assert.equal(policy.agentOsDecision?.status, "unknown");
-  assert.equal(policy.canRunNormalUpdate, false);
-  assert.equal(policy.state, "available-uncertified");
-  assert.equal(policy.requiresInformedConfirmation, false);
-  assert.equal(policy.productUpdate.action, "view-compatibility");
-});
-
-test("newer stable targets beyond the recommendation cannot use the native updater", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.12")),
-    agentOsVersion: "0.8.0",
-    manifest: manifest([{ version: "2026.11.11", status: "certified" }])
-  });
-
-  assert.equal(policy.agentOsDecision?.status, "unknown");
-  assert.equal(policy.productUpdate.state, "blocked");
-  assert.equal(policy.productUpdate.action, "view-compatibility");
-  assert.equal(policy.canRunNormalUpdate, false);
-  assert.equal(policy.requiresInformedConfirmation, false);
-  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
-});
-
-test("native authorization and complete preflight remain server-side update requirements", () => {
-  const authorizedPolicy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.12")),
-    agentOsVersion: "0.8.0",
-    manifest: manifest([{ version: "2026.11.11", status: "certified" }])
-  });
-  const unauthorized = resolveNormalOpenClawUpdatePolicy({
-    snapshot: {
-      ...policySnapshot(policyUpdate("2026.11.12")),
-      identity: { ...policySnapshot(policyUpdate("2026.11.12")).identity, updateAuthorized: false }
-    },
-    agentOsVersion: "0.8.0",
-    manifest: manifest([{ version: "2026.11.11", status: "certified" }])
-  });
-  const unhealthy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: {
-      ...policySnapshot(policyUpdate("2026.11.12")),
-      recovery: { status: "needs-attention", issues: [], actions: [], explanation: "repair needed" }
-    },
-    agentOsVersion: "0.8.0",
-    manifest: manifest([{ version: "2026.11.11", status: "certified" }])
-  });
-  const unidentified = resolveNormalOpenClawUpdatePolicy({
-    snapshot: {
-      ...policySnapshot(policyUpdate("2026.11.12")),
-      identity: { ...policySnapshot(policyUpdate("2026.11.12")).identity, connectionGeneration: null }
-    },
-    agentOsVersion: "0.8.0",
-    manifest: manifest([{ version: "2026.11.11", status: "certified" }])
-  });
-  const missingOptionalDeviceId = resolveNormalOpenClawUpdatePolicy({
-    snapshot: {
-      ...policySnapshot(policyUpdate("2026.11.12")),
-      identity: { ...policySnapshot(policyUpdate("2026.11.12")).identity, deviceId: null }
-    },
-    agentOsVersion: "0.8.0",
-    manifest: manifest([{ version: "2026.11.11", status: "certified" }])
-  });
-
-  assert.equal(guardNormalOpenClawUpdate({ policy: authorizedPolicy, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
-  assert.equal(missingOptionalDeviceId.nativeIdentityAvailable, true);
-  assert.equal(missingOptionalDeviceId.canRunNormalUpdate, false);
-  assert.equal(guardNormalOpenClawUpdate({ policy: missingOptionalDeviceId, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
-  const authorizationResult = guardNormalOpenClawUpdate({ policy: unauthorized, confirmationMatches: true, unverifiedAcknowledged: true });
-  assert.equal(authorizationResult.allowed, false);
-  if (!authorizationResult.allowed) assert.equal(authorizationResult.code, "NATIVE_UPDATE_AUTHORIZATION_REQUIRED");
-  const preflightResult = guardNormalOpenClawUpdate({ policy: unhealthy, confirmationMatches: true, unverifiedAcknowledged: true });
-  assert.equal(preflightResult.allowed, false);
-  if (!preflightResult.allowed) assert.equal(preflightResult.code, "UPDATE_PREFLIGHT_UNAVAILABLE");
-  const identityResult = guardNormalOpenClawUpdate({ policy: unidentified, confirmationMatches: true, unverifiedAcknowledged: true });
-  assert.equal(identityResult.allowed, false);
-  if (!identityResult.allowed) assert.equal(identityResult.code, "NATIVE_UPDATE_IDENTITY_UNAVAILABLE");
-});
-
-test("AgentOS minimum version and non-stable channels remain hard blockers", () => {
-  const required = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.12")),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{
-      version: "2026.11.12",
-      status: "candidate",
-      minRequiredAgentOsVersion: "0.8.0"
-    }])
-  });
-  const beta = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot({ ...policyUpdate("2026.11.12-beta.1"), effectiveChannel: "beta" }),
-    agentOsVersion: "0.8.0",
-    manifest: manifest([])
-  });
-
-  assert.equal(guardNormalOpenClawUpdate({ policy: required, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
-  assert.equal(beta.canRunNormalUpdate, false);
-  const betaResult = guardNormalOpenClawUpdate({ policy: beta, confirmationMatches: true, unverifiedAcknowledged: true });
-  assert.equal(betaResult.allowed, false);
-  if (!betaResult.allowed) assert.equal(betaResult.code, "UPDATE_TARGET_INVALID");
+test("native authorization, identity and a version on the Gateway channel are required", () => {
+  const snapshot = policySnapshot({ ...policyUpdate("2026.12.7"), availabilitySource: "native-gateway" });
+  for (const override of [
+    { identity: { ...snapshot.identity, updateAuthorized: false } },
+    { identity: { ...snapshot.identity, authenticated: false } },
+    { identity: { ...snapshot.identity, connectionGeneration: null } },
+    { update: { ...snapshot.update, effectiveChannel: null } },
+    { update: { ...snapshot.update, latestVersion: null } },
+    { update: { ...snapshot.update, availabilitySource: "openclaw-cli-fallback" } as const },
+    { update: { ...snapshot.update, status: "current" } as const }
+  ]) {
+    const policy = resolveNormalOpenClawUpdatePolicy({ ...snapshot, ...override });
+    assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
+  }
 });
 
 test("date-version validation supports future stable releases and rejects invalid progression", () => {
@@ -544,168 +425,22 @@ test("date-version validation supports future stable releases and rejects invali
   assert.equal(isStableOpenClawVersion("2026.2.30"), false);
 });
 
-test("community release signals cannot change the native policy decision", () => {
-  const input = {
-    snapshot: policySnapshot(policyUpdate("2026.11.6")),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "blocked" }])
-  } as const;
-  const withHighCommunitySignal = resolveNormalOpenClawUpdatePolicy(input);
-  const withLowCommunitySignal = resolveNormalOpenClawUpdatePolicy(input);
-  assert.deepEqual(withHighCommunitySignal, withLowCommunitySignal);
-  assert.equal(withHighCommunitySignal.canRunNormalUpdate, false);
-});
-
-test("native applying campaign is visible after a page reload", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot({
-        ...policyUpdate("2026.11.6"),
-        schedule: { autoEnabled: true, campaign: { state: "applying" } }
-      }),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "certified" }])
+test("an applying campaign prevents duplicate updates and an automatic hold leaves manual updates available", () => {
+  const snapshot = policySnapshot({ ...policyUpdate("2026.12.7"), availabilitySource: "native-gateway" });
+  const applying = resolveNormalOpenClawUpdatePolicy({
+    ...snapshot, update: { ...snapshot.update, schedule: { campaign: { state: "applying" } } }
   });
+  assert.equal(applying.state, "running");
+  assert.equal(applying.canRunNormalUpdate, false);
 
-  assert.equal(policy.state, "running");
-  assert.equal(policy.canRunNormalUpdate, false);
-});
-
-test("native hold is only available for an active automatic campaign", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot({
-        ...policyUpdate("2026.11.6"),
-        schedule: { autoEnabled: true, campaign: { state: "countdown" } }
-      }),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "certified" }])
+  const holdable = resolveNormalOpenClawUpdatePolicy({
+    ...snapshot, update: { ...snapshot.update, schedule: { autoEnabled: true, campaign: { state: "countdown" } } }
   });
-
-  assert.equal(policy.canHoldUpdate, true);
-});
-
-test("normal update gate rejects direct policy bypasses", () => {
-  const blocked = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.6")),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "blocked" }])
+  assert.equal(holdable.canHoldUpdate, true);
+  const held = resolveNormalOpenClawUpdatePolicy({
+    ...snapshot, update: { ...snapshot.update, schedule: { autoEnabled: true, campaign: { state: "countdown", holdUntilMs: Date.now() + 60_000 } } }
   });
-  const result = guardNormalOpenClawUpdate({ policy: blocked, confirmationMatches: true });
-
-  assert.equal(result.allowed, false);
-  if (!result.allowed) assert.equal(result.code, "UPDATE_POLICY_BLOCKED");
-  assert.equal(
-    guardNormalOpenClawUpdate({ policy: blocked, confirmationMatches: true, unverifiedAcknowledged: true }).allowed,
-    false,
-    "an unverified acknowledgment must not override an explicit block"
-  );
-});
-
-test("a certified version number alone cannot authorize native runtime activation", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.6")),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "certified" }])
-  });
-  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true }).allowed, false);
-});
-
-test("operator acknowledgment cannot authorize unverified stable targets", () => {
-  for (const status of ["candidate", "unknown"] as const) {
-    const policy = resolveNormalOpenClawUpdatePolicy({
-      snapshot: policySnapshot(policyUpdate("2026.11.6")),
-      agentOsVersion: "0.7.2",
-      manifest: manifest([{ version: "2026.11.6", status }])
-    });
-    const result = guardNormalOpenClawUpdate({ policy, confirmationMatches: true });
-
-    assert.equal(result.allowed, false);
-    if (!result.allowed) assert.equal(result.code, "UPDATE_POLICY_BLOCKED");
-    assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
-  }
-});
-
-test("normal update gate rejects a native available state without an exact target", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot({ ...policyUpdate("2026.11.6"), latestVersion: null }),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "certified" }])
-  });
-  const result = guardNormalOpenClawUpdate({ policy, confirmationMatches: true });
-
-  assert.equal(result.allowed, false);
-  if (!result.allowed) assert.equal(result.code, "NATIVE_UPDATE_TARGET_UNKNOWN");
-});
-
-test("normal update gate rejects stale target, channel, or Gateway confirmation", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot(policyUpdate("2026.11.6")),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "certified" }])
-  });
-  const result = guardNormalOpenClawUpdate({ policy, confirmationMatches: false });
-
-  assert.equal(result.allowed, false);
-  if (!result.allowed) assert.equal(result.code, "UPDATE_CONFIRMATION_STALE");
-});
-
-test("normal update gate requires native availability and exact target evidence", () => {
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot: policySnapshot({
-        ...policyUpdate("2026.11.6"),
-        readStatus: "unknown",
-        status: "unknown",
-        updateAvailable: null,
-        latestVersion: null
-      }),
-    agentOsVersion: "0.7.2",
-    manifest: manifest([{ version: "2026.11.6", status: "certified" }])
-  });
-  const result = guardNormalOpenClawUpdate({ policy, confirmationMatches: true });
-
-  assert.equal(result.allowed, false);
-  if (!result.allowed) assert.equal(result.code, "NATIVE_UPDATE_STATUS_UNAVAILABLE");
-});
-
-
-test("fresh same-channel CLI discovery remains visible without authorizing runtime activation", () => {
-  const snapshot = policySnapshot({...policyUpdate("2026.11.7"), availabilitySource: "openclaw-cli-fallback", channelTargetVerified: true, channelDiscoveryRequired: true});
-  const policy = resolveNormalOpenClawUpdatePolicy({snapshot, agentOsVersion: "0.9.0"});
-  assert.equal(policy.nativeAvailableVersion, "2026.11.7");
-  assert.equal(policy.canRunNormalUpdate, false);
-  assert.equal(policy.productUpdate.state, "blocked");
-  assert.equal(policy.productUpdate.availabilitySource, "openclaw-cli-fallback");
-  assert.equal(guardNormalOpenClawUpdate({policy, confirmationMatches: true}).allowed, false);
-  assert.equal(guardNormalOpenClawUpdate({policy, confirmationMatches: true, unverifiedAcknowledged: true}).allowed, false);
-  assert.equal(guardNormalOpenClawUpdate({policy, confirmationMatches: false, unverifiedAcknowledged: true}).allowed, false);
-  assert.equal(resolveNormalOpenClawUpdatePolicy({snapshot: {...snapshot, identity: {...snapshot.identity, updateAuthorized: false}}, agentOsVersion: "0.9.0"}).canRunNormalUpdate, false);
-  assert.equal(resolveNormalOpenClawUpdatePolicy({snapshot: {...snapshot, update: {...snapshot.update, channelTargetVerified: false}}, agentOsVersion: "0.9.0"}).canRunNormalUpdate, false);
-});
-
-test("an explicitly reviewed official package can use the local updater without AgentOS promotion", () => {
-  const version = "2026.12.7";
-  const snapshot = policySnapshot(policyUpdate(version));
-  const evidence = {
-    version, status: "review-required" as const, fingerprint: "a".repeat(64),
-    reason: "Verified official package needs owner review.", releaseUrl: "https://example.com",
-    assessedAt: null, security: "unknown" as const,
-    advisoryCount: null, highOrCriticalCount: null, securityDetails: []
-  };
-  const policy = resolveNormalOpenClawUpdatePolicy({
-    snapshot, agentOsVersion: "0.11.1", ownerReview: evidence, localOwnerExecution: true
-  });
-  assert.equal(policy.agentOsDecision, null);
-  assert.equal(policy.productUpdate.action, "update-openclaw");
-  assert.equal(policy.requiresInformedConfirmation, true);
-  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true }).allowed, false);
-  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: false, unverifiedAcknowledged: true }).allowed, false);
-  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, true);
-  assert.equal(resolveNormalOpenClawUpdatePolicy({
-    snapshot, agentOsVersion: "0.11.1", ownerReview: evidence, localOwnerExecution: false
-  }).canRunNormalUpdate, false);
-  const unknown = resolveNormalOpenClawUpdatePolicy({
-    snapshot, agentOsVersion: "0.11.1", ownerReview: { ...evidence, status: "unknown", fingerprint: null, reason: "Exposure evidence is missing." }, localOwnerExecution: true
-  });
-  assert.equal(unknown.productUpdate.state, "unknown");
-  assert.equal(unknown.reason, "Exposure evidence is missing.");
-  assert.equal(guardNormalOpenClawUpdate({ policy: unknown, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
+  assert.equal(held.state, "held");
+  assert.equal(held.canHoldUpdate, false);
+  assert.equal(held.canRunNormalUpdate, true);
 });

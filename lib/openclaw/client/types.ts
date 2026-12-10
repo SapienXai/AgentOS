@@ -16,6 +16,8 @@ export interface OpenClawCommandOptions {
   timeoutMs?: number;
   signal?: AbortSignal;
   forceCli?: boolean;
+  /** Bind an approved native mutation to one authenticated connection generation. */
+  expectedConnectionGeneration?: number;
   /** Prevent mutation requests from silently moving to a different CLI target. */
   allowCliFallback?: boolean;
   /** Expected config snapshot hash for a server-side optimistic mutation. */

@@ -24,13 +24,6 @@ const phases = {
   finished: { stage: 3, detail: "Installation reported complete. Checking the version and Gateway connection." }
 } satisfies Record<NativeUpdateRunProjection["phase"], { stage: number; detail: string }>;
 const titles = ["Preparing update", "Installing update", "Restarting OpenClaw", "Verifying update"];
-const preparation = {
-  package: "Verifying the official package and its integrity.",
-  preflight: "Running OpenClaw’s checks for this version.",
-  backup: "Creating and verifying a backup. Large workspaces can take longer.",
-  confirming: "Backup verified. Confirming the Gateway is ready to update.",
-  handoff: "Sending the verified package to OpenClaw. Waiting for its installation status."
-};
 const particles = [
   [-110, -15, -120], [-91, 43, 135], [-82, -45, 155], [-60, 63, -110],
   [-38, -55, -170], [-22, 72, 180], [22, 67, 95], [37, -52, 160],
@@ -63,28 +56,24 @@ export function OpenClawUpdateProgressPanel({ progress, run, attempt, streamConn
     return () => window.clearInterval(timer);
   }, [completion]);
 
-  const ownerActivity = progress?.ownerActivity;
-  const activity = ownerActivity && attempt && ownerActivity.startedAtMs >= attempt.startedAtMs - 5000 &&
-    ownerActivity.targetVersion.replace(/^v/, "") === attempt.targetVersion?.replace(/^v/, "")
-    ? ownerActivity : null;
   const started = attempt?.startedAtMs ?? run?.createdAtMs;
-  const lastChange = run?.updatedAtMs ?? activity?.updatedAtMs ?? started;
+  const lastChange = run?.updatedAtMs ?? started;
   const observedAt = progress ? Date.parse(progress.observedAt) : null;
   const observationIsOld = now !== null && observedAt !== null && now - observedAt > 20_000;
   const reconnecting = Boolean(progress && !progress.connected) || (!streamConnected && observationIsOld);
   const delayed = now !== null && lastChange !== undefined && now - lastChange > 30_000;
-  const awaitingStatus = delayed && !activity && (!run || run.status === "succeeded");
+  const awaitingStatus = delayed && (!run || run.status === "succeeded");
   const lastPhase = run?.phase ?? attempt?.lastPhase;
   const phase = lastPhase ? phases[lastPhase] : null;
   const stage = phase?.stage ?? 0;
   const verificationPending = run?.status === "succeeded" && progress?.verification.status === "unknown";
   const title = accessDenied ? "Sign in to continue" : reconnecting ? "Reconnecting to OpenClaw"
-    : awaitingStatus && verificationPending ? "Verification pending" : titles[stage];
+    : awaitingStatus ? verificationPending ? "Verification pending" : "Waiting for OpenClaw" : titles[stage];
   const detail = accessDenied ? "Sign in to resume tracking this update."
     : reconnecting ? `Last known stage: ${stages[stage]}. Tracking resumes automatically when the connection returns.`
       : awaitingStatus && verificationPending ? progress.verification.message
         : !run && lastPhase ? `Last known stage: ${stages[stage]}. Checking for new activity.`
-          : phase?.detail ?? (activity ? preparation[activity.phase] : "Waiting for OpenClaw to report the first step.");
+          : phase?.detail ?? "Waiting for OpenClaw to report the first step.";
   const Icon = accessDenied ? CircleAlert : reconnecting ? WifiOff : Activity;
   const latestStep = run?.steps?.at(-1);
 
@@ -147,7 +136,7 @@ export function OpenClawUpdateProgressPanel({ progress, run, attempt, streamConn
             className={styles.progressTrack} style={{ "--update-completed": stage / stages.length } as CSSProperties}>
             <span className={styles.progressFill} />
             <span aria-hidden="true" className={styles.progressCurrent} data-paused={reconnecting || awaitingStatus}
-              style={{ insetInlineStart: `${stage * 25}%` }} key={run?.phase ?? activity?.phase ?? "request"} />
+              style={{ insetInlineStart: `${stage * 25}%` }} key={run?.phase ?? "request"} />
           </div>
           <ol aria-label="Update stages" className="mt-2.5 grid grid-cols-4 gap-1 sm:gap-2">
             {stages.map((name, index) => (

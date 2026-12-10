@@ -113,24 +113,19 @@ Updates page
   → fresh native health, status, config, and update verification
 ```
 
-The page displays the installed version, effective native channel, native
-availability, and AgentOS compatibility confidence separately. Certification
-means AgentOS tested that exact release; absence from the manifest means not yet
-verified. For an unverified exact stable Gateway target, normal update
-eligibility depends on native authorization, stable-channel/runtime evidence,
-healthy preflight, no explicit compatibility blocker or unmet AgentOS minimum,
-and informed confirmation. The normal **Update OpenClaw** action is available
-when those facts pass. The server independently recomputes them immediately
-before `update.run`; hiding a button in the UI is not the security boundary.
-A successful RPC is not presented as a completed update until the
-post-reconnect native verification succeeds; supervisor handoff, skipped,
-failed, and unknown results remain distinct.
+The page displays the running version, native update target and Gateway channel.
+The instance owner reviews the update. AgentOS checks the same authenticated
+administrator connection and target immediately before invoking `update.run`.
+OpenClaw owns installation eligibility, package management, restart and recovery
+for local and remote Gateways. Production certification also runs independently.
 
-`OPENCLAW_RECOMMENDED_VERSION` is the newest release tested and recommended by
-AgentOS, not the maximum version allowed to run. A newer runtime remains healthy
-when required capabilities are present. Missing optional capabilities affect
-their dependent feature; missing required capabilities identify the affected
-operation rather than making every surface globally degraded.
+The package RPC follows the Gateway channel. It accepts an explicit Git target,
+while a package target is pinned by OpenClaw when it adopts a native campaign.
+The confirmation explains channel semantics. Before displaying completion,
+AgentOS verifies both the native receipt and the expected running version on
+the authenticated Gateway.
+
+The development runtime baseline is defined in `lib/openclaw/runtime-target.json`.
 
 ## Historical cumulative 2026.9.4 to 2026.9.7 compatibility review
 
@@ -187,8 +182,7 @@ The normal policy flow is:
 ```text
 update.status
   → exact native available version
-  → exact AgentOS compatibility decision
-  → server policy gate
+  → owner consent bound to the Gateway connection and target
   → update.run
 ```
 
@@ -196,8 +190,8 @@ update.status
 deferring an active automatic update campaign. AgentOS exposes `Hold this
 update` only when `update.status` reports an automatic campaign in the native
 `waiting-for-idle` or `countdown` state and no hold is already active. Native
-campaign or rollout hold state is projected as `Update held`; AgentOS does not
-create a parallel hold lifecycle or silently clear an OpenClaw hold. No fixed
+campaign hold state is reported by OpenClaw. The owner can still request a
+manual update, and OpenClaw decides whether it can start. No fixed
 duration is shown because the 2026.10.5 contract does not define one in the
 request; OpenClaw owns the resulting `holdUntilMs`.
 

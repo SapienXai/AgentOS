@@ -9,8 +9,8 @@ AgentOS composes those facts into an operator projection and stores only browser
 correlation metadata. It does not create a second updater or runtime ledger.
 
 The Updates page centers one OpenClaw card. It shows the version, current status
-and the action available to the operator. A certified update starts from one
-click. Compatibility acknowledgment remains explicit when required. During an
+and the action available to the operator. The instance owner confirms the
+target advertised by the connected Gateway before it runs its native updater. During an
 update, the same card shows four steps based on native phases and automatically
 reports reconnection and verification. The update log, AgentOS application
 updates and advanced tools are available on demand. Status changes are announced,
@@ -36,10 +36,9 @@ and motion respects reduced motion preferences.
 - Native failed/rolled-back/skipped records remain visible with a review path.
   Healthy runtime alone cannot turn a failed record into success.
 - After reconnect or reload, completion requires a succeeded native record with
-  restart/version evidence, the actual running version, healthy Gateway,
-  applied valid configuration, current native authorization, and the central
-  required Gateway capability/protocol contract. An optional method such as
-  `sessions.get` must not become an extra hidden release gate.
+  restart/version evidence and the same running version reported by the
+  authenticated Gateway. An owner-initiated update also compares that result
+  with the approved version before showing completion.
 
 ## Access and ownership
 
@@ -49,9 +48,8 @@ uncached and closed on cancellation. Existing mutation permissions, single-use
 confirmation, admission serialization and native updater delegation remain intact.
 
 Validation covers outage retention, ordering, run correlation, browser metadata
-validation/expiry, read-only observation, native completion evidence, missing
-required capabilities, optional-method omission and negative health/auth/config
-states. No new live upgrade or Gateway shutdown is required for these checks.
+validation/expiry, read-only observation, native completion evidence, wrong
+running versions and authorization failures.
 
 ## Implementation inventory and validation
 
@@ -63,11 +61,11 @@ states. No new live upgrade or Gateway shutdown is required for these checks.
 | `lib/openclaw/update-progress.ts` | Ordered progress merging and bounded browser metadata validation. |
 | `lib/openclaw/application/update-progress-service.ts` | Lightweight native observation and normalized progress projection. |
 | `app/api/openclaw/update-progress/route.ts` | Authenticated, redacted SSE with serialized reconciliation and cleanup. |
-| `lib/openclaw/application/native-doctor-service.ts` | Durable completion verification and central required-capability checks. |
+| `lib/openclaw/application/native-doctor-service.ts` | Durable completion verification against the authenticated running version. |
 | `components/mission-control/sidebar.tsx` | Deterministic connecting text during initial hydration. |
 | `components/operations/operator-truth-indicator.tsx` | Deterministic initial connection freshness label. |
 | `tests/openclaw-update-progress.test.ts` | Outage, ordering, correlation, metadata and read-only route regression coverage. |
-| `tests/openclaw-native-doctor-service.test.ts` | Durable completion, required/optional capabilities and negative evidence tests. |
+| `tests/openclaw-native-doctor-service.test.ts` | Durable completion, version and authentication checks. |
 | `tests/openclaw-normal-update-surface.test.ts` | Canonical native mutation and event observation boundaries. |
 | This document | Ownership, UI decision, security and validation record. |
 

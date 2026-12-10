@@ -34,7 +34,9 @@ const explicitGatewayMutationMethods = new Set([
   "wizard.start",
   "wizard.next",
   "wizard.cancel",
-  "openclaw.setup.activate"
+  "openclaw.setup.activate",
+  "update.run",
+  "update.hold"
 ]);
 
 export function normalizeEnvFlag(value: string | undefined) {

@@ -1023,14 +1023,11 @@ test("durable completion can recover after reload without requiring optional ses
   })});
   const capabilities = postUpdateCapabilities();
   assert.equal(capabilities.supportedMethods.includes("sessions.get"), false);
-  assert.equal(verifyCompletedUpdateState(after, capabilities).status, "verified");
-  assert.equal(verifyCompletedUpdateState(after, null).status, "unknown");
-  assert.equal(verifyCompletedUpdateState({...after, runtime: {...after.runtime, status: "degraded"}}, capabilities).status, "unknown");
-  assert.equal(verifyCompletedUpdateState({...after, identity: {...after.identity, updateAuthorized: false}}, capabilities).status, "unknown");
-  assert.equal(verifyCompletedUpdateState({...after, status: {...after.status, runtimeVersion: "2026.10.6"}}, capabilities).status, "unknown");
-  assert.equal(verifyCompletedUpdateState({...after, config: {...after.config, application: "restart-required"}}, capabilities).status, "unknown");
-  assert.equal(verifyCompletedUpdateState({...after, update: {...after.update, lastRun: {...after.update.lastRun!, verification: null}}}, capabilities).status, "unknown");
-  assert.equal(verifyCompletedUpdateState(after, {...capabilities, supportedMethods: capabilities.supportedMethods.filter(x => x !== "sessions.list")}).status, "unknown");
+  assert.equal(verifyCompletedUpdateState(after).status, "verified");
+  assert.equal(verifyCompletedUpdateState({...after, identity: {...after.identity, authenticated: false}}).status, "unknown");
+  assert.equal(verifyCompletedUpdateState({...after, identity: {...after.identity, updateAuthorized: false}}).status, "unknown");
+  assert.equal(verifyCompletedUpdateState({...after, status: {...after.status, runtimeVersion: "2026.10.6"}}).status, "unknown");
+  assert.equal(verifyCompletedUpdateState({...after, update: {...after.update, lastRun: {...after.update.lastRun!, verification: null}}}).status, "unknown");
 });
 
 

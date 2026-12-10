@@ -1,13 +1,10 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { resolveAgentOsRuntimeDir } from "@/lib/agentos/runtime-auth";
-import { runOpenClawForRuntime, runOpenClawJsonForRuntime } from "@/lib/openclaw/cli";
-import { compareOpenClawReleaseVersions } from "@/lib/openclaw/upstream/release-discovery";
 import { stageOwnerNpmRelease, verifyOwnerNpmRelease, type OwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
 import type { OpenClawRuntimeAudit } from "@/lib/openclaw/upstream/types";
 import type { GatewayRuntimeDescriptor } from "@/lib/openclaw/lifecycle/types";
@@ -116,74 +113,4 @@ export function isLocalOpenClawService(runtime: Pick<GatewayRuntimeDescriptor, "
   const url = URL.parse(runtime.gatewayUrl);
   return Boolean(url?.protocol === "ws:" && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname) &&
     url.pathname === "/" && !url.username && !url.password && !url.search && !url.hash);
-}
-
-export function isLocalOpenClawOwnerRuntime(runtime: GatewayRuntimeDescriptor | null, currentVersion: string | null) {
-  return Boolean(runtime && isLocalOpenClawService(runtime) && runtime.binaryPath && runtime.authenticated &&
-    runtime.ready && currentVersion && runtime.version === currentVersion);
-}
-
-export function validateOwnerUpdateDryRun(value: Record<string, unknown>, sourceVersion: string, targetVersion: string) {
-  return value.dryRun === true && value.mode === "npm" && value.currentVersion === sourceVersion &&
-    value.targetVersion === targetVersion && (!value.status || value.status === "ok" || value.status === "success") &&
-    !value.error && !value.downgradeRisk && compareOpenClawReleaseVersions(targetVersion, sourceVersion) > 0;
-}
-
-async function probeOwnerRuntimeService(runtime: GatewayRuntimeDescriptor) {
-  const environment = { stateDir: runtime.stateDir, configPath: runtime.configPath, profile: runtime.profile };
-  const service = await runOpenClawJsonForRuntime<{
-    service?: { loaded?: boolean; runtime?: { pid?: number } };
-    config?: { cli?: { path?: string }; daemon?: { path?: string } };
-    port?: { listeners?: { pid?: number }[] };
-    gateway?: { port?: number };
-    rpc?: { ok?: boolean };
-  }>(["gateway", "status", "--deep", "--json"], environment, {
-    executable: runtime.binaryPath ?? undefined, timeoutMs: 15_000, disableFileLogging: true
-  });
-  const pid = service.service?.runtime?.pid;
-  if (!service.service?.loaded || !pid || !service.port?.listeners?.some((listener) => listener.pid === pid) ||
-      service.gateway?.port !== runtime.gatewayPort || !service.rpc?.ok ||
-      service.config?.cli?.path !== runtime.configPath || service.config?.daemon?.path !== runtime.configPath) {
-    throw new Error("The local service must own the connected Gateway port and use this OpenClaw configuration.");
-  }
-  return environment;
-}
-
-export async function runOwnerOpenClawUpdate(input: {
-  runtime: GatewayRuntimeDescriptor;
-  fromVersion: string;
-  version: string;
-  fingerprint: string;
-  verifyCurrent: () => Promise<boolean>;
-  onActivity?: (phase: import("./update-progress-service").OwnerUpdateActivity["phase"]) => void;
-}) {
-  const { runtime, fromVersion, version } = input;
-  if (!isLocalOpenClawOwnerRuntime(runtime, fromVersion)) throw new Error("OpenClaw is not a verified local service managed by this AgentOS.");
-  const environment = await probeOwnerRuntimeService(runtime);
-  return withReviewedOpenClawPackage(version, input.fingerprint, async (verifiedNpmConfig, archiveSpec) => {
-    const options = { executable: runtime.binaryPath ?? undefined, verifiedNpmConfig, disableFileLogging: true };
-    const args = ["update", "--tag", version, "--json"];
-    input.onActivity?.("preflight");
-    const preview = await runOpenClawJsonForRuntime<Record<string, unknown>>([...args, "--dry-run"], environment, {
-      ...options, timeoutMs: 30_000
-    });
-    if (!validateOwnerUpdateDryRun(preview, fromVersion, version)) {
-      throw new Error("OpenClaw did not confirm the exact npm update or reported a failed preflight. Use its native diagnostics.");
-    }
-    input.onActivity?.("backup");
-    const backupDirectory = path.join(resolveAgentOsRuntimeDir(), "openclaw-backups");
-    await mkdir(backupDirectory, { recursive: true, mode: 0o700 });
-    const backups = await realpath(backupDirectory);
-    const backup = await runOpenClawForRuntime(["backup", "create", "--verify", "--output", backups, "--json"], environment, {
-      executable: options.executable, timeoutMs: 5 * 60_000, disableFileLogging: true
-    });
-    if (JSON.parse(backup.stdout).verified !== true) throw new Error("OpenClaw did not verify the backup. No update was started.");
-    input.onActivity?.("confirming");
-    if (!await input.verifyCurrent()) throw new Error("The Gateway changed during preparation. Check its status and review again.");
-    // Upstream owns admission, draining, migration, rollback and the durable run ledger.
-    input.onActivity?.("handoff");
-    return runOpenClawJsonForRuntime<Record<string, unknown>>(["update", "--tag", archiveSpec, "--json", "--yes"], environment, {
-      ...options, timeoutMs: 10 * 60_000
-    });
-  });
 }

@@ -255,6 +255,35 @@ test("official-backed request policy clears cached projections after reconnect",
   }
 });
 
+test("official native updates are mutations bound to the approved Gateway generation", async () => {
+  const harness = await OfficialGatewayHarness.create({
+    methods: ["update.run"],
+    routes: {
+      "update.run": ({ request, respond }) => {
+        assert.deepEqual(request.params, { note: "AgentOS Updates" });
+        respond({ ok: true, runId: "openclaw-run" });
+      }
+    }
+  });
+  const client = createOfficialBackedOpenClawGatewayClient({ url: harness.url, token: "test-update-token" });
+  try {
+    await client.probeNativeHandshake();
+    const generation = client.getNativeConnectionGeneration();
+    const input = { note: "AgentOS Updates" };
+    await assert.rejects(client.runNativeUpdate(input, { expectedConnectionGeneration: generation + 1 }),
+      (error) => error instanceof NativeGatewayRequestError && !error.sent);
+    assert.equal(countRequests(harness, "update.run"), 0);
+
+    const options = { expectedConnectionGeneration: generation };
+    assert.equal((await client.runNativeUpdate(input, options)).runId, "openclaw-run");
+    assert.equal((await client.runNativeUpdate(input, options)).runId, "openclaw-run");
+    assert.equal(countRequests(harness, "update.run"), 2);
+  } finally {
+    client.close();
+    await harness.close();
+  }
+});
+
 test("official coordinator replays session intent once after official reconnect", async () => {
   const harness = await OfficialGatewayHarness.create({
     routes: {

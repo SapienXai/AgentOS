@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildOwnerRuntimeReview, isLocalOpenClawOwnerRuntime, validateOwnerUpdateDryRun } from "@/lib/openclaw/application/owner-runtime-review";
+import { buildOwnerRuntimeReview } from "@/lib/openclaw/application/owner-runtime-review";
 import { readLatestOwnerNpmRelease, verifyOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
 import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import type { OpenClawRuntimeAudit } from "@/lib/openclaw/upstream/types";
 import { parseOpenClawVersion } from "@/lib/openclaw/cli";
-import type { GatewayRuntimeDescriptor } from "@/lib/openclaw/lifecycle/types";
 
 const version = "2026.12.7";
 const packageIntegrity = "sha512-" + "a".repeat(86) + "==";
@@ -77,20 +76,4 @@ test("a failed package check supplies no challenge and a changed integrity inval
   assert.equal(buildOwnerRuntimeReview(version, release, { ...flagged, auditedAt: "2000-01-01T00:00:00.000Z" }).security, "unknown");
   assert.notEqual(buildOwnerRuntimeReview(version, release).fingerprint,
     buildOwnerRuntimeReview(version, { ...release, packageIntegrity: "sha512-" + "b".repeat(86) + "==" }).fingerprint);
-});
-
-test("exact npm update preflight and local service ownership are mandatory", () => {
-  const source = "2026.12.4";
-  const preview = { mode: "npm", dryRun: true, currentVersion: source, targetVersion: version };
-  assert.equal(validateOwnerUpdateDryRun(preview, source, version), true);
-  assert.equal(validateOwnerUpdateDryRun({ ...preview, targetVersion: "2026.12.6" }, source, version), false);
-  assert.equal(validateOwnerUpdateDryRun({ ...preview, mode: "git" }, source, version), false);
-  assert.equal(validateOwnerUpdateDryRun({ ...preview, error: "blocked" }, source, version), false);
-  const runtime = {
-    version: source, ownership: "agentos-managed", deploymentMode: "local", managementStrategy: "openclaw-service",
-    binaryPath: "/tmp/openclaw", ready: true, authenticated: true, gatewayUrl: "ws://127.0.0.1:18789/"
-  } as GatewayRuntimeDescriptor;
-  assert.equal(isLocalOpenClawOwnerRuntime(runtime, source), true);
-  assert.equal(isLocalOpenClawOwnerRuntime({ ...runtime, ownership: "external-supervisor" }, source), false);
-  assert.equal(isLocalOpenClawOwnerRuntime({ ...runtime, gatewayUrl: "wss://external.example/" }, source), false);
 });

@@ -10,7 +10,7 @@ import {
 } from "@openclaw/gateway-client";
 
 import { compareOpenClawVersions } from "@/lib/openclaw/migration-engine/paths";
-import { NativeGatewayError } from "@/lib/openclaw/client/native-ws-gateway-errors";
+import { NativeGatewayError, NativeGatewayRequestError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import type {
   OpenClawCommandOptions,
   OpenClawGatewayClientDiagnostics,
@@ -225,6 +225,10 @@ export class OfficialOpenClawGatewayConnectionCoordinator {
       const hello = await this.#transport.waitForReady({ method, timeoutMs: remainingMs, signal: options.signal });
       const generation = this.#transport.getGeneration();
       await this.#waitForReplay(generation);
+      if (options.expectedConnectionGeneration !== undefined &&
+          this.#transport.getGeneration() !== options.expectedConnectionGeneration) {
+        throw new NativeGatewayRequestError("The Gateway reconnected after approval. Check the update and confirm again.", method, false);
+      }
       this.#assertGeneration(generation);
       try {
         void hello;
@@ -233,7 +237,7 @@ export class OfficialOpenClawGatewayConnectionCoordinator {
           signal: options.signal
         });
       } catch (error) {
-        if (attempt === 0 && isRetryableConnectionTransition(error) && Date.now() < deadline) {
+        if (options.expectedConnectionGeneration === undefined && attempt === 0 && isRetryableConnectionTransition(error) && Date.now() < deadline) {
           continue;
         }
         throw error;

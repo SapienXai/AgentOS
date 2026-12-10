@@ -250,13 +250,18 @@ export async function getNativeDoctorSnapshot(
   const statusPayload = status.value;
   const updatePayload = update.value;
   const updateAvailableRecord = isRecord(updatePayload?.updateAvailable) ? updatePayload.updateAvailable : null;
-  const updateAvailable = updatePayload
-    ? updateAvailableRecord !== null
-    : null;
+  const schedule = updatePayload?.schedule;
+  const scheduleTarget = isRecord(schedule?.target) ? schedule.target : null;
+  const campaign = isRecord(schedule?.campaign) ? schedule.campaign : null;
+  const checkoutTarget = scheduleTarget?.kind === "git" || Boolean(readNonEmptyString(updateAvailableRecord?.upstreamSha));
+  // Manual requests adopt an existing native campaign, whose package target is pinned.
+  const campaignVersion = campaign && scheduleTarget?.kind === "package" ? readNonEmptyString(scheduleTarget.version) : null;
+  const gatewayLatestVersion = checkoutTarget ? null : campaignVersion
+    ?? readNonEmptyString(updateAvailableRecord?.latestVersion) ?? readNonEmptyString(scheduleTarget?.version);
+  const updateAvailable = updatePayload ? updateAvailableRecord !== null || Boolean(campaign && scheduleTarget) || gatewayLatestVersion !== null : null;
   const nativeCurrentVersion = readNonEmptyString(updateAvailableRecord?.currentVersion)
     || readNonEmptyString(statusPayload?.runtimeVersion)
     || readNonEmptyString(statusPayload?.version);
-  const gatewayLatestVersion = readNonEmptyString(updateAvailableRecord?.latestVersion);
   const fallbackDiscovery = options.discoverAvailability !== false && update.status === "available"
     ? await discoverOpenClawUpdateTarget(adapter, commandOptions)
     : null;
@@ -364,7 +369,11 @@ export async function getNativeDoctorSnapshot(
         ? "Latest channel release checked through OpenClaw CLI; installation uses the native Gateway updater."
         : update.status === "available"
         ? updateAvailable
-          ? "OpenClaw reports an update is available."
+          ? checkoutTarget
+            ? "OpenClaw reports a checkout revision update. Open OpenClaw to review the Git revision and apply it."
+            : gatewayLatestVersion && updatePayload?.effectiveChannel
+            ? "OpenClaw reports an update is available."
+            : "OpenClaw has not supplied a version and channel for this update. Check again or review the update in OpenClaw."
           : fallbackDiscovery?.version
             ? `OpenClaw's Gateway did not expose an update target; its read-only CLI status fallback found v${fallbackDiscovery.version}.`
             : "OpenClaw reports no update is currently available."
@@ -479,7 +488,7 @@ export function buildNativeDoctorConfirmation(
     connectionId: snapshot.identity.connectionId,
     deviceId: snapshot.identity.deviceId,
     connectionGeneration: snapshot.identity.connectionGeneration,
-    currentVersion: normalizeVersion(snapshot.update.currentVersion || snapshot.status.runtimeVersion || snapshot.status.version),
+    currentVersion: normalizeVersion(snapshot.status.runtimeVersion || snapshot.status.version || snapshot.update.currentVersion),
     effectiveChannel: snapshot.update.effectiveChannel,
     availableVersion: compatibility?.selectedVersion ?? snapshot.update.latestVersion,
     selectedVersion: compatibility?.selectedVersion,
@@ -543,8 +552,8 @@ export function consumeNativeUpdateConfirmation(
   if (!issued || issued.actorId !== actorId) return false;
 
   nativeUpdateConfirmations.delete(challengeId);
-  return confirmationMatches(issued.confirmation, confirmation) &&
-    confirmationMatches(issued.confirmation, current);
+  return updateConfirmationMatches(issued.confirmation, confirmation) &&
+    updateConfirmationMatches(issued.confirmation, current);
 }
 
 function pruneNativeUpdateConfirmations(now: number) {
@@ -721,19 +730,27 @@ export function verifyFreshUpdateState(
 }
 
 /** Reconcile a durable native run after a page reload or a lost POST response. */
-export function verifyCompletedUpdateState(
-  after: NativeDoctorSnapshot,
-  capabilityMatrix: OpenClawCapabilityMatrix | null
-): NativeDoctorVerification {
+export function verifyCompletedUpdateState(after: NativeDoctorSnapshot): NativeDoctorVerification {
   const run = after.update.lastRun;
   const target = normalizeVersion(run?.targetVersion);
-  if (!after.identity.connectionId || after.identity.connectionGeneration === null ||
-      !run || run.status !== "succeeded" || !target || !run.finishedAtMs ||
-      run.verification?.booted !== true || run.verification?.serviceRunning !== true ||
-      run.verification?.versionMatch !== true || normalizeVersion(run.verification.runningVersion) !== target) {
-    return unknownVerification("Waiting for OpenClaw's completed run and restart verification.");
+  const generation = after.identity.connectionGeneration;
+  if (!after.identity.connectionId || generation === null || after.identity.authenticated !== true ||
+      after.identity.updateAuthorized !== true || after.status.readStatus !== "available") {
+    return unknownVerification("Waiting for the authenticated OpenClaw Gateway to reconnect.", generation);
   }
-  return verifyUpdateStateEvidence(target, after, after.identity.connectionGeneration, capabilityMatrix);
+  if (!target || run?.status !== "succeeded" || !run.finishedAtMs || after.update.activeRun?.status === "running" ||
+      run.verification?.booted !== true || run.verification.serviceRunning !== true ||
+      run.verification.versionMatch !== true || normalizeVersion(run.verification.runningVersion) !== target) {
+    return unknownVerification("Waiting for OpenClaw’s completed run and restart verification.", generation);
+  }
+  const running = normalizeVersion(after.status.runtimeVersion || after.status.version);
+  if (running !== target) {
+    return unknownVerification(
+      running ? `OpenClaw reconnected on v${running}. The update run reported v${target}.` : "Waiting for the Gateway to report its running version.",
+      generation
+    );
+  }
+  return verifiedVerification("The authenticated OpenClaw Gateway is running the version recorded in the completed update.", generation);
 }
 
 function verifyUpdateStateEvidence(
@@ -869,6 +886,26 @@ async function waitForNativeReconnect(adapter: OpenClawAdapter, beforeGeneration
   });
 }
 
+/** Consent is specific to the authenticated connection and its advertised update. */
+export function updateConfirmationMatches(expected: NativeDoctorConfirmation, actual: NativeDoctorConfirmation) {
+  return expected.connectionId !== null &&
+    expected.connectionId === actual.connectionId &&
+    expected.connectionGeneration !== null &&
+    expected.connectionGeneration === actual.connectionGeneration &&
+    expected.deviceId === actual.deviceId &&
+    expected.authenticated === true && actual.authenticated === true &&
+    expected.updateAuthorized && actual.updateAuthorized &&
+    expected.currentVersion === actual.currentVersion &&
+    expected.effectiveChannel === actual.effectiveChannel &&
+    expected.availableVersion === actual.availableVersion &&
+    expected.updateReadStatus === actual.updateReadStatus &&
+    expected.updateStatus === actual.updateStatus &&
+    expected.updateAvailable === actual.updateAvailable &&
+    expected.availabilitySource === actual.availabilitySource &&
+    expected.selectedVersion === actual.selectedVersion &&
+    expected.reviewFingerprint === actual.reviewFingerprint;
+}
+
 export function confirmationMatches(
   expected: NativeDoctorConfirmation,
   actual: NativeDoctorConfirmation
@@ -944,6 +981,7 @@ export function projectUpdateRun(value: unknown): NativeUpdateRunProjection | nu
 type NativeReadResult<T> = {
   status: NativeReadStatus;
   value: T | null;
+  reason?: string;
 };
 
 async function readNative<T>(read: () => Promise<T | null | undefined> | undefined): Promise<NativeReadResult<T>> {
@@ -963,7 +1001,8 @@ async function readNative<T>(read: () => Promise<T | null | undefined> | undefin
         : normalized.kind === "auth" || normalized.kind === "scope-limited"
           ? "forbidden"
           : "unknown",
-      value: null
+      value: null,
+      reason: redactSecretText(normalized.message)
     };
   }
 }
