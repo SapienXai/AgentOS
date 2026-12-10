@@ -2,9 +2,25 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 
-import { OPENCLAW_IDENTITY_CONTRACT_BUILD, OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT } from "@/lib/openclaw/identity/contract";
+import {
+  OPENCLAW_IDENTITY_CONTRACT_BUILD,
+  OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY,
+  OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY,
+  OPENCLAW_IDENTITY_CONTRACT_PACKAGE_INTEGRITY,
+  OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT,
+  OPENCLAW_IDENTITY_CONTRACT_TAG
+} from "@/lib/openclaw/identity/contract";
+import { verifyOfficialOpenClawRelease } from "@/lib/openclaw/upstream/release-identity";
+import { LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST } from "@/lib/openclaw/update-compatibility";
+import {
+  OPENCLAW_INSTALL_TARGET_VERSION,
+  OPENCLAW_NATIVE_CONTRACT_VERSION,
+  OPENCLAW_RECOMMENDED_VERSION,
+  OPENCLAW_SUPPORTED_BASELINE_VERSION
+} from "@/lib/openclaw/versions";
 import { checkCertificationFreshness } from "@/scripts/check-certification-freshness.mjs";
-import { loadOpenClawCertifiedEvidence } from "@/scripts/openclaw-release-watch";
+import { auditOpenClawRuntime } from "@/scripts/lib/openclaw-runtime-audit";
+import { loadOpenClawCertifiedEvidence, readOpenClawProductionConfigPin } from "@/scripts/openclaw-release-watch";
 
 const cliPlatforms = {
   "darwin-arm64": { platform: "cli-macos-arm64", runner: "macos-15" },
@@ -37,8 +53,57 @@ const acceptanceSchema = z.object({
   })))
 });
 
+async function requireSingleRuntimeAlignment(repoRoot: string) {
+  const target = OPENCLAW_NATIVE_CONTRACT_VERSION;
+  if (!/^\d{4}\.\d+\.\d+$/.test(target)) throw new Error("The production runtime must be an exact stable version.");
+  const [rootPackageText, bridgePackageText, lockfile, image] = await Promise.all([
+    readFile(join(repoRoot, "package.json"), "utf8"),
+    readFile(join(repoRoot, "packages/openclaw-agentos/package.json"), "utf8"),
+    readFile(join(repoRoot, "pnpm-lock.yaml"), "utf8"),
+    readOpenClawProductionConfigPin({ configPath: join(repoRoot, "Dockerfile.railway") })
+  ]);
+  const gatewayDependencies = JSON.parse(rootPackageText).dependencies;
+  const bridge = JSON.parse(bridgePackageText);
+  const manifest = LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST;
+  const certified = manifest.versions.filter(({ status }) => status === "certified");
+  const pins = {
+    "supported minimum": OPENCLAW_SUPPORTED_BASELINE_VERSION,
+    "recommended runtime": OPENCLAW_RECOMMENDED_VERSION,
+    "installer": OPENCLAW_INSTALL_TARGET_VERSION,
+    "Gateway client": gatewayDependencies?.["@openclaw/gateway-client"],
+    "Gateway protocol": gatewayDependencies?.["@openclaw/gateway-protocol"],
+    "bridge SDK dependency": bridge.devDependencies?.openclaw,
+    "bridge build": bridge.openclaw?.build?.openclawVersion,
+    "bridge build SDK": bridge.openclaw?.build?.pluginSdkVersion,
+    "bridge peer runtime": bridge.peerDependencies?.openclaw,
+    "bridge plugin API": bridge.openclaw?.compat?.pluginApi,
+    "Railway image": image.status === "found" && image.digest ? image.version : null,
+    "compatibility manifest recommendation": manifest.recommendedVersion,
+    "compatibility manifest certification": certified.length === 1 ? certified[0].version : null
+  };
+  const mismatches = Object.entries(pins).filter(([, version]) => version !== target)
+    .map(([surface, version]) => `${surface} (${version ?? "missing"})`);
+  for (const [name, integrity] of [
+    ["gateway-client", OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY],
+    ["gateway-protocol", OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY]
+  ]) {
+    const sdkLockEntry = `  '@openclaw/${name}@${target}':\n    resolution: {integrity: ${integrity}}`;
+    if (!lockfile.includes(sdkLockEntry)) mismatches.push(`locked ${name} identity`);
+  }
+  if (mismatches.length) {
+    throw new Error(`Single OpenClaw runtime alignment requires ${target}. Mismatched surfaces: ${mismatches.join(", ")}.`);
+  }
+}
+
 async function main() {
   const repoRoot = process.cwd();
+  if (process.argv.includes("--check-runtime-policy")) {
+    if (process.argv.includes("--plan")) throw new Error("Runtime alignment diagnostics cannot generate a release plan.");
+    await requireSingleRuntimeAlignment(repoRoot);
+    console.log("Single OpenClaw runtime alignment: PASS.");
+    return;
+  }
+
   const freshness = checkCertificationFreshness({ repoRoot });
   if (!freshness.ok || !freshness.expectedVersion || !freshness.certifiedCodeHead) {
     throw new Error(freshness.reason);
@@ -50,6 +115,26 @@ async function main() {
   if (certification.evidence?.sourceCommit !== OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT ||
       certification.evidence.buildId !== OPENCLAW_IDENTITY_CONTRACT_BUILD) {
     throw new Error("OpenClaw final certification must identify the exact pinned release build.");
+  }
+
+  await requireSingleRuntimeAlignment(repoRoot);
+  const { identity } = await verifyOfficialOpenClawRelease({
+    version: freshness.expectedVersion,
+    githubToken: process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN
+  });
+  if (identity.status !== "verified" || identity.tag !== OPENCLAW_IDENTITY_CONTRACT_TAG ||
+      identity.sourceCommit !== OPENCLAW_IDENTITY_CONTRACT_SOURCE_COMMIT ||
+      identity.packageIntegrity !== OPENCLAW_IDENTITY_CONTRACT_PACKAGE_INTEGRITY ||
+      identity.gatewayClientPackage.integrity !== OPENCLAW_IDENTITY_CONTRACT_GATEWAY_CLIENT_INTEGRITY ||
+      identity.gatewayProtocolPackage.integrity !== OPENCLAW_IDENTITY_CONTRACT_GATEWAY_PROTOCOL_INTEGRITY ||
+      identity.gatewayClientPackage.version !== freshness.expectedVersion ||
+      identity.gatewayProtocolPackage.version !== freshness.expectedVersion) {
+    throw new Error("The official OpenClaw package and SDK identities must match the certified production contract.");
+  }
+  const audit = await auditOpenClawRuntime(identity);
+  if (audit.status !== "no-high-or-critical-findings") {
+    const detail = audit.status === "unavailable" ? audit.reason : audit.blockingPackages.join(", ");
+    throw new Error(`OpenClaw production dependency audit ${audit.status}. ${detail}`);
   }
 
   const { version } = JSON.parse(await readFile(join(repoRoot, "packages/agentos/package.json"), "utf8"));

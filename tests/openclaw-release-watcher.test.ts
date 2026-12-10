@@ -206,6 +206,21 @@ test("official identity verification fails closed when npm and GitHub disagree",
   assert.equal(incomplete.identity.missingEvidence.includes("npm package version"), true);
 });
 
+test("official identity requires the same SDK version and integrity", async () => {
+  const version = "2026.9.3";
+  const fetchImpl = identityFetch({ packageVersion: version });
+  const response = await verifyOfficialOpenClawRelease({
+    version,
+    fetchImpl: (input) => String(input).includes("gateway-client")
+      ? Promise.resolve(Response.json({ version: "2026.9.2", dist: {} }))
+      : fetchImpl(input)
+  });
+
+  assert.equal(response.identity.status, "identity-mismatch");
+  assert.match(response.identity.mismatches.join(" "), /gateway-client version/);
+  assert.ok(response.identity.missingEvidence.includes("@openclaw/gateway-client integrity"));
+});
+
 test("official identity verification prefers the immutable changelog for publication-wrapper releases", async () => {
   const version = "2026.10.5";
   const changelogUrl = `https://raw.githubusercontent.com/openclaw/openclaw/v${version}/CHANGELOG/${version}.md`;
@@ -497,9 +512,21 @@ test("intake JSON and issue output agree when identity is verified but contract 
   assert.match(issue, /Release-watch lifecycle/);
 });
 
+const passingRuntimeAudit: NonNullable<Parameters<typeof runOpenClawReleaseWatch>[0]>["auditRuntime"] =
+  async (identity) => ({
+    status: "no-high-or-critical-findings",
+    packageIntegrity: identity.packageIntegrity!,
+    lockSha256: "a".repeat(64),
+    platform: "linux/x64",
+    counts: { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 },
+    blockingPackages: [],
+    blockingAdvisoryCount: 0
+  });
+
 test("runner returns intake-blocked and writes incomplete evidence for an authoritative contract failure", async () => {
   const outputDir = await mkdtemp(join(tmpdir(), "agentos-openclaw-watch-"));
   const result = await runOpenClawReleaseWatch({
+    auditRuntime: passingRuntimeAudit,
     mode: "manual",
     targetVersion: "2026.9.5",
     dryRun: true,
@@ -524,6 +551,7 @@ test("runner returns intake-blocked and writes incomplete evidence for an author
 test("runner keeps fully parsed unknown policies reviewable and not certified", async () => {
   const outputDir = await mkdtemp(join(tmpdir(), "agentos-openclaw-watch-runtime-review-"));
   const result = await runOpenClawReleaseWatch({
+    auditRuntime: passingRuntimeAudit,
     mode: "manual",
     targetVersion: "2026.9.5",
     recommendedVersion: "2026.9.3",
@@ -548,6 +576,42 @@ test("runner keeps fully parsed unknown policies reviewable and not certified", 
   assert.equal(intake.lifecycle.stages.find((stage) => stage.id === "certification")?.status, "pending");
 });
 
+test("watcher blocks a vulnerable, missing, or wrong-package runtime audit", async (context) => {
+  for (const variant of ["blocked", "unavailable", "wrong-package"] as const) {
+    await context.test(variant, async () => {
+      const outputDir = await mkdtemp(join(tmpdir(), "agentos-openclaw-watch-security-"));
+      const result = await runOpenClawReleaseWatch({
+        targetVersion: "2026.9.5",
+        recommendedVersion: "2026.9.3",
+        forceRefresh: true,
+        dryRun: true,
+        outputDir,
+        agentosCommit: repositoryHead,
+        agentosVersion: "0.8.0",
+        fetchImpl: releaseWatchUnknownPolicyFetch("2026.9.5"),
+        auditRuntime: async (identity) => {
+          if (variant === "unavailable") return { status: variant, reason: "No scanner evidence." };
+          return {
+            status: variant === "blocked" ? variant : "no-high-or-critical-findings",
+            packageIntegrity: variant === "wrong-package" ? "sha512-wrong" : identity.packageIntegrity!,
+            lockSha256: "b".repeat(64),
+            platform: "linux/x64",
+            counts: { info: 0, low: 0, moderate: 0, high: 1, critical: 0, total: 1 },
+            blockingPackages: ["ws"],
+            blockingAdvisoryCount: 1
+          };
+        }
+      });
+
+      assert.equal(result.status, "intake-blocked");
+      assert.equal(result.intakes[0].lifecycleStatus, "blocked");
+      const intake = JSON.parse(readFileSync(result.intakes[0].intakePath!, "utf8"));
+      assert.equal(intake.runtimeAudit.status, variant === "wrong-package" ? "unavailable" : variant);
+      assert.equal(intake.certification.normalUpdateAllowed, false);
+    });
+  }
+});
+
 test("release watcher can replay intake selection with an explicit historical manifest", async () => {
   const outputDir = await mkdtemp(join(tmpdir(), "agentos-openclaw-watch-historical-manifest-"));
   const historicalManifest = {
@@ -559,6 +623,7 @@ test("release watcher can replay intake selection with an explicit historical ma
     ]
   };
   const result = await runOpenClawReleaseWatch({
+    auditRuntime: passingRuntimeAudit,
     mode: "manual",
     targetVersion: "2026.9.5",
     recommendedVersion: "2026.9.3",
@@ -613,6 +678,7 @@ test("release-watch dry-run reconciles certified evidence and repository pin wit
   };
 
   const result = await runOpenClawReleaseWatch({
+    auditRuntime: passingRuntimeAudit,
     mode: "manual",
     targetVersion: "2026.9.5",
     dryRun: true,

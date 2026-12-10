@@ -30,6 +30,8 @@ import type {
 } from "@/lib/openclaw/upstream/types";
 import { verifyOfficialOpenClawRelease } from "@/lib/openclaw/upstream/release-identity";
 
+import { auditOpenClawRuntime } from "./lib/openclaw-runtime-audit";
+
 const execFile = promisify(execFileCallback);
 
 export type OpenClawReleaseWatchOptions = {
@@ -53,6 +55,7 @@ export type OpenClawReleaseWatchOptions = {
   supportedBaselineVersion?: string;
   nativeContractVersion?: string;
   compatibilityManifest?: OpenClawCompatibilityManifest;
+  auditRuntime?: typeof auditOpenClawRuntime;
   showHelp?: boolean;
 };
 
@@ -142,12 +145,15 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
       githubToken: options.githubToken,
       fetchImpl: options.fetchImpl
     });
-    const contractDiff = await getOpenClawReleaseContractDiff({
-      fromVersion: baseVersion,
-      targetVersion: release.version,
-      fetchImpl: options.fetchImpl,
-      bypassCache: options.forceRefresh
-    });
+    const [contractDiff, runtimeAudit] = await Promise.all([
+      getOpenClawReleaseContractDiff({
+        fromVersion: baseVersion,
+        targetVersion: release.version,
+        fetchImpl: options.fetchImpl,
+        bypassCache: options.forceRefresh
+      }),
+      (options.auditRuntime ?? auditOpenClawRuntime)(verification.identity)
+    ]);
     const intake = buildOpenClawCompatibilityIntake({
       generatedAt: (options.now ?? (() => new Date()))().toISOString(),
       intakeMode: mode,
@@ -159,7 +165,8 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
       identity: verification.identity,
       contractDiff,
       releaseNotes: verification.releaseNotes,
-      manifest: compatibilityManifest
+      manifest: compatibilityManifest,
+      runtimeAudit
     });
     const certifiedEvidence = await loadOpenClawCertifiedEvidence({
       version: release.version,
@@ -201,6 +208,7 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
     });
     if (
       reconciliation.status === "blocked" ||
+      intake.runtimeAudit.status !== "no-high-or-critical-findings" ||
       intake.identity.status !== "verified" ||
       intake.contractDiff.source === "unavailable" ||
       intake.contractDiff.evidenceGaps.length > 0
@@ -219,7 +227,7 @@ export async function runOpenClawReleaseWatch(options: OpenClawReleaseWatchOptio
   const message = truncated
     ? `Processed ${intakes.length} release(s), but ${discovery.remainingReleaseCount} additional release(s) remain outside the bounded intake limit.`
     : blockedIntakeCount > 0
-      ? `Generated ${intakes.length} intake(s), but ${blockedIntakeCount} require additional authoritative evidence before review can proceed.`
+      ? `Generated ${intakes.length} intake(s), but ${blockedIntakeCount} have blocking or incomplete evidence.`
     : `Generated ${intakes.length} OpenClaw compatibility intake(s).`;
   await writeWatcherSummary(buildWatcherSummary({ discovery, intakes, message, productionConfig }), options);
   return { status, discovery, intakes, productionConfig, message };

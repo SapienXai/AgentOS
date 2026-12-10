@@ -43,6 +43,8 @@ are compared against that contract.
 
 ## Identity and evidence
 
+Follow the [Single Certified Runtime policy](openclaw-single-certified-runtime.md). For each candidate the watcher verifies the official npm package before installing it with lifecycle scripts disabled in a private disposable directory. It binds the production audit to the npm integrity and lockfile SHA-256. High or critical findings and missing audit evidence block the candidate. The tracked intake keeps package and distinct advisory counts in addition to the contract diff. The workflow records the blocker without changing runtime pins, approvals, or the existing main CI gate.
+
 An intake verifies the exact package version and npm integrity, GitHub release
 tag, resolved Git commit, publication metadata, and protocol/client package
 identity. Build metadata is captured when the official tagged source exposes

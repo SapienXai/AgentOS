@@ -151,6 +151,18 @@ export type OpenClawCertificationCheck = {
   commands: string[];
 };
 
+export type OpenClawRuntimeAudit =
+  | { status: "unavailable"; reason: string }
+  | {
+    status: "blocked" | "no-high-or-critical-findings";
+    packageIntegrity: string;
+    lockSha256: string;
+    platform: string;
+    counts: { info: number; low: number; moderate: number; high: number; critical: number; total: number };
+    blockingPackages: string[];
+    blockingAdvisoryCount: number;
+  };
+
 export type OpenClawCompatibilityIntake = {
   schemaVersion: 1;
   generatedAt: string;
@@ -183,6 +195,7 @@ export type OpenClawCompatibilityIntake = {
   };
   identity: OpenClawReleaseIdentity;
   contractDiff: OpenClawReleaseContractDiff;
+  runtimeAudit: OpenClawRuntimeAudit;
   releaseNotes: OpenClawReleaseNotesEvidence;
   manifest: {
     status: OpenClawReleaseManifestStatus;

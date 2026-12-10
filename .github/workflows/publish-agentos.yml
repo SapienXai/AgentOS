@@ -45,6 +45,7 @@ jobs:
           ci="$(gh run list --workflow ci.yml --branch main --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')"
           test "$ci" = success
           pnpm check:release
+          pnpm audit --prod --audit-level high
           pnpm --silent check:production-release --plan > release-plan.json
           run="$(jq -r '.source.runId' release-plan.json)"
           artifact="$(jq -r '.source.id' release-plan.json)"

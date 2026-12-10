@@ -9,6 +9,8 @@ The exact-package migration harness verified the source backup, database changes
 
 The native Gateway `update.run` also completed 2026.12.4 to 2026.12.6 in approximately 55 seconds in a disposable Linux arm64 foreground service. The genuine OpenClaw run record observed package staging and validation, activation, restart and plugin checks. The target build reported healthy and its configuration passed validation. A packaged foreground service exercises a different path from a service-manager handoff. The isolated macOS fixture could not complete managed installation because OpenClaw refused to register the service with the fixture's temporary HOME and state paths. The existing managed-update certification requirement remains open.
 
+Controlled migration and restore evidence does not authorize the target or its rollback runtime for normal operation. Apply the [Single Certified Runtime policy](openclaw-single-certified-runtime.md) and verify both artifact identities and security before starting an operator upgrade.
+
 ## Operator sequence after approval
 
 1. Record the running CLI and Gateway build, the configured data and workspace locations, the wrapper and image identity, and the currently running AgentOS source. Confirm the Gateway can read the sessions and workspace data you intend to preserve.

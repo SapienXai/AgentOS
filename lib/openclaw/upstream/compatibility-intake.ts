@@ -16,7 +16,8 @@ import type {
   OpenClawReleaseIdentity,
   OpenClawReleaseLifecycle,
   OpenClawReleaseMode,
-  OpenClawReleaseNotesEvidence
+  OpenClawReleaseNotesEvidence,
+  OpenClawRuntimeAudit
 } from "@/lib/openclaw/upstream/types";
 
 export function buildOpenClawCompatibilityIntake(input: {
@@ -31,6 +32,7 @@ export function buildOpenClawCompatibilityIntake(input: {
   contractDiff: OpenClawReleaseContractDiff;
   releaseNotes: OpenClawReleaseNotesEvidence;
   manifest: OpenClawCompatibilityManifest;
+  runtimeAudit?: OpenClawRuntimeAudit;
 }): OpenClawCompatibilityIntake {
   const manifestStatus = getOpenClawManifestStatus({
     manifest: input.manifest,
@@ -42,6 +44,12 @@ export function buildOpenClawCompatibilityIntake(input: {
     releaseNotes: input.releaseNotes,
     manifestStatus: manifestStatus.status
   });
+  const audit = input.runtimeAudit;
+  const runtimeAudit: OpenClawRuntimeAudit =
+    audit && (audit.status === "unavailable" ||
+      (input.identity.status === "verified" && audit.packageIntegrity === input.identity.packageIntegrity))
+      ? audit
+      : { status: "unavailable", reason: "A dependency audit bound to this official package is missing." };
   const base = {
     schemaVersion: 1 as const,
     generatedAt: input.generatedAt ?? new Date().toISOString(),
@@ -92,11 +100,13 @@ export function buildOpenClawCompatibilityIntake(input: {
     },
     identity: input.identity,
     contractDiff: input.contractDiff,
+    runtimeAudit,
     releaseNotes: input.releaseNotes,
     manifest: manifestStatus,
     lifecycle: buildReleaseLifecycle({
       identity: input.identity,
-      contractDiff: input.contractDiff
+      contractDiff: input.contractDiff,
+      runtimeAudit
     }),
     impact,
     certification: {
@@ -123,11 +133,13 @@ export function buildOpenClawCompatibilityIntake(input: {
 function buildReleaseLifecycle(input: {
   identity: OpenClawReleaseIdentity;
   contractDiff: OpenClawReleaseContractDiff;
+  runtimeAudit: OpenClawRuntimeAudit;
 }): OpenClawReleaseLifecycle {
   const certificationBlocked = input.identity.status !== "verified" ||
     input.contractDiff.source === "unavailable" ||
     input.contractDiff.evidenceGaps.length > 0;
 
+  const securityBlocked = input.runtimeAudit.status !== "no-high-or-critical-findings";
   return {
     currentStage: "certification",
     nonMutating: true,
@@ -138,8 +150,10 @@ function buildReleaseLifecycle(input: {
       {
         id: "certification",
         label: "Certification",
-        status: certificationBlocked ? "blocked" : "pending",
-        evidence: certificationBlocked
+        status: certificationBlocked || securityBlocked ? "blocked" : "pending",
+        evidence: securityBlocked
+          ? ["Certification requires complete production dependency audit evidence with no unresolved high or critical findings."]
+          : certificationBlocked
           ? ["Certification is blocked until identity and contract evidence is complete."]
           : input.contractDiff.status === "unknown"
             ? ["Static contract evidence is available; exact-runtime policy verification and human-reviewed certification remain pending."]
@@ -243,6 +257,16 @@ export function renderOpenClawCompatibilityIssueAutoSection(
     `- Identity verification: **${intake.identity.status}**`,
     ...(intake.identity.mismatches.length > 0 ? ["- Identity mismatches:", ...intake.identity.mismatches.map((value) => `  - ${sanitizeIssueText(value)}`)] : []),
     ...(intake.identity.missingEvidence.length > 0 ? ["- Missing evidence:", ...intake.identity.missingEvidence.map((value) => `  - ${sanitizeIssueText(value)}`)] : []),
+    "",
+    "## Runtime production dependency audit",
+    `- Status: **${intake.runtimeAudit.status}**`,
+    ...(intake.runtimeAudit.status === "unavailable"
+      ? [`- ${sanitizeIssueText(intake.runtimeAudit.reason)}`]
+      : [
+        `- Platform: ${intake.runtimeAudit.platform}. Lockfile SHA-256: \`${intake.runtimeAudit.lockSha256}\``,
+        `- High/critical package entries: ${intake.runtimeAudit.counts.high + intake.runtimeAudit.counts.critical}. Distinct high/critical advisories: ${intake.runtimeAudit.blockingAdvisoryCount}.`,
+        `- Affected packages: ${formatValues(intake.runtimeAudit.blockingPackages)}. Moderate package entries: ${intake.runtimeAudit.counts.moderate}.`
+      ]),
     "",
     "## Contract evidence",
     `- Methods added: ${formatValues(intake.contractDiff.methodsAdded)}`,

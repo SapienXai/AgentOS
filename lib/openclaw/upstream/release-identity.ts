@@ -90,6 +90,17 @@ export async function verifyOfficialOpenClawRelease(input: {
     mismatches.push("npm package integrity is not a valid sha512 integrity value.");
   }
 
+  for (const sdkPackage of [protocolIdentity, clientIdentity]) {
+    if (sdkPackage.version && sdkPackage.version !== version) {
+      mismatches.push(`${sdkPackage.packageName} version is ${sdkPackage.version}, expected ${version}.`);
+    }
+    if (!sdkPackage.integrity) {
+      missingEvidence.push(`${sdkPackage.packageName} integrity`);
+    } else if (!/^sha512-[A-Za-z0-9+/=]+$/.test(sdkPackage.integrity)) {
+      mismatches.push(`${sdkPackage.packageName} integrity is not a valid sha512 value.`);
+    }
+  }
+
   if (!packageVersion) missingEvidence.push("npm package version");
   if (!packageIntegrity) missingEvidence.push("npm package integrity");
   if (!sourceCommit) missingEvidence.push("Git tag commit");
