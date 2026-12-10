@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-human-control-inbox-certification",
-  "generatedAt": "2026-12-07T06:55:19.874Z",
-  "certifiedCodeHead": "bddb6d9be00bed9585cdfda36adc56a057f35144",
+  "generatedAt": "2026-12-10T12:10:55.115Z",
+  "certifiedCodeHead": "a547fdd32b64aa821a2492ad5d1d52e9b04b8492",
   "openClaw": {
     "release": "2026.11.10",
     "source": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
     "gatewayProtocol": 4,
-    "gatewayClient": "2026.11.10",
-    "gatewayProtocolPackage": "2026.11.10",
+    "gatewayClient": "2026.12.6",
+    "gatewayProtocolPackage": "2026.12.6",
     "packageHash": "efa510a740b56e46bb3cdb0c344c4a814ad1126c19f010f066b6407c93e3ae4c"
   },
   "runtime": {

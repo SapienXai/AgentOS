@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-2026.11.10-multi-user-identity-collaboration-certification",
-  "generatedAt": "2026-12-07T06:51:35.955Z",
-  "certifiedCodeHead": "bddb6d9be00bed9585cdfda36adc56a057f35144",
+  "generatedAt": "2026-12-10T12:10:36.138Z",
+  "certifiedCodeHead": "a547fdd32b64aa821a2492ad5d1d52e9b04b8492",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "",
@@ -10,8 +10,8 @@
       "release": "2026.11.10",
       "sourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
       "gatewayProtocol": 4,
-      "gatewayClient": "2026.11.10",
-      "gatewayProtocolPackage": "2026.11.10",
+      "gatewayClient": "2026.12.6",
+      "gatewayProtocolPackage": "2026.12.6",
       "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
       "packageHash": "efa510a740b56e46bb3cdb0c344c4a814ad1126c19f010f066b6407c93e3ae4c",
       "packageRoot": "[DISPOSABLE_EXACT_PACKAGE]"

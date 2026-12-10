@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-07T06:49:24.948Z",
+  "generatedAt": "2026-12-10T12:09:02.607Z",
   "provenance": {
-    "agentosCommit": "bddb6d9be00bed9585cdfda36adc56a057f35144",
+    "agentosCommit": "a547fdd32b64aa821a2492ad5d1d52e9b04b8492",
     "targetVersion": "2026.11.10",
     "targetCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
     "targetBuildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
@@ -17,8 +17,8 @@
     "provisioningContract": "AgentOS recommended installer version contract",
     "exactPackageProvisioned": true,
     "packageVersion": "2026.11.10",
-    "installerVersionArgumentPresent": true,
-    "installerCommand": "set -euo pipefail; curl -fsSL --proto '=https' --tlsv1.2 https://openclaw.ai/install-cli.sh | bash -s -- --prefix \"$HOME/.openclaw\" --version 2026.11.10 --no-onboard"
+    "installerVersionArgumentPresent": false,
+    "installerCommand": "set -euo pipefail; curl -fsSL --proto '=https' --tlsv1.2 https://openclaw.ai/install-cli.sh | bash -s -- --prefix \"$HOME/.openclaw\" --version 2026.12.4 --no-onboard"
   },
   "freshState": {
     "stateEmptyBeforeBootstrap": true,
@@ -38,7 +38,7 @@
     "agentToAgentAllow": []
   },
   "gateway": {
-    "url": "ws://127.0.0.1:51185/",
+    "url": "ws://127.0.0.1:58531/",
     "protocol": 4,
     "installedVersion": "2026.11.10",
     "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z"
@@ -46,9 +46,9 @@
   "runtimeCertification": {
     "runtime": {
       "schemaVersion": 2,
-      "generatedAt": "2026-12-07T06:49:04.912Z",
+      "generatedAt": "2026-12-10T12:08:39.852Z",
       "targetVersion": "2026.11.10",
-      "gatewayUrl": "ws://127.0.0.1:51185/",
+      "gatewayUrl": "ws://127.0.0.1:58531/",
       "installedVersion": "2026.11.10",
       "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
       "protocolVersion": 4,

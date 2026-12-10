@@ -1,21 +1,21 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-runtime-certification",
-  "generatedAt": "2026-12-07T06:49:24.967Z",
+  "generatedAt": "2026-12-10T12:09:02.693Z",
   "provenance": {
-    "agentosCertifiedCodeHead": "bddb6d9be00bed9585cdfda36adc56a057f35144",
+    "agentosCertifiedCodeHead": "a547fdd32b64aa821a2492ad5d1d52e9b04b8492",
     "openclawRelease": "2026.11.10",
     "openclawSourceCommit": "6ea542fd97e2876aa4c871ccc494ed5419a03c5c",
     "openclawBuildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
     "openclawPackageHash": "efa510a740b56e46bb3cdb0c344c4a814ad1126c19f010f066b6407c93e3ae4c",
-    "gatewayClient": "2026.11.10",
-    "gatewayProtocolPackage": "2026.11.10",
+    "gatewayClient": "2026.12.6",
+    "gatewayProtocolPackage": "2026.12.6",
     "runtimePathMode": "exact-built-source-package-fixture",
     "gatewayPlacement": "disposable-loopback"
   },
   "package": {
-    "gatewayClient": "2026.11.10",
-    "gatewayProtocol": "2026.11.10",
+    "gatewayClient": "2026.12.6",
+    "gatewayProtocol": "2026.12.6",
     "installedOpenClaw": "2026.11.10",
     "exactPackageHash": "efa510a740b56e46bb3cdb0c344c4a814ad1126c19f010f066b6407c93e3ae4c"
   },
@@ -15442,9 +15442,9 @@
   ],
   "runtime": {
     "schemaVersion": 2,
-    "generatedAt": "2026-12-07T06:49:04.912Z",
+    "generatedAt": "2026-12-10T12:08:39.852Z",
     "targetVersion": "2026.11.10",
-    "gatewayUrl": "ws://127.0.0.1:51185/",
+    "gatewayUrl": "ws://127.0.0.1:58531/",
     "installedVersion": "2026.11.10",
     "buildId": "2026.11.10-release-6ea542fd97e2-2026-11-24T23-17-47.129Z",
     "protocolVersion": 4,
