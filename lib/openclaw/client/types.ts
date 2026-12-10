@@ -110,6 +110,7 @@ export type OpenClawGatewayClientDiagnostics = {
   recovery: string | null;
   connectionState: OpenClawGatewayConnectionState;
   protocolVersion: number | null;
+  runningVersion?: string;
   protocolRange: {
     min: number;
     max: number;

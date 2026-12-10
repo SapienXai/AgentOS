@@ -1,4 +1,5 @@
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
+import { DASHBOARD_SNAPSHOT_RECONCILIATION_INTERVAL_MS } from "@/lib/agentos/dashboard-snapshot-delta";
 import {
   classifyGatewayFallbackImpact,
   isGatewayFallbackDiagnosticCurrent,
@@ -6,12 +7,8 @@ import {
 } from "@/lib/openclaw/diagnostics/gateway-fallback-policy";
 import { isActiveWorkspaceContextIssue, isHistoricalWorkspaceContextIssue, isTransientOpenClawRefreshIssue } from "@/lib/openclaw/diagnostics/issue-classification";
 
-/**
- * The Mission Control snapshot cache is refreshed on a 30 second TTL. Keep the
- * operator-facing freshness boundary aligned with that contract instead of
- * inventing a page-specific clock.
- */
-export const OPERATOR_SNAPSHOT_FRESHNESS_MAX_AGE_MS = 30_000;
+// Allow a missed reconciliation before treating otherwise quiet workspace data as delayed.
+export const OPERATOR_SNAPSHOT_FRESHNESS_MAX_AGE_MS = 2 * DASHBOARD_SNAPSHOT_RECONCILIATION_INTERVAL_MS;
 
 export type OperatorRuntimeState = "ready" | "degraded" | "connecting" | "blocked" | "offline" | "unknown";
 export type OperatorRuntimeAuthority = "native-gateway" | "cli-fallback" | "snapshot" | "unavailable";
@@ -118,6 +115,16 @@ export function presentOperatorRuntime(
     issue.type === "model_auth_required"
   ) || hasGatewayPermissionIssue;
   const gatewayWritable = diagnostics.runtime.stateWritable && diagnostics.runtime.sessionStoreWritable;
+  const runtimeReady = diagnostics.rpcOk &&
+    diagnostics.health === "healthy" &&
+    fallback.degradedOperationCount === 0 &&
+    fallback.blockingOperationCount === 0 &&
+    diagnostics.transport?.mode !== "cli" &&
+    diagnostics.transport?.gatewayMode !== "cli-forced" &&
+    gatewayWritable &&
+    actionableIssues.length === 0 &&
+    !hasActiveWorkspaceIssue &&
+    compatibility.state === "compatible";
 
   let state: OperatorRuntimeState;
   let explanation: string;
@@ -133,9 +140,6 @@ export function presentOperatorRuntime(
     explanation = transport.state === "retrying"
       ? "AgentOS is reconnecting to the runtime stream. The displayed snapshot may still be usable, but it is not current live truth."
       : "AgentOS is connecting to the runtime stream. The displayed snapshot may still be a previous observation.";
-  } else if (freshness.stale) {
-    state = "degraded";
-    explanation = "The current runtime snapshot is older than the Mission Control refresh window and should not be treated as current truth.";
   } else if (compatibility.state === "incompatible") {
     state = "blocked";
     explanation = "The current OpenClaw compatibility evidence is incompatible with the AgentOS runtime contract.";
@@ -148,21 +152,11 @@ export function presentOperatorRuntime(
   ) {
     state = "unknown";
     explanation = "OpenClaw compatibility could not be verified from the current evidence.";
-  } else if (
-    diagnostics.rpcOk &&
-    diagnostics.health === "healthy" &&
-    fallback.degradedOperationCount === 0 &&
-    fallback.blockingOperationCount === 0 &&
-    diagnostics.transport?.mode !== "cli" &&
-    diagnostics.transport?.gatewayMode !== "cli-forced" &&
-    gatewayWritable &&
-    actionableIssues.length === 0 &&
-    !hasActiveWorkspaceIssue &&
-    compatibility.state === "compatible" &&
-    !freshness.stale
-  ) {
-    state = "ready";
-    explanation = "Native OpenClaw Gateway RPC is ready and the current runtime snapshot has no blocking issues.";
+  } else if (runtimeReady) {
+    state = freshness.stale ? "degraded" : "ready";
+    explanation = freshness.stale
+      ? "OpenClaw is connected. Workspace data is taking longer than usual to refresh."
+      : "Native OpenClaw Gateway RPC is ready and the current runtime snapshot has no blocking issues.";
   } else {
     state = "degraded";
     const diagnosticWarningCount = (diagnostics.issues ?? []).filter(
@@ -179,7 +173,9 @@ export function presentOperatorRuntime(
             : "OpenClaw is installed or loaded, but native runtime readiness is incomplete.";
   }
 
-  const primaryRecovery = resolvePrimaryRecovery({
+  const syncDelayed = state === "degraded" && runtimeReady && freshness.stale;
+  const needsAttention = actionableIssues.length > 0 || hasActiveWorkspaceIssue;
+  const primaryRecovery = syncDelayed ? null : resolvePrimaryRecovery({
     state,
     activeIssues,
     diagnostics,
@@ -190,8 +186,13 @@ export function presentOperatorRuntime(
 
   return {
     state,
-    stateLabel: formatRuntimeStateLabel(state),
-    tone: runtimeStateTone(state),
+    stateLabel: syncDelayed ? "Sync delayed"
+      : state === "connecting" && transport.state === "retrying" ? "Reconnecting"
+      : state === "degraded" ? needsAttention ? "Needs attention" : "Limited availability"
+      : formatRuntimeStateLabel(state),
+    tone: syncDelayed || state === "connecting" || (state === "degraded" && !needsAttention && fallback.degradedOperationCount === 0)
+      ? "muted"
+      : runtimeStateTone(state),
     transport,
     authority: resolveAuthority(snapshot, fallback),
     gateway: {
@@ -379,7 +380,7 @@ function resolveFreshness(
   const ageLabel = formatSnapshotAge(ageMs);
 
   if (stale) {
-    return { generatedAt: snapshot.generatedAt, ageMs, state: "stale", label: `Snapshot · ${ageLabel}`, stale: true };
+    return { generatedAt: snapshot.generatedAt, ageMs, state: "stale", label: ageLabel, stale: true };
   }
 
   if (connectionState === "retrying" || snapshot.diagnostics.eventBridge?.reconnecting || snapshot.diagnostics.eventBridge?.mode === "reconnecting") {

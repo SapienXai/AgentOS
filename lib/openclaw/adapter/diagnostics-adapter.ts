@@ -50,12 +50,14 @@ export function buildSecurityWarnings(status: StatusPayload | undefined) {
 
 export function buildVersionDiagnostics(input: {
   status: StatusPayload | undefined;
+  runningVersion?: string;
   updateStatus?: Record<string, unknown>;
   updateStatusError?: string;
   fallbackVersion?: string;
 }) {
   const updateStatusRecords = collectUpdateStatusRecords(input.updateStatus);
   const currentVersion =
+    normalizeOptionalValue(input.runningVersion) ??
     normalizeOptionalValue(
       input.status?.runtimeVersion ||
         input.status?.overview?.version ||

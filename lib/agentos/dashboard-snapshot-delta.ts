@@ -1,5 +1,7 @@
 import type { ControlPlaneSnapshot } from "@/lib/agentos/contracts";
 
+export const DASHBOARD_SNAPSHOT_RECONCILIATION_INTERVAL_MS = 60_000;
+
 type RecordValue = Record<string, unknown>;
 type ObjectDelta = { set: RecordValue; unset: string[] };
 type IdentifiedRow = { id: string };

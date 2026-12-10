@@ -307,6 +307,18 @@ test("version diagnostics use update.status when status lacks registry details",
   assert.match(diagnostics.updateInfo ?? "", /Update available/);
 });
 
+test("the connected Gateway version replaces cached status and local CLI versions", () => {
+  const diagnostics = buildVersionDiagnostics({
+    runningVersion: "2026.12.7",
+    status: { runtimeVersion: "2026.12.5", update: { registry: { latestVersion: "2026.12.7" } } },
+    fallbackVersion: "2026.12.4"
+  });
+
+  assert.equal(diagnostics.currentVersion, "2026.12.7");
+  assert.equal(diagnostics.localCliVersion, "2026.12.4");
+  assert.equal(diagnostics.updateAvailable, false);
+});
+
 test("gateway diagnostics keep older unverified registry versions outside the recommended update path", () => {
   const diagnostics = buildGatewayDiagnostics({
     gatewayStatus: {

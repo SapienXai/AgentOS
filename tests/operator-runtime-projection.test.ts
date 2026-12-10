@@ -265,6 +265,7 @@ test("connecting and retrying remain transport states even when a snapshot exist
 
   assert.equal(presentOperatorRuntime(snapshot, { connectionState: "connecting", now: NOW }).state, "connecting");
   assert.equal(presentOperatorRuntime(snapshot, { connectionState: "retrying", now: NOW }).transport.state, "retrying");
+  assert.equal(presentOperatorRuntime(snapshot, { connectionState: "retrying", now: NOW }).stateLabel, "Reconnecting");
   assert.match(presentOperatorRuntime(snapshot, { connectionState: "retrying", now: NOW }).freshness.label, /^Reconnecting/);
 });
 
@@ -333,13 +334,26 @@ test("an empty Runtime Inbox does not erase degraded capability truth", () => {
   assert.equal(projection.state, "degraded");
 });
 
-test("stale snapshots are visibly degraded and marked stale", () => {
-  const projection = presentOperatorRuntime(makeSnapshot({ generatedAt: new Date(NOW - 31_000).toISOString() }), {
+test("a quiet minute keeps the Gateway ready between dashboard refreshes", () => {
+  const projection = presentOperatorRuntime(makeSnapshot({ generatedAt: new Date(NOW - 58_000).toISOString() }), {
+    connectionState: "live",
+    now: NOW
+  });
+
+  assert.equal(projection.state, "ready");
+  assert.equal(projection.freshness.stale, false);
+});
+
+test("delayed workspace data has a neutral label while the Gateway is connected", () => {
+  const projection = presentOperatorRuntime(makeSnapshot({ generatedAt: new Date(NOW - 121_000).toISOString() }), {
     connectionState: "live",
     now: NOW
   });
 
   assert.equal(projection.state, "degraded");
+  assert.equal(projection.stateLabel, "Sync delayed");
+  assert.equal(projection.tone, "muted");
+  assert.equal(projection.primaryRecovery, null);
   assert.equal(projection.freshness.state, "stale");
   assert.equal(projection.freshness.stale, true);
 });

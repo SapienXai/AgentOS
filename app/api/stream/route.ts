@@ -1,5 +1,5 @@
 import { getMissionControlSnapshot } from "@/lib/agentos/control-plane";
-import { buildDashboardSnapshotDelta } from "@/lib/agentos/dashboard-snapshot-delta";
+import { DASHBOARD_SNAPSHOT_RECONCILIATION_INTERVAL_MS, buildDashboardSnapshotDelta } from "@/lib/agentos/dashboard-snapshot-delta";
 import type { ControlPlaneSnapshot } from "@/lib/agentos/contracts";
 import {
   getOpenClawEventBridgeStreamStatus,
@@ -9,6 +9,7 @@ import {
 } from "@/lib/openclaw/application/event-bridge-service";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
+import { getConnectedOpenClawVersion } from "@/lib/openclaw/application/mission-control-service";
 import {
   probeLocalGatewayConfiguration,
   probeLocalGatewayRegistration,
@@ -19,7 +20,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const encoder = new TextEncoder();
-const STREAM_RECONCILIATION_INTERVAL_MS = 60_000;
 const STREAM_EVENT_DEBOUNCE_MS = 300;
 const STREAM_SYSTEM_STATUS_INTERVAL_MS = 10_000;
 const STREAM_INITIAL_SNAPSHOT_DELAY_MS = 0;
@@ -212,6 +212,10 @@ export async function GET(request: Request) {
         }
 
           if (!(await checkAccess())) return;
+          const runningVersion = getConnectedOpenClawVersion();
+          if (runningVersion && publishedSnapshot && runningVersion !== publishedSnapshot.diagnostics.version) {
+            scheduleSnapshot(0);
+          }
           sendEvent("system-status", {
             gatewayReachable: Boolean(gatewayStatus),
             gatewayReady,
@@ -239,7 +243,7 @@ export async function GET(request: Request) {
 
       interval = setInterval(() => {
         void sendSnapshot(true);
-      }, STREAM_RECONCILIATION_INTERVAL_MS);
+      }, DASHBOARD_SNAPSHOT_RECONCILIATION_INTERVAL_MS);
 
       sendEvent("ready", {
         ok: true,

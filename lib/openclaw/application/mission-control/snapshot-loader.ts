@@ -13,6 +13,7 @@ import {
   type UpdateStatusPayload
 } from "@/lib/openclaw/adapter/gateway-payloads";
 import { GatewayStatusCache } from "@/lib/openclaw/client/gateway-status-cache";
+import { getOpenClawGatewayClient } from "@/lib/openclaw/client/gateway-client-factory";
 import { settleAgentConfigFromStateFile } from "@/lib/openclaw/state/agent-config-payload";
 import { getOpenClawStateRootPath } from "@/lib/openclaw/state/paths";
 import { inspectOpenClawRuntimeState } from "@/lib/openclaw/state/runtime-state";
@@ -128,6 +129,7 @@ function createMissionControlPayloadCaches() {
 let payloadCaches = createMissionControlPayloadCaches();
 const runtimeHistoryStore = createMissionControlRuntimeHistoryStore();
 const statusPayloadCache = new CachedPayloadController<StatusPayload>();
+let lastConfirmedRunningVersion: string | undefined;
 const updateStatusPayloadCache = new CachedPayloadController<UpdateStatusPayload>();
 const gatewayStatusCache = new GatewayStatusCache(MISSION_CONTROL_GATEWAY_STATUS_STALE_GRACE_MS);
 const missionControlCacheService = new MissionControlCacheService<MissionControlSnapshot>({
@@ -156,6 +158,7 @@ function clearMissionControlPayloadCaches() {
 }
 
 export function clearMissionControlCaches() {
+  lastConfirmedRunningVersion = undefined;
   missionControlCacheService.clear();
   runtimeDiagnosticsStateCache.clear();
   gatewayStatusCache.clear();
@@ -176,9 +179,18 @@ export function invalidateMissionControlSnapshotCache(event?: string) {
 
 registerMissionControlSnapshotInvalidator(invalidateMissionControlSnapshotCache);
 
+export function getConnectedOpenClawVersion() {
+  return getOpenClawGatewayClient().getDiagnostics?.().runningVersion;
+}
+
 export async function getMissionControlSnapshot(
   options: { force?: boolean; includeHidden?: boolean; loadProfile?: SnapshotLoadProfile } = {}
 ) {
+  const runningVersion = getConnectedOpenClawVersion();
+  if (runningVersion && runningVersion !== lastConfirmedRunningVersion) {
+    lastConfirmedRunningVersion = runningVersion;
+    missionControlCacheService.clear();
+  }
   if (options.force) {
     clearMissionControlPayloadCaches();
   }

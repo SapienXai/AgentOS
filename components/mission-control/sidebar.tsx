@@ -324,7 +324,9 @@ export function MissionSidebar({
     }
   });
   const statusTone = resolveOperatorStatusTone(operatorRuntime.tone);
-  const statusLabel = connectionState === "connecting" ? "Connecting to OpenClaw" : `${operatorRuntime.stateLabel} · ${operatorRuntime.freshness.state === "live" ? "Live" : operatorRuntime.freshness.label}`;
+  const statusLabel = operatorRuntime.state === "ready" || !operatorRuntime.freshness.stale
+    ? operatorRuntime.stateLabel
+    : `${operatorRuntime.stateLabel} · ${operatorRuntime.freshness.label}`;
   const handleEditAgentOpenChange = (nextOpen: boolean) => {
     setIsEditAgentOpen(nextOpen);
     onAgentActionModalOpenChange?.(nextOpen);

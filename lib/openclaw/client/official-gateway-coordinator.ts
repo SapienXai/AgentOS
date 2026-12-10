@@ -309,6 +309,7 @@ export class OfficialOpenClawGatewayConnectionCoordinator {
     OpenClawGatewayClientDiagnostics,
     | "connectionState"
     | "protocolVersion"
+    | "runningVersion"
     | "gatewayCapabilities"
     | "pendingRequestCount"
     | "sharedInFlightRequestCount"
@@ -332,6 +333,7 @@ export class OfficialOpenClawGatewayConnectionCoordinator {
             ? "error"
             : "connecting",
       protocolVersion: typeof hello?.protocol === "number" ? hello.protocol : null,
+      runningVersion: transportState === "connected" ? readOptionalString(hello?.server?.version) ?? undefined : undefined,
       gatewayCapabilities: readAdvertisedGatewayCapabilities(hello),
       pendingRequestCount: undefined,
       sharedInFlightRequestCount: requestPolicyDiagnostics?.sharedInFlightRequestCount,

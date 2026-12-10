@@ -97,6 +97,7 @@ export type OpenClawGatewayTransport = {
     OpenClawGatewayClientDiagnostics,
     | "connectionState"
     | "protocolVersion"
+    | "runningVersion"
     | "gatewayCapabilities"
     | "pendingRequestCount"
     | "sharedInFlightRequestCount"

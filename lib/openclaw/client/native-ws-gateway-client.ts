@@ -457,6 +457,7 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
         ? "cli-forced"
         : connection.connectionState,
       protocolVersion: connection.protocolVersion,
+      runningVersion: forceCli ? undefined : connection.runningVersion,
       protocolRange: OPENCLAW_GATEWAY_PROTOCOL_RANGE,
       fallbackCounts: { ...this.fallbackCounts },
       fallbackTotal,

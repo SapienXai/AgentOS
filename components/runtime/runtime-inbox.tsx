@@ -324,6 +324,9 @@ export function RuntimeInboxPanel({
               <p className="font-medium text-current">
                 {hasBlocker ? operatorRuntime.stateLabel : connecting ? "Connecting to OpenClaw…" : "Nothing needs your attention."}
               </p>
+              {!hasBlocker && !connecting && operatorRuntime.freshness.stale && (
+                <p>Workspace data is taking longer to refresh. Showing the last received data.</p>
+              )}
               {hasBlocker && <p className="mt-1">{operatorRuntime.explanation}</p>}
               {diagnosticMessages.length > 0 && (
                 <details className="mt-2 border-t border-border/70 pt-2">

@@ -21,6 +21,7 @@ import {
 
 test("official-backed domain client preserves representative reads and identity", async () => {
   const harness = await OfficialGatewayHarness.create({
+    version: "2026.12.7",
     methods: [
       "agents.list",
       "sessions.list",
@@ -61,6 +62,7 @@ test("official-backed domain client preserves representative reads and identity"
     const identity = await client.getOperatorIdentity?.();
     assert.equal(identity?.authenticated, true);
     assert.equal(identity?.role, "operator");
+    assert.equal(client.getDiagnostics().runningVersion, "2026.12.7");
     assert.deepEqual(identity?.requestedScopes, [
       "operator.admin",
       "operator.read",

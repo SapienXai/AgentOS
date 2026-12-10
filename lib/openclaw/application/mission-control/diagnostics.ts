@@ -139,8 +139,10 @@ export async function buildLiveMissionControlDiagnostics(input: {
     input.configuredModelIds
   );
   const securityWarnings = buildSecurityWarnings(input.status);
+  const transport = getOpenClawGatewayClient()?.getDiagnostics?.();
   const versionDiagnostics = buildVersionDiagnostics({
     status: input.status,
+    runningVersion: transport?.runningVersion,
     updateStatus: input.updateStatus,
     updateStatusError: describePayloadError(input.payloadResults.updateStatus),
     fallbackVersion: (await resolveOpenClawVersion()) ?? undefined
@@ -156,7 +158,6 @@ export async function buildLiveMissionControlDiagnostics(input: {
   if (input.profile === "interactive" && !capabilityMatrix) {
     warmOpenClawCapabilityMatrix();
   }
-  const transport = getOpenClawGatewayClient()?.getDiagnostics?.();
   const statusTransport = transport?.fallbackCounts.status ? "cli-fallback" : "gateway-native";
   const taskListTransport = transport?.fallbackCounts["tasks.list"] ? "cli-fallback" : "gateway-native";
   const compatibilityReport =
