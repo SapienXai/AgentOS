@@ -338,6 +338,23 @@ test("native update result status wins over successful RPC transport", () => {
   assert.equal(succeeded.outcome, "succeeded");
 });
 
+test("CLI update ledger records project real outcomes and preserve the run ID", () => {
+  const run = {
+    runId: "native-cli-run",
+    trigger: "cli",
+    phase: "finished",
+    createdAtMs: 10,
+    updatedAtMs: 20,
+    reason: "package-install-failed"
+  };
+  const failure = normalizeNativeUpdateRunOutcome({ ...run, status: "failed" });
+  assert.equal(failure.outcome, "failed");
+  assert.equal(failure.result?.runId, run.runId);
+  assert.match(failure.message, /package-install-failed/);
+  assert.equal(normalizeNativeUpdateRunOutcome({ ...run, status: "succeeded" }).outcome, "succeeded");
+  assert.equal(normalizeNativeUpdateRunOutcome({ ...run, status: "rolled-back" }).outcome, "accepted");
+});
+
 test("unknown Doctor mutation outcomes are audited as unknown", () => {
   assert.equal(auditResultForNativeDoctorMutation("unknown"), "unknown");
   assert.equal(auditResultForNativeDoctorMutation("failed"), "failed");

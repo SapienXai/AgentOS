@@ -294,7 +294,7 @@ export async function POST(request: Request) {
             return true;
           }
         });
-        return normalizeNativeUpdateRunOutcome({ result: nativeResult });
+        return normalizeNativeUpdateRunOutcome(nativeResult);
       }
       if (input.action === "update.hold") return executeNativeDoctorMutation({ action: input.action });
       if (input.action === "gateway.restart.request") return executeNativeDoctorMutation({

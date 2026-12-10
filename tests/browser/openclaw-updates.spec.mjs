@@ -48,7 +48,7 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
           const target = selected ?? "2026.12.7";
           const state = allowed ? "available-uncertified" : unknown ? "unknown" : "blocked";
           const reason = allowed ? "Security advisories remain. Review the verified conditions." : unknown
-            ? "The package audit could not verify exposure for this installation." : "The package audit found unresolved advisories in ws.";
+            ? "The official npm package identity could not be retrieved." : "npm returned a package with an invalid integrity digest.";
           await route.fulfill({ json: {
             snapshot: { update: { currentVersion: "2026.12.4", latestVersion: "2026.12.7", effectiveChannel: "stable" } },
             policy: {
@@ -57,8 +57,8 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
               reason,
               productUpdate: { state, currentVersion: "2026.12.4", availableVersion: target,
                 reason },
-              ownerReview: { version: target, reason, comparison: "registry-packages", assessedAt: new Date().toISOString(), added: 0, fixed: 1, remaining: 1,
-                securityDetails: allowed ? [{ advisory: "Fixture advisory", component: "Bundled npm dependency", disposition: "residual", reason: "This fixture requires the verified offline cache." }] : [] }
+              ownerReview: { version: target, reason, security: "findings", assessedAt: new Date().toISOString(), advisoryCount: 1, highOrCriticalCount: 1,
+                securityDetails: allowed ? [{ advisory: "Fixture advisory", component: "Bundled npm dependency", severity: "high" }] : [] }
             },
             permissions: { canManageUpdates: true },
             confirmation: { challengeId: "45fa235e-577e-4115-8eb5-6bfd88f5a3e4", connectionId: "fixture", effectiveChannel: "stable", availableVersion: target, currentVersion: "2026.12.4" }
@@ -71,28 +71,29 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
           await page.screenshot({ path: path.join(screenshotDir, `${before ? "before" : "after"}-${browserName}-${theme}-${viewport.width}.png`), fullPage: true, animations: "disabled" });
         }
         if (before) return;
-        await expect(page.getByText("The package audit found unresolved advisories in ws.")).toBeVisible();
+        await expect(page.getByText("npm returned a package with an invalid integrity digest.")).toBeVisible();
         await expect(page.getByRole("link", { name: "Release notes" })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
         unknown = true;
-        await page.getByRole("button", { name: "Check for updates" }).click();
+        await page.getByRole("button", { name: "Check for updates" }).press("Enter");
         await expect(page.getByRole("heading", { name: "Status unavailable" })).toBeVisible();
-        await expect(page.getByText("The package audit could not verify exposure for this installation.")).toBeVisible();
+        await expect(page.getByText("The official npm package identity could not be retrieved.")).toBeVisible();
         allowed = true;
-        await page.getByRole("button", { name: "Check for updates" }).click();
+        await page.getByRole("button", { name: "Check for updates" }).press("Enter");
         const review = page.getByRole("button", { name: "Review & Update" });
         await expect(review).toBeEnabled();
         await review.click();
         const dialog = page.getByRole("dialog");
         await expect(dialog.getByRole("heading", { name: "Update OpenClaw to v2026.12.7?" })).toBeVisible();
         await expect(dialog).toContainText("v2026.12.4 → v2026.12.7");
+        await expect(dialog).toContainText("including 1 high or critical");
         await expect(dialog.getByRole("button", { name: "Update now" })).toBeDisabled();
         if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `review-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
         await expect(review).toBeFocused();
         await review.click();
-        await dialog.getByRole("checkbox", { name: /I understand the remaining advisories/ }).check();
+        await dialog.getByRole("checkbox", { name: /I understand the security information/ }).check();
         await dialog.getByRole("button", { name: "Update now" }).click();
         await expect(page.getByText("The reviewed package identity changed.")).toBeVisible();
         expect(requested).toMatchObject({ action: "update.run", unverifiedAcknowledged: true });
@@ -106,7 +107,7 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         await page.getByRole("checkbox", { name: "Include beta releases" }).check();
         await expect(releases.getByRole("option", { name: "v2026.12.9-beta.2" })).toHaveCount(1);
         await releases.selectOption("2026.12.6");
-        await expect(page.getByText("Selected official release")).toBeVisible();
+        await expect(page.getByText("Selected official npm release")).toBeVisible();
         await expect(page.locator("span").filter({ hasText: /^v2026\.12\.6$/ })).toBeVisible();
         await expect(page.getByText("Stable", { exact: true }).first()).toBeVisible();
 

@@ -61,7 +61,6 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   const requestInFlight = useRef(false);
   const latestRead = useRef(0);
   const latestVersionRead = useRef(0);
-  const automaticReview = useRef<string | null>(null);
   const settledRun = useRef<string | null>(null);
   const updateButton = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLDetailsElement>(null);
@@ -127,15 +126,9 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   const busy = (submitting && !updateFinished) || !!activeRun || waitingForResult || nativeBusy;
   const canUpdate = attemptRestored && !busy && !checking && !statusError && !alreadyInstalled &&
     status?.permissions?.canManageUpdates === true && policy?.canRunNormalUpdate === true &&
-    Boolean(confirmation?.challengeId && confirmation.connectionId && confirmation.effectiveChannel && confirmation.availableVersion);
+    Boolean(confirmation?.challengeId && confirmation.connectionId && confirmation.availableVersion);
   const retrying = !!failedRun && normalizeVersion(failedRun.targetVersion) === targetVersion;
 
-  useEffect(() => {
-    if (!review || review.assessedAt || version || busy || checking || status?.permissions?.canManageUpdates !== true ||
-        native?.update.status !== "available" || automaticReview.current === review.version) return;
-    automaticReview.current = review.version;
-    void readStatus(true);
-  }, [native?.update.status, review, version, busy, checking, status?.permissions?.canManageUpdates, readStatus]);
 
   useEffect(() => {
     if (confirming || busy) return;
@@ -218,7 +211,8 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
       });
       const { result, error } = await response.json().catch(() => ({})) as MutationResponse;
       if (settledRun.current) return;
-      if (result?.outcome === "failed" || result?.outcome === "skipped" || (!result && response.status >= 400 && response.status < 500)) {
+      const refused = response.status >= 400 && response.status < 500 && !result?.result?.runId;
+      if (result?.outcome === "failed" || result?.outcome === "skipped" || refused) {
         persistAttempt(null);
         setMessage({
           title: result?.outcome === "skipped" ? "Update skipped" : "Update needs attention",
@@ -297,10 +291,11 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   const canShowUpdate = available && canUpdate;
   const securityDetails = review?.securityDetails ?? [];
   const recoveryNeeded = state === "blocked" || state === "unavailable" || Boolean(failureDetail);
-  const residualRisk = securityDetails.some(({ disposition }) => disposition === "residual");
-  const advisoryComparison = review?.comparison === "registry-packages"
-    ? `Registry sample · ${review.added} new, ${review.fixed} fixed, ${review.remaining} remaining${review.changed ? ` (${review.changed} changed)` : ""}. The installed dependency tree was not verified.`
-    : "No verified comparison with the installed dependency tree is available.";
+  const needsConsent = policy?.requiresInformedConfirmation === true;
+  const securitySummary = review?.security === "findings"
+    ? `${review.advisoryCount ?? "Reported"} npm advisories${review.highOrCriticalCount ? `, including ${review.highOrCriticalCount} high or critical` : ""} in the sampled dependency tree.`
+    : review?.reason ?? "Dependency advisory information is unavailable.";
+
 
   return (
     <div className="mx-auto w-full max-w-[42rem] py-5 sm:py-10 lg:py-16">
@@ -366,7 +361,10 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
             </p>
           )}
           {showTarget && !displayProgress && <p className="mt-2 text-xs text-muted-foreground">
-            {version ? version.includes("-beta") ? "Selected beta · Experimental" : "Selected official release" : "Release offered by the current channel"}
+            {version ? version.includes("-beta") ? "Selected beta · Experimental" : "Selected official npm release" : "Latest official stable release"}
+          </p>}
+          {!displayProgress && policy?.latestOfficialVersion && (!showTarget || version) && <p className="mt-2 text-xs text-muted-foreground">
+            Latest official stable <span className="font-mono">v{policy.latestOfficialVersion}</span>
           </p>}
           {!displayProgress && <div className="mt-3 flex flex-wrap items-center gap-x-5">
             {releaseUrl && <a href={releaseUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Release notes</a>}
@@ -389,7 +387,6 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
           <div className="space-y-3 px-5 pb-5 sm:px-7">
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div><dt className="text-muted-foreground">Saved channel</dt><dd>{channel}</dd></div>
-              <div><dt className="text-muted-foreground">AgentOS certified release</dt><dd>{policy?.recommendedVersion ? `v${policy.recommendedVersion}` : "Unavailable"}</dd></div>
             </dl>
             {status?.permissions?.canManageUpdates && !displayProgress && (
               <div className="space-y-2">
@@ -411,7 +408,7 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
                       setVersion(target);
                       void readStatus(true, target);
                     }}>
-                      <option value="">Current channel</option>
+                      <option value="">Latest stable</option>
                       {versions.map((item) => <option key={item} value={item}>v{item}</option>)}
                     </select>
                   </label>
@@ -421,15 +418,16 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
             )}
             {review?.assessedAt && <details className="text-sm text-muted-foreground">
               <summary className="min-h-11 cursor-pointer py-3">Security details</summary>
-              <p>{advisoryComparison}</p>
+              <p>{securitySummary}</p>
               <ul className="mt-2 space-y-2">
                 {securityDetails.map((finding) => <li key={finding.advisory}>
                   <p className="font-medium text-foreground">{finding.component} · {finding.advisory}</p>
                   {finding.range && <p>Affected range {finding.range}</p>}
-                  <p>{finding.reason}</p>
+                  <p className="capitalize">{finding.severity}</p>
                 </li>)}
               </ul>
             </details>}
+            <p className="text-sm text-muted-foreground">Use a fresh restore directory with a canonical filesystem path. On macOS, a symlink such as <code>/tmp</code> can cause errors reopening restored credentials.</p>
             <a href={recoveryUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">OpenClaw recovery guide</a>
             {detailsRun?.steps.length ? (
               <details className="text-sm text-muted-foreground">
@@ -477,21 +475,25 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
         }}
         footer={<>
           <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>Cancel</Button>
-          <Button type="button" disabled={!canUpdate || (residualRisk && !riskAcknowledged)} onClick={() => void runUpdate(!residualRisk || riskAcknowledged)}>{retrying ? "Retry update" : "Update now"}</Button>
+          <Button type="button" disabled={!canUpdate || (needsConsent && !riskAcknowledged)} onClick={() => void runUpdate(riskAcknowledged)}>{retrying ? "Retry update" : "Update now"}</Button>
         </>}
       >
         <div className="space-y-3 text-sm leading-relaxed">
-          {review?.highlights && <p className="break-words text-muted-foreground">{review.highlights}</p>}
           <dl className="space-y-3">
-            <div><dt className="font-semibold">Compatibility</dt><dd className="text-muted-foreground">{review?.status === "recommended" ? "Recommended for this AgentOS release." : "Official OpenClaw package. AgentOS production certification is pending for this version."}</dd></div>
-            <div><dt className="font-semibold">Security</dt><dd className="text-muted-foreground">{review?.reason} {advisoryComparison}</dd></div>
+            <div><dt className="font-semibold">Package</dt><dd className="text-muted-foreground">Verified official npm release.{targetVersion?.includes("-beta") ? " This is an experimental beta." : ""}</dd></div>
+            <div><dt className="font-semibold">Security</dt><dd className="text-muted-foreground">{securitySummary} The installed dependency tree has not been independently checked.</dd></div>
             <div><dt className="font-semibold">Restart and recovery</dt><dd className="text-muted-foreground">AgentOS requires a verified backup. OpenClaw can drain active work before the Gateway restarts. Save important work before continuing.</dd></div>
           </dl>
-          {residualRisk && <div className="space-y-2 rounded-xl border border-border p-3">
-            {securityDetails.filter(({ disposition }) => disposition === "residual").map((finding) => <p key={finding.advisory} className="text-muted-foreground">{finding.reason}</p>)}
+          {securityDetails.length > 0 && <details className="text-muted-foreground">
+            <summary className="min-h-11 cursor-pointer py-3">View advisory details</summary>
+            <ul className="space-y-1 break-words">
+              {securityDetails.map((finding) => <li key={finding.advisory}>{finding.component} · {finding.advisory} ({finding.severity})</li>)}
+            </ul>
+          </details>}
+          {needsConsent && <div className="rounded-xl border border-border p-3">
             <label className="flex min-h-11 items-center gap-2 font-medium">
               <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={riskAcknowledged} onChange={(event) => setRiskAcknowledged(event.currentTarget.checked)} />
-              I understand the remaining advisories and the conditions for this update.
+              I understand the security information and accept the risks of installing this release.
             </label>
           </div>}
           {releaseUrl && <a className="inline-flex min-h-11 items-center text-primary underline" href={releaseUrl} target="_blank" rel="noreferrer">Open full release notes</a>}

@@ -141,14 +141,21 @@ export async function repairOpenClawWindowsNpmShims(options: {
   return (await pathExists(commandPath)) ? commandPath : null;
 }
 
-export function getOpenClawInstallCommand(version: string = OPENCLAW_INSTALL_TARGET_VERSION) {
-  if (!/^\d{4}\.\d{1,2}\.\d{1,2}$/.test(version)) throw new Error("Choose an exact stable OpenClaw package.");
-
+export function getOpenClawInstallCommand(version: string = OPENCLAW_INSTALL_TARGET_VERSION, archiveSpec?: string) {
+  if (!/^\d{4}\.\d{1,2}\.\d{1,2}(?:-beta(?:\.\d+)?)?$/.test(version)) {
+    throw new Error("Choose an exact official OpenClaw package.");
+  }
+  if (archiveSpec && (!archiveSpec.startsWith("file:") || !path.isAbsolute(archiveSpec.slice(5)) ||
+      path.basename(archiveSpec.slice(5)) !== `openclaw-${version}.tgz`)) {
+    throw new Error("The local OpenClaw archive does not match the selected release.");
+  }
   if (process.platform === "win32") {
-    return `& ([scriptblock]::Create((iwr -useb ${OPENCLAW_INSTALL_POWERSHELL_URL}))) -Tag ${version} -NoOnboard`;
+    const target = archiveSpec ? `'${archiveSpec.replaceAll("'", "''")}'` : version;
+    return `& ([scriptblock]::Create((iwr -useb ${OPENCLAW_INSTALL_POWERSHELL_URL}))) -Tag ${target} -NoOnboard`;
   }
 
-  return `set -euo pipefail; curl -fsSL --proto '=https' --tlsv1.2 ${OPENCLAW_INSTALL_CLI_URL} | bash -s -- --prefix "$HOME/.openclaw" --version ${version} --no-onboard`;
+  const target = archiveSpec ? `'${archiveSpec.replaceAll("'", "'\\''")}'` : version;
+  return `set -euo pipefail; curl -fsSL --proto '=https' --tlsv1.2 ${OPENCLAW_INSTALL_CLI_URL} | bash -s -- --prefix "$HOME/.openclaw" --version ${target} --${archiveSpec ? "runtime-only" : "no-onboard"}`;
 }
 
 export async function ensureOpenClawLocalBinOnPath(

@@ -1096,6 +1096,22 @@ function buildMutationOutcome(
 }
 
 export function normalizeNativeUpdateRunOutcome(result: Record<string, unknown>): NativeDoctorMutationOutcome {
+  const run = projectUpdateRun(result);
+  if (run) {
+    const nativeReport = { runId: run.runId, result: { status: run.status, reason: run.reason } };
+    if (run.status === "succeeded") {
+      return buildMutationOutcome("update.run", nativeReport, "succeeded", "OpenClaw reported that the native update completed.");
+    }
+    if (run.status === "running" || run.status === "rolled-back") {
+      return buildMutationOutcome("update.run", nativeReport, "accepted", "OpenClaw reported an update run. AgentOS is verifying the Gateway.");
+    }
+    if (run.status === "skipped") {
+      return buildMutationOutcome("update.run", nativeReport, "skipped",
+        run.reason ? `OpenClaw skipped the update: ${run.reason}` : "OpenClaw skipped the update.");
+    }
+    return buildMutationOutcome("update.run", nativeReport, "failed", describeNativeUpdateRunFailure(run, "failed"));
+  }
+
   const nativeResult = isRecord(result.result) ? result.result : null;
   const nativeStatus = readNonEmptyString(nativeResult?.status);
   const handoffStatus = readNonEmptyString(isRecord(result.handoff) ? result.handoff.status : null);

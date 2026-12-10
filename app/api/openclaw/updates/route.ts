@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { discoverOfficialOpenClawReleases } from "@/lib/openclaw/upstream/release-discovery";
-import { OPENCLAW_SUPPORTED_BASELINE_VERSION } from "@/lib/openclaw/versions";
+import { listOwnerNpmReleases } from "@/lib/openclaw/upstream/owner-npm-release";
 import { getOpenClawStabilitySnapshot } from "@/lib/openclaw/stability";
 import { redactSecrets } from "@/lib/security/redaction";
 import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
@@ -16,18 +15,9 @@ export async function GET(request: Request) {
   if ("response" in permission) return permission.response;
   const query = new URL(request.url).searchParams;
   if (query.get("official") === "1") {
-    const includePrerelease = query.get("beta") === "1";
-    const result = await discoverOfficialOpenClawReleases({
-      currentRecommendedVersion: OPENCLAW_SUPPORTED_BASELINE_VERSION,
-      maxReleases: 24,
-      includePrerelease
-    });
-    if (result.status !== "ok") return NextResponse.json({ error: "OpenClaw releases are temporarily unavailable." }, { status: 503 });
-    const releases = result.releases.filter((release) => release.source === "both" &&
-      (!release.prerelease || (includePrerelease && /-beta(?:\.\d+)?$/.test(release.version))));
-    return NextResponse.json({ versions: releases.slice(-8).reverse().map(({ version }) => version) }, {
-      headers: { "Cache-Control": "no-store" }
-    });
+    const versions = await listOwnerNpmReleases(query.get("beta") === "1").catch(() => null);
+    if (!versions) return NextResponse.json({ error: "OpenClaw releases are temporarily unavailable." }, { status: 503 });
+    return NextResponse.json({ versions }, { headers: { "Cache-Control": "no-store" } });
   }
   const stability = await getOpenClawStabilitySnapshot();
 

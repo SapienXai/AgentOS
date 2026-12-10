@@ -687,13 +687,13 @@ test("an explicitly reviewed official package can use the local updater without 
   const evidence = {
     version, status: "review-required" as const, fingerprint: "a".repeat(64),
     reason: "Verified official package needs owner review.", releaseUrl: "https://example.com",
-    highlights: "", assessedAt: new Date().toISOString(), comparison: "unavailable" as const,
-    added: null, fixed: null, remaining: null, changed: null, affectedPackages: [], securityDetails: []
+    assessedAt: null, security: "unknown" as const,
+    advisoryCount: null, highOrCriticalCount: null, securityDetails: []
   };
   const policy = resolveNormalOpenClawUpdatePolicy({
     snapshot, agentOsVersion: "0.11.1", ownerReview: evidence, localOwnerExecution: true
   });
-  assert.equal(policy.agentOsDecision?.status, "blocked");
+  assert.equal(policy.agentOsDecision, null);
   assert.equal(policy.productUpdate.action, "update-openclaw");
   assert.equal(policy.requiresInformedConfirmation, true);
   assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true }).allowed, false);

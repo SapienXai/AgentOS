@@ -1,85 +1,59 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildOwnerRuntimeReview, isLocalOpenClawOwnerRuntime, validateOwnerUpdateDryRun } from "@/lib/openclaw/application/owner-runtime-review";
+import { verifyOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
 import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
-import type { OpenClawReleaseIdentity, OpenClawRuntimeAudit } from "@/lib/openclaw/upstream/types";
+import type { OpenClawRuntimeAudit } from "@/lib/openclaw/upstream/types";
 import type { GatewayRuntimeDescriptor } from "@/lib/openclaw/lifecycle/types";
 
 const version = "2026.12.7";
-const packageIntegrity = "sha512-fixture";
-const identity: OpenClawReleaseIdentity = {
-  version, packageIntegrity, identityHash: "official-fixture", status: "verified", tag: `v${version}`,
-  sourceCommit: "a".repeat(40), buildId: "fixture", packageVersion: version,
-  gatewayProtocolPackage: { packageName: "@openclaw/gateway-protocol", version, integrity: packageIntegrity },
-  gatewayClientPackage: { packageName: "@openclaw/gateway-client", version, integrity: packageIntegrity },
-  publishedAt: null, releaseUrl: null, tagUrl: "", mismatches: [], missingEvidence: []
-};
-const base = {
-  packageIntegrity, lockSha256: "b".repeat(64), graphSha256: "c".repeat(64),
+const packageIntegrity = "sha512-" + "a".repeat(86) + "==";
+const tarball = "https://registry.npmjs.org/openclaw/-/openclaw-2026.12.7.tgz";
+const release = { version, packageIntegrity, tarball };
+const flagged: OpenClawRuntimeAudit = {
+  status: "blocked", packageIntegrity, lockSha256: "b".repeat(64),
   auditedAt: new Date().toISOString(), platform: "darwin/arm64",
-  counts: { high: 0, critical: 0, low: 0, info: 0, moderate: 0, total: 0 },
-  blockingPackages: [], blockingAdvisoryCount: 0
+  counts: { high: 1, critical: 1, low: 0, info: 0, moderate: 0, total: 2 },
+  blockingPackages: ["ws", "tar"], blockingAdvisoryCount: 2,
+  advisories: [
+    { id: 1251030, severity: "high", package: "ws", versions: ["8.22.0"], advisory: "GHSA-37g9-w4hg-h9qr" },
+    { id: 2, severity: "critical", package: "tar", versions: ["7.5.22"] }
+  ]
 };
-const clean: OpenClawRuntimeAudit = { ...base, status: "no-high-or-critical-findings", advisories: [] };
-const assess = (audit: OpenClawRuntimeAudit, certified = false, source = identity) =>
-  buildOwnerRuntimeReview({ version, certified, target: { identity: source, audit, notes: "Official fixture" } });
 
-test("a clean official package is reviewable by an owner even while production blocks that version", () => {
-  assert.equal(assess(clean).status, "review-required");
-  assert.equal(assess(clean, true).status, "recommended");
-  assert.ok(assess(clean).fingerprint);
-  assert.notEqual(assess(clean).fingerprint, assess({ ...clean, graphSha256: "d".repeat(64) }).fingerprint);
-  assert.match(openClawRuntimePromotionBlocker({ version })!, /unresolved high-severity/);
-});
-
-test("a comparison uses advisory identities and tracks remaining findings with matching counts", () => {
-  const advisory = { id: 1251030, advisory: "GHSA-37g9-w4hg-h9qr", range: ">=8.0.0 <8.23.0", package: "ws", severity: "high" as const, versions: ["8.22.0"] };
-  const blocked: OpenClawRuntimeAudit = {
-    ...base, status: "blocked", counts: { ...base.counts, high: 1, total: 1 },
-    advisories: [advisory], blockingPackages: ["ws"], blockingAdvisoryCount: 1, gatewayWebSocketVersion: "8.22.0"
+test("the exact official runtime can be verified using only the npm registry", async () => {
+  const metadata = { name: "openclaw", version, dist: { integrity: packageIntegrity, tarball } };
+  const lookup = async (input: string | URL | Request) => {
+    assert.equal(input, `https://registry.npmjs.org/openclaw/${version}`);
+    return Response.json(metadata);
   };
-  const review = buildOwnerRuntimeReview({
-    version, certified: false, target: { identity, audit: blocked, notes: "" },
-    before: { identity, audit: { ...blocked, advisories: [{ ...advisory, id: 112 }] }, notes: "" }
-  });
-  assert.deepEqual([review.status, review.added, review.fixed, review.remaining], ["blocked", 1, 1, 0]);
-  assert.match(review.reason, /ws 8.22.0/);
-  assert.equal(review.fingerprint, null);
+  assert.deepEqual(await verifyOwnerNpmRelease(version, lookup), release);
+  assert.equal(await verifyOwnerNpmRelease(version, async () => Response.json({
+    ...metadata, dist: { ...metadata.dist, tarball: "https://example.com/openclaw.tgz" }
+  })), null);
+  assert.equal(await verifyOwnerNpmRelease(version, async () => Response.json({
+    ...metadata, dist: { ...metadata.dist, integrity: "sha512-invalid" }
+  })), null);
+  assert.equal(await verifyOwnerNpmRelease(version, async () => Response.json({ ...metadata, version: "2026.12.6" })), null);
+  assert.equal(await verifyOwnerNpmRelease("latest", lookup), null);
 });
 
-test("stale, unverified and mismatched evidence cannot be approved", () => {
-  assert.equal(assess({ ...clean, auditedAt: "2000-01-01T00:00:00.000Z" }).status, "unknown");
-  assert.equal(assess({ ...clean, packageIntegrity: "different" }).status, "unknown");
-  assert.equal(assess(clean, false, { ...identity, status: "identity-mismatch" }).status, "blocked");
-  assert.equal(assess(clean, false, { ...identity, status: "incomplete", packageVersion: null }).status, "unknown");
-  assert.equal(assess({ ...clean, counts: { ...base.counts, moderate: 1, total: 1 } }).status, "unknown");
+test("known critical findings and unavailable audits require owner review without authorizing production", () => {
+  const unknown = buildOwnerRuntimeReview(version, release);
+  const reported = buildOwnerRuntimeReview(version, release, flagged);
+  assert.deepEqual([unknown.status, unknown.security], ["review-required", "unknown"]);
+  assert.deepEqual([reported.status, reported.security, reported.highOrCriticalCount], ["review-required", "findings", 2]);
+  assert.equal(reported.securityDetails[1].advisory, "GHSA-37g9-w4hg-h9qr");
+  assert.equal(reported.fingerprint, unknown.fingerprint);
+  assert.match(openClawRuntimePromotionBlocker({ version })!, /unresolved high-severity feedback|unresolved high-severity findings/);
 });
 
-test("moderate npm-only risk is reviewable when the trusted installer excludes its prerequisite", () => {
-  const advisory = {
-    id: 1250818, advisory: "GHSA-qxr8-q827-836c", range: ">=13.0.5 <=14.0.5", severity: "moderate" as const,
-    package: "glob", versions: ["13.0.6"], locations: ["node_modules/npm/node_modules/glob"]
-  };
-  const audited = { ...clean, advisories: [advisory], counts: { ...base.counts, moderate: 1, total: 1 } };
-  assert.equal(assess(audited, true).status, "review-required");
-  assert.match(assess(audited).securityDetails[0].reason, /no user-controlled ignore patterns/);
-  assert.equal(assess({ ...audited, advisories: [{ ...advisory, locations: ["node_modules/glob"] }] }).status, "unknown");
-});
-
-test("a high finding needs verified applicability evidence, even with an unchanged advisory ID", () => {
-  const affected = { id: 1251117, advisory: "GHSA-72fp-85cc-g945", range: ">=7.5.22 <8.0.0", package: "tar",
-    severity: "high" as const, versions: ["7.5.22"], locations: ["node_modules/npm/node_modules/tar"] };
-  const audit = { ...base, status: "blocked" as const, advisories: [affected],
-    counts: { ...base.counts, high: 1, total: 1 }, blockingPackages: ["tar"], blockingAdvisoryCount: 1 };
-  const evidence = { version, certified: false, target: { identity, audit, notes: "" },
-    before: { identity, audit: { ...audit, advisories: [{ ...affected, versions: ["7.5.23"] }] }, notes: "" } };
-  const unknown = buildOwnerRuntimeReview(evidence);
-  assert.deepEqual([unknown.status, unknown.remaining, unknown.changed], ["unknown", 1, 1]);
-  assert.equal(unknown.fingerprint, null);
-  const mitigated = buildOwnerRuntimeReview({ ...evidence, runtimeEvidence: { sharedNodeWithZstd: "24.22.1" } });
-  assert.equal(mitigated.status, "review-required");
-  assert.match(mitigated.securityDetails[0].reason, /native Zstandard/);
-  assert.notEqual(mitigated.fingerprint, buildOwnerRuntimeReview({ ...evidence, runtimeEvidence: { sharedNodeWithZstd: "24.23.0" } }).fingerprint);
+test("a failed package check supplies no challenge and a changed integrity invalidates consent", () => {
+  assert.equal(buildOwnerRuntimeReview(version, null).status, "blocked");
+  assert.equal(buildOwnerRuntimeReview(version, undefined).fingerprint, null);
+  assert.equal(buildOwnerRuntimeReview(version, release, { ...flagged, auditedAt: "2000-01-01T00:00:00.000Z" }).security, "unknown");
+  assert.notEqual(buildOwnerRuntimeReview(version, release).fingerprint,
+    buildOwnerRuntimeReview(version, { ...release, packageIntegrity: "sha512-" + "b".repeat(86) + "==" }).fingerprint);
 });
 
 test("exact npm update preflight and local service ownership are mandatory", () => {

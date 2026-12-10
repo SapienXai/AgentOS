@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import { getOpenClawInstallCommand } from "@/lib/openclaw/install";
@@ -49,6 +51,14 @@ test("setup smoke uses the centralized OpenClaw baseline constants", () => {
   assert.doesNotMatch(installCommand, /update\s+--tag/);
 });
 
+test("the native installer accepts the verified local archive for a selected beta", () => {
+  const version = "2026.12.9-beta.2";
+  const archive = `file:${path.join(tmpdir(), "owner review", `openclaw-${version}.tgz`)}`;
+  assert.ok(getOpenClawInstallCommand(version, archive).includes(archive));
+  assert.throws(() => getOpenClawInstallCommand("2026.12.7", archive), /does not match/);
+  assert.throws(() => getOpenClawInstallCommand(version, "https://example.com/openclaw.tgz"), /does not match/);
+});
+
 test("gateway native connection smoke covers the supported OpenClaw method baseline", () => {
   for (const method of [
     "status",
@@ -90,7 +100,8 @@ test("gateway status and probe smoke use documented CLI commands", () => {
   assert.match(cliClient, /\["gateway",\s*"probe",\s*"--json"\]/);
   assert.match(cliClient, /\["gateway",\s*action\]/);
   assert.match(onboardingRoute, /\["gateway",\s*"status",\s*"--json"\]/);
-  assert.match(onboardingRoute, /OPENCLAW_INSTALL_TARGET_VERSION/);
+  assert.match(onboardingRoute, /readLatestOwnerNpmRelease/);
+  assert.match(onboardingRoute, /withReviewedOpenClawPackage/);
 });
 
 test("add ChatGPT/Codex model smoke uses the canonical OpenAI provider handoff", () => {

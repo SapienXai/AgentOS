@@ -57,17 +57,23 @@ export function readOpenClawAuditReport(raw: string, exitCode: number, packages:
   return { counts, blockingPackages, blockingAdvisoryCount: blockingAdvisories.size, advisories: [...advisories.values()].sort((a, b) => a.id - b.id) };
 }
 
-export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity, options?: { cacheDirectory: string }): Promise<OpenClawRuntimeAudit> {
-  if (identity.status !== "verified" || identity.packageVersion !== identity.version ||
-    !/^\d{4}\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(identity.version) || !identity.packageIntegrity) {
+type NpmPackageIdentity = { version: string; packageIntegrity: string };
+export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity): Promise<OpenClawRuntimeAudit> {
+  if (identity.status !== "verified" || identity.packageVersion !== identity.version || !identity.packageIntegrity) {
     return { status: "unavailable", reason: "Official package identity must be verified before audit." };
+  }
+  return readOpenClawNpmAudit({ version: identity.version, packageIntegrity: identity.packageIntegrity });
+}
+
+export async function readOpenClawNpmAudit(identity: NpmPackageIdentity): Promise<OpenClawRuntimeAudit> {
+  const { version, packageIntegrity } = identity;
+  if (!/^\d{4}\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(version) || !packageIntegrity) {
+    return { status: "unavailable", reason: "An exact OpenClaw package identity is required." };
   }
   const directory = await mkdtemp(path.join(tmpdir(), "agentos-openclaw-audit-"));
   try {
-    // npm otherwise searches parents for a project manifest. Pin the package
-    // root even when TMPDIR is inside another project or workspace.
+    // Isolate npm settings and caches even when TMPDIR sits in another project.
     await writeFile(path.join(directory, "package.json"), '{"name":"agentos-openclaw-audit","private":true}\n', { mode: 0o600 });
-    const config = path.join(directory, "empty.npmrc");
     const commandOptions = {
       cwd: directory,
       encoding: "utf8" as const,
@@ -77,18 +83,16 @@ export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity, op
     };
     const common = [
       "--prefix", directory, "--registry", OPENCLAW_NPM_REGISTRY_URL,
-      "--userconfig", config, "--globalconfig", path.join(directory, "empty-global.npmrc"),
-      "--cache", options?.cacheDirectory ?? path.join(directory, "cache"), "--ignore-scripts"
+      "--userconfig", path.join(directory, "empty.npmrc"), "--globalconfig", path.join(directory, "empty-global.npmrc"),
+      "--cache", path.join(directory, "cache"), "--ignore-scripts"
     ];
-    await exec("npm", ["install", ...common, "--omit=dev", "--no-audit", "--no-fund", "--save-exact", `openclaw@${identity.version}`], commandOptions);
+    await exec("npm", ["install", ...common, "--omit=dev", "--no-audit", "--no-fund", "--save-exact", `openclaw@${version}`], commandOptions);
     const lock = await readFile(path.join(directory, "package-lock.json"));
     const packages = JSON.parse(lock.toString("utf8")).packages;
     const root = packages?.["node_modules/openclaw"];
-    if (root?.version !== identity.version || root.integrity !== identity.packageIntegrity) {
+    if (root?.version !== version || root.integrity !== packageIntegrity) {
       return { status: "unavailable", reason: "Installed npm package did not match official identity." };
     }
-    const ws = packages["node_modules/openclaw/node_modules/ws"] ?? packages["node_modules/ws"];
-
     let raw: string;
     let exitCode = 0;
     try {
@@ -101,18 +105,13 @@ export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity, op
     }
     const report = readOpenClawAuditReport(raw, exitCode, packages);
     const graph = Object.keys(packages).filter(Boolean).sort().map((name) => [name, packages[name]]);
-    if (options) {
-      // Native dry-run and exact-target selection read full packument metadata.
-      await exec("npm", ["view", ...common, `openclaw@${identity.version}`, "version", "--json"], commandOptions);
-    }
     return {
       status: report.blockingPackages.length ? "blocked" : "no-high-or-critical-findings",
-      packageIntegrity: identity.packageIntegrity,
+      packageIntegrity,
       auditedAt: new Date().toISOString(),
       graphSha256: createHash("sha256").update(JSON.stringify(graph)).digest("hex"),
       lockSha256: createHash("sha256").update(lock).digest("hex"),
       platform: `${process.platform}/${process.arch}`,
-      gatewayWebSocketVersion: root.dependencies?.ws === ws?.version ? ws?.version : undefined,
       ...report
     };
   } catch {

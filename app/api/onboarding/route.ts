@@ -1,7 +1,8 @@
 import { claimNativeUpdateRunAdmission } from "@/lib/openclaw/application/native-doctor-service";
 import { resolveGatewayRuntimeIdentity } from "@/lib/openclaw/lifecycle/runtime-discovery";
-import { getOwnerRuntimeReview, withReviewedOpenClawPackage } from "@/lib/openclaw/application/owner-runtime-review";
-import { discoverOfficialOpenClawReleases } from "@/lib/openclaw/upstream/release-discovery";
+import { getOwnerRuntimeReview, isLocalOpenClawService, withReviewedOpenClawPackage } from "@/lib/openclaw/application/owner-runtime-review";
+import { isOwnerRuntimeVersion } from "@/lib/openclaw/upstream/release-discovery";
+import { readLatestOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -36,7 +37,6 @@ import {
   repairOpenClawWindowsNpmShims,
   resolveOpenClawSpawnInvocation
 } from "@/lib/openclaw/install";
-import { OPENCLAW_INSTALL_TARGET_VERSION } from "@/lib/openclaw/versions";
 import {
   buildOpenClawDowngradeConfigBlockerManualCommand,
   isOpenClawDowngradeConfigBlocker,
@@ -72,7 +72,8 @@ export const dynamic = "force-dynamic";
 
 const onboardingSchema = z.object({
   intent: z.enum(["auto", "install", "prepare", "start"]),
-  installConfirmation: z.string().uuid().optional()
+  installConfirmation: z.string().uuid().optional(),
+  installRiskAccepted: z.literal(true).optional()
 });
 
 const docsUrl = OPENCLAW_INSTALL_DOCS_URL;
@@ -101,16 +102,17 @@ const installConfirmations = new Map<string, { id: string; version: string; fing
 export async function GET(request: Request) {
   const permission = await requireAgentOsProductPermission(request, "lifecycle.manage");
   if ("response" in permission) return permission.response;
-  if (!requireOwnerProductPermission(permission.actor, "lifecycle.manage") || resolveGatewayRuntimeIdentity().ownership !== "agentos-managed") {
+  if (!requireOwnerProductPermission(permission.actor, "lifecycle.manage") || !isLocalOpenClawService(resolveGatewayRuntimeIdentity())) {
     return NextResponse.json({ error: "The local installation owner can install OpenClaw." }, { status: 403 });
   }
-  const discovery = await discoverOfficialOpenClawReleases({
-    currentRecommendedVersion: OPENCLAW_INSTALL_TARGET_VERSION,
-    latestStableOnly: true
-  });
-  const version = discovery.latestStableVersion;
+  const query = new URL(request.url).searchParams;
+  const selected = query.get("target");
+  if (selected !== null && !isOwnerRuntimeVersion(selected)) {
+    return NextResponse.json({ error: "Choose an exact official OpenClaw npm version." }, { status: 400 });
+  }
+  const version = selected ?? await readLatestOwnerNpmRelease().catch(() => null);
   if (!version) return NextResponse.json({ error: "An official stable OpenClaw package could not be verified." }, { status: 503 });
-  const review = await getOwnerRuntimeReview({ version, currentVersion: null, certified: false, refresh: true });
+  const review = await getOwnerRuntimeReview(version, query.get("probe") === "1");
   let confirmation: string | null = null;
   if (review.fingerprint) {
     for (const [actor, entry] of installConfirmations) {
@@ -139,7 +141,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { intent, installConfirmation } = parsed;
+  const { intent, installConfirmation, installRiskAccepted } = parsed;
   const stream = new TransformStream();
   const writer = stream.writable.getWriter();
   const encoder = new TextEncoder();
@@ -337,29 +339,28 @@ export async function POST(request: Request) {
 
       if (!openClawBin) {
         const approval = installConfirmations.get(permission.actor.actorId);
-        if (intent !== "install" || !requireOwnerProductPermission(permission.actor, "lifecycle.manage") ||
+        if (intent !== "install" || installRiskAccepted !== true || !requireOwnerProductPermission(permission.actor, "lifecycle.manage") ||
             !approval || approval.id !== installConfirmation || approval.expires <= Date.now()) {
           await fail("installing-cli", "Review and confirm the exact OpenClaw release before installing.", { snapshot: await loadSnapshot(), docsUrl });
           return;
         }
         const releaseAdmission = claimNativeUpdateRunAdmission();
-        if (!releaseAdmission || resolveGatewayRuntimeIdentity().ownership !== "agentos-managed") {
+        if (!releaseAdmission || !isLocalOpenClawService(resolveGatewayRuntimeIdentity())) {
           releaseAdmission?.();
           await fail("installing-cli", "OpenClaw is managed elsewhere or a lifecycle operation is already running.", { docsUrl });
           return;
         }
         installConfirmations.delete(permission.actor.actorId);
-        const installCommand = getOpenClawInstallCommand(approval.version);
-        const installedOpenClawBin = await withReviewedOpenClawPackage(approval.version, approval.fingerprint, async (npmConfig) => {
+        const installedOpenClawBin = await withReviewedOpenClawPackage(approval.version, approval.fingerprint, async (npmConfig, archiveSpec) => {
           const owner = await requireAgentOsProductPermission(request, "lifecycle.manage");
           if ("response" in owner || owner.actor.actorId !== permission.actor.actorId ||
               !requireOwnerProductPermission(owner.actor, "lifecycle.manage") ||
-              resolveGatewayRuntimeIdentity().ownership !== "agentos-managed" || approval.expires <= Date.now()) {
-            throw new Error("The installation approval expired or its owner changed. Review the OpenClaw release again.");
+              !isLocalOpenClawService(resolveGatewayRuntimeIdentity())) {
+            throw new Error("The installation owner must still be signed in when installation starts.");
           }
           resetOpenClawBinCache();
           if (await resolveOpenClawBin().catch(() => null)) throw new Error("OpenClaw was installed during the review. Check its current status before proceeding.");
-          return installOpenClawCli(send, appendOutput, installCommand, approval.version, npmConfig);
+          return installOpenClawCli(send, appendOutput, getOpenClawInstallCommand(approval.version, archiveSpec), approval.version, npmConfig);
         }).finally(releaseAdmission);
         if (!installedOpenClawBin) {
           const currentSnapshot = await loadSnapshot();

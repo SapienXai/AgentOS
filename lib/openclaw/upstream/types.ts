@@ -163,7 +163,6 @@ export type OpenClawRuntimeAudit =
     blockingPackages: string[];
     blockingAdvisoryCount: number;
     graphSha256?: string;
-    gatewayWebSocketVersion?: string;
     advisories?: {
       id: number;
       severity: "info" | "low" | "moderate" | "high" | "critical";

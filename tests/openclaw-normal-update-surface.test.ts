@@ -62,7 +62,7 @@ test("normal native update endpoint enforces the shared server policy and target
   assert.doesNotMatch(route, /override\s*:/);
   assert.match(policyDomain, /resolveOpenClawUpdateDecision/);
   assert.match(policyDomain, /resolveOpenClawProductUpdateState/);
-  assert.match(policyService, /readOpenClawCompatibilityManifestOverride/);
+  assert.doesNotMatch(policyService, /readOpenClawCompatibilityManifestOverride/);
 });
 
 test("Settings and Native Doctor link to Updates without duplicate normal update actions", () => {

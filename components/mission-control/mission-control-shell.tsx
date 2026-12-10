@@ -2414,7 +2414,7 @@ export function MissionControlShell({
             confirmation: result.confirmation, version: result.review.version, expires: Date.now() + 90_000
           };
           setOnboardingRunState("idle");
-          setOnboardingResultMessage(`OpenClaw v${result.review.version}. ${result.review.reason} Choose Install OpenClaw again to confirm.`);
+          setOnboardingResultMessage(`OpenClaw v${result.review.version}. ${result.review.reason} Choose Install OpenClaw again to accept these risks and install this exact version.`);
           return;
         }
         installConfirmation = ready.confirmation;
@@ -2426,7 +2426,8 @@ export function MissionControlShell({
         },
         body: JSON.stringify({
           intent: setupIntent,
-          installConfirmation
+          installConfirmation,
+          installRiskAccepted: installConfirmation ? true : undefined
         })
       });
 
