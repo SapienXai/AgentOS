@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -19,7 +19,7 @@ const npmReport = z.object({
   vulnerabilities: z.record(z.string(), z.object({
     severity,
     nodes: z.array(z.string()).optional(),
-    via: z.array(z.union([z.string(), z.object({ source: count, severity })]))
+    via: z.array(z.union([z.string(), z.object({ source: count, severity, range: z.string().optional(), url: z.string().optional() })]))
   }))
 });
 
@@ -35,9 +35,11 @@ export function readOpenClawAuditReport(raw: string, exitCode: number, packages:
         if (!Object.hasOwn(vulnerabilities, advisory)) throw new Error("Unresolved audit dependency.");
       } else {
         if (advisory.severity === "high" || advisory.severity === "critical") blockingAdvisories.add(advisory.source);
-        const versions = [...new Set((finding.nodes ?? []).flatMap((node) => packages[node]?.version ?? []))].sort();
-        advisories.set(advisory.source, { id: advisory.source, severity: advisory.severity, package: name, versions });
-
+        const locations = [...new Set(finding.nodes ?? [])].sort();
+        const versions = [...new Set(locations.flatMap((node) => packages[node]?.version ?? []))].sort();
+        const advisoryId = advisory.url?.match(/^https:\/\/github\.com\/advisories\/(GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4})$/)?.[1];
+        advisories.set(advisory.source, { id: advisory.source, severity: advisory.severity, package: name, versions,
+          range: advisory.range, advisory: advisoryId, locations: locations.every((node) => packages[node]?.version) ? locations : undefined });
       }
     }
     if (finding.via.length === 0 || !/^(?:@[a-z0-9_][a-z0-9._-]*\/)?[a-z0-9_][a-z0-9._-]*$/i.test(name)) {
@@ -62,6 +64,9 @@ export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity, op
   }
   const directory = await mkdtemp(path.join(tmpdir(), "agentos-openclaw-audit-"));
   try {
+    // npm otherwise searches parents for a project manifest. Pin the package
+    // root even when TMPDIR is inside another project or workspace.
+    await writeFile(path.join(directory, "package.json"), '{"name":"agentos-openclaw-audit","private":true}\n', { mode: 0o600 });
     const config = path.join(directory, "empty.npmrc");
     const commandOptions = {
       cwd: directory,
@@ -71,7 +76,7 @@ export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity, op
       timeout: 180_000
     };
     const common = [
-      "--registry", OPENCLAW_NPM_REGISTRY_URL,
+      "--prefix", directory, "--registry", OPENCLAW_NPM_REGISTRY_URL,
       "--userconfig", config, "--globalconfig", path.join(directory, "empty-global.npmrc"),
       "--cache", options?.cacheDirectory ?? path.join(directory, "cache"), "--ignore-scripts"
     ];
@@ -82,6 +87,7 @@ export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity, op
     if (root?.version !== identity.version || root.integrity !== identity.packageIntegrity) {
       return { status: "unavailable", reason: "Installed npm package did not match official identity." };
     }
+    const ws = packages["node_modules/openclaw/node_modules/ws"] ?? packages["node_modules/ws"];
 
     let raw: string;
     let exitCode = 0;
@@ -106,6 +112,7 @@ export async function auditOpenClawRuntime(identity: OpenClawReleaseIdentity, op
       graphSha256: createHash("sha256").update(JSON.stringify(graph)).digest("hex"),
       lockSha256: createHash("sha256").update(lock).digest("hex"),
       platform: `${process.platform}/${process.arch}`,
+      gatewayWebSocketVersion: root.dependencies?.ws === ws?.version ? ws?.version : undefined,
       ...report
     };
   } catch {

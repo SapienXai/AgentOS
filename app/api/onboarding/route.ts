@@ -350,8 +350,17 @@ export async function POST(request: Request) {
         }
         installConfirmations.delete(permission.actor.actorId);
         const installCommand = getOpenClawInstallCommand(approval.version);
-        const installedOpenClawBin = await withReviewedOpenClawPackage(approval.version, approval.fingerprint, (npmConfig) =>
-          installOpenClawCli(send, appendOutput, installCommand, approval.version, npmConfig)).finally(releaseAdmission);
+        const installedOpenClawBin = await withReviewedOpenClawPackage(approval.version, approval.fingerprint, async (npmConfig) => {
+          const owner = await requireAgentOsProductPermission(request, "lifecycle.manage");
+          if ("response" in owner || owner.actor.actorId !== permission.actor.actorId ||
+              !requireOwnerProductPermission(owner.actor, "lifecycle.manage") ||
+              resolveGatewayRuntimeIdentity().ownership !== "agentos-managed" || approval.expires <= Date.now()) {
+            throw new Error("The installation approval expired or its owner changed. Review the OpenClaw release again.");
+          }
+          resetOpenClawBinCache();
+          if (await resolveOpenClawBin().catch(() => null)) throw new Error("OpenClaw was installed during the review. Check its current status before proceeding.");
+          return installOpenClawCli(send, appendOutput, installCommand, approval.version, npmConfig);
+        }).finally(releaseAdmission);
         if (!installedOpenClawBin) {
           const currentSnapshot = await loadSnapshot();
 

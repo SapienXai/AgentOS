@@ -157,14 +157,14 @@ export async function POST(request: Request) {
   let releaseUpdateAdmission: (() => void) | null = null;
   try {
     const adapter = getOpenClawAdapter();
-    let current = await getNativeDoctorSnapshot({
+    const current = await getNativeDoctorSnapshot({
       adapter,
       ...(input.action.startsWith("update.") ? { refreshCheckout: true } : {})
     });
-    let policy = input.action !== "gateway.suspend.status"
+    const policy = input.action !== "gateway.suspend.status"
       ? await policyFor(current)
       : null;
-    let confirmationMatchesCurrent = input.action === "gateway.suspend.status"
+    const confirmationMatchesCurrent = input.action === "gateway.suspend.status"
       ? true
       : confirmationMatches(input.confirmation, confirmFor(current, policy));
     const recordRejectedMutation = () => recordAgentOsAuditEvent({
@@ -210,47 +210,6 @@ export async function POST(request: Request) {
           { error: "This OpenClaw update confirmation is expired, already used, or belongs to another account. Refresh status and confirm again.", code: "UPDATE_CONFIRMATION_STALE" },
           { status: 409, headers: { "Cache-Control": "no-store" } }
         );
-      }
-    }
-
-    if (input.action === "update.run") {
-      const securityMigration = await reconcileAgentOsSessionSecurityDefaults({ adapter });
-      if (securityMigration.status === "blocked-external-runtime" || securityMigration.status === "blocked-unsafe-policy") {
-        return NextResponse.json(redactSecrets({
-          error: securityMigration.status === "blocked-unsafe-policy"
-            ? "OpenClaw explicitly enables cross-agent access but omits its allowlist. Configure an explicit allowlist before using the normal update path."
-            : "OpenClaw session-security settings are omitted, and AgentOS cannot safely change configuration on this externally managed Gateway.",
-          code: "UPDATE_SECURITY_POLICY_REQUIRED",
-          migration: securityMigration
-        }), { status: 409, headers: { "Cache-Control": "no-store" } });
-      }
-      if (securityMigration.status === "failed") {
-        return NextResponse.json(redactSecrets({
-          error: "AgentOS could not make the OpenClaw session-security defaults explicit. Refresh and retry after reviewing Gateway configuration.",
-          code: "UPDATE_SECURITY_POLICY_REQUIRED",
-          migration: securityMigration
-        }), { status: 503, headers: { "Cache-Control": "no-store" } });
-      }
-
-      // Session-security preflight may update config. Read fresh runtime facts
-      // and bind the final update call to the exact confirmation again.
-      current = await getNativeDoctorSnapshot({ adapter, refreshCheckout: true });
-      policy = await policyFor(current);
-      confirmationMatchesCurrent = confirmationMatches(
-        input.confirmation,
-        confirmFor(current, policy)
-      );
-      const freshGate = guardNormalOpenClawUpdate({
-        policy,
-        confirmationMatches: confirmationMatchesCurrent,
-        unverifiedAcknowledged: input.unverifiedAcknowledged === true
-      });
-      if (!freshGate.allowed) {
-        await recordRejectedMutation();
-        return NextResponse.json(redactSecrets({ error: freshGate.error, code: freshGate.code, policy }), {
-          status: freshGate.status,
-          headers: { "Cache-Control": "no-store" }
-        });
       }
     }
 
@@ -315,9 +274,24 @@ export async function POST(request: Request) {
         const nativeResult = await runOwnerOpenClawUpdate({
           runtime, version: reviewedVersion, fingerprint: reviewedFingerprint, fromVersion: sourceVersion,
           verifyCurrent: async () => {
+            const owner = await requireAgentOsProductPermission(request, "updates.manage");
+            if ("response" in owner || owner.actor.actorId !== permission.actor.actorId ||
+                !requireOwnerProductPermission(owner.actor, "updates.manage")) {
+              throw new Error("The installation owner must still be signed in to start this update.");
+            }
             const fresh = await getNativeDoctorSnapshot({ adapter });
             const freshPolicy = await policyFor(fresh);
-            return freshPolicy.canRunNormalUpdate && confirmationMatches(input.confirmation, confirmFor(fresh, freshPolicy));
+            if (!freshPolicy.canRunNormalUpdate || !confirmationMatches(input.confirmation, confirmFor(fresh, freshPolicy))) return false;
+            // The native backup already exists. If security defaults must be
+            // written, the old authorization cannot approve the changed config.
+            const security = await reconcileAgentOsSessionSecurityDefaults({ adapter });
+            if (security.status === "migrated") {
+              throw new Error("AgentOS made session-security defaults explicit. Check the applied configuration and review the update again.");
+            }
+            if (security.status !== "unchanged") {
+              throw new Error(security.posture.explanation || "The Gateway session-security policy could not be verified.");
+            }
+            return true;
           }
         });
         return normalizeNativeUpdateRunOutcome({ result: nativeResult });

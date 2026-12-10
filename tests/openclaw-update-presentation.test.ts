@@ -688,7 +688,7 @@ test("an explicitly reviewed official package can use the local updater without 
     version, status: "review-required" as const, fingerprint: "a".repeat(64),
     reason: "Verified official package needs owner review.", releaseUrl: "https://example.com",
     highlights: "", assessedAt: new Date().toISOString(), comparison: "unavailable" as const,
-    added: null, fixed: null, remaining: null, affectedPackages: []
+    added: null, fixed: null, remaining: null, changed: null, affectedPackages: [], securityDetails: []
   };
   const policy = resolveNormalOpenClawUpdatePolicy({
     snapshot, agentOsVersion: "0.11.1", ownerReview: evidence, localOwnerExecution: true
@@ -702,4 +702,10 @@ test("an explicitly reviewed official package can use the local updater without 
   assert.equal(resolveNormalOpenClawUpdatePolicy({
     snapshot, agentOsVersion: "0.11.1", ownerReview: evidence, localOwnerExecution: false
   }).canRunNormalUpdate, false);
+  const unknown = resolveNormalOpenClawUpdatePolicy({
+    snapshot, agentOsVersion: "0.11.1", ownerReview: { ...evidence, status: "unknown", fingerprint: null, reason: "Exposure evidence is missing." }, localOwnerExecution: true
+  });
+  assert.equal(unknown.productUpdate.state, "unknown");
+  assert.equal(unknown.reason, "Exposure evidence is missing.");
+  assert.equal(guardNormalOpenClawUpdate({ policy: unknown, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, false);
 });

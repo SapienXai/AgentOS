@@ -35,11 +35,13 @@ type MutationResponse = {
 };
 
 const attemptKey = "agentos:openclaw-update-attempt:v1";
+const recoveryUrl = "https://docs.openclaw.ai/install/updating/rollback-and-recovery";
 
-export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
+export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBuild }: {
   surfaceTheme: AgentOsSurfaceTheme;
   snapshot: MissionControlSnapshot;
   refresh: () => Promise<void>;
+  agentOsBuild?: { version: string; source: string | null };
 }) {
   const [version, setVersion] = useState("");
   const [versions, setVersions] = useState<string[] | null>(null);
@@ -51,6 +53,7 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
   const [statusError, setStatusError] = useState(false);
   const [message, setMessage] = useState<{ title: string; detail: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [appOptions, setAppOptions] = useState(false);
   const [attemptRestored, setAttemptRestored] = useState(false);
@@ -58,6 +61,7 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
   const requestInFlight = useRef(false);
   const latestRead = useRef(0);
   const latestVersionRead = useRef(0);
+  const automaticReview = useRef<string | null>(null);
   const settledRun = useRef<string | null>(null);
   const updateButton = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLDetailsElement>(null);
@@ -102,6 +106,7 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
 
   const native = status?.snapshot;
   const policy = status?.policy;
+  const review = policy?.ownerReview;
   const confirmation = status?.confirmation;
   const product = policy?.productUpdate ?? snapshot.diagnostics.updateProductState;
   const state = product?.state ?? policy?.state ?? "unknown";
@@ -122,8 +127,15 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
   const busy = (submitting && !updateFinished) || !!activeRun || waitingForResult || nativeBusy;
   const canUpdate = attemptRestored && !busy && !checking && !statusError && !alreadyInstalled &&
     status?.permissions?.canManageUpdates === true && policy?.canRunNormalUpdate === true &&
-    Boolean(confirmation?.connectionId && confirmation.effectiveChannel && confirmation.availableVersion);
+    Boolean(confirmation?.challengeId && confirmation.connectionId && confirmation.effectiveChannel && confirmation.availableVersion);
   const retrying = !!failedRun && normalizeVersion(failedRun.targetVersion) === targetVersion;
+
+  useEffect(() => {
+    if (!review || review.assessedAt || version || busy || checking || status?.permissions?.canManageUpdates !== true ||
+        native?.update.status !== "available" || automaticReview.current === review.version) return;
+    automaticReview.current = review.version;
+    void readStatus(true);
+  }, [native?.update.status, review, version, busy, checking, status?.permissions?.canManageUpdates, readStatus]);
 
   useEffect(() => {
     if (confirming || busy) return;
@@ -225,7 +237,10 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
   };
 
   const requestUpdate = () => {
-    if (retrying || policy?.requiresInformedConfirmation) setConfirming(true);
+    if (retrying || policy?.requiresInformedConfirmation) {
+      setRiskAcknowledged(false);
+      setConfirming(true);
+    }
     else void runUpdate();
   };
 
@@ -255,12 +270,13 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
   const upToDate = !statusError && (state === "up-to-date" || alreadyInstalled);
   const waiting = !attemptRestored || (checking && !status && !busy);
   const settledFailure = failedRun && (matchingRun || retrying || !targetVersion);
+  const rollbackVerified = progress?.connected === true && Boolean(failedRun?.beforeVersion) &&
+    normalizeVersion(progress.currentVersion) === normalizeVersion(failedRun?.beforeVersion);
   const title = waiting ? "Checking for updates" : message?.title ?? (
-    statusError ? "Status unavailable" : settledFailure ? updateFailureTitle(failedRun.status)
+    statusError ? "Status unavailable" : settledFailure ? updateFailureTitle(failedRun.status, rollbackVerified)
       : upToDate ? "You’re up to date" : available ? "Update available" : statusTitle(state)
   );
-  const review = policy?.ownerReview;
-  const note = waiting || statusError ? null : message?.detail ?? (settledFailure ? failedRun.reason : undefined) ??
+  const note = waiting || statusError ? null : checking ? "Checking the release and its security advisories…" : message?.detail ?? (settledFailure ? failedRun.reason : undefined) ??
     (showUpdateReason(state) ? product?.reason : null);
   const ownerNote = (available || state === "blocked") && status?.permissions?.canManageUpdates === false
     ? "An instance owner can review and manage updates." : null;
@@ -279,6 +295,12 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
   const detailsRun = trackRun ?? observedRun;
   const showHold = status?.permissions?.canManageUpdates === true && policy?.canHoldUpdate && Boolean(confirmation?.connectionId);
   const canShowUpdate = available && canUpdate;
+  const securityDetails = review?.securityDetails ?? [];
+  const recoveryNeeded = state === "blocked" || state === "unavailable" || Boolean(failureDetail);
+  const residualRisk = securityDetails.some(({ disposition }) => disposition === "residual");
+  const advisoryComparison = review?.comparison === "registry-packages"
+    ? `Registry sample · ${review.added} new, ${review.fixed} fixed, ${review.remaining} remaining${review.changed ? ` (${review.changed} changed)` : ""}. The installed dependency tree was not verified.`
+    : "No verified comparison with the installed dependency tree is available.";
 
   return (
     <div className="mx-auto w-full max-w-[42rem] py-5 sm:py-10 lg:py-16">
@@ -344,11 +366,18 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
             </p>
           )}
           {showTarget && !displayProgress && <p className="mt-2 text-xs text-muted-foreground">
-            {version ? "Selected official release" : "Release offered by the current channel"}
+            {version ? version.includes("-beta") ? "Selected beta · Experimental" : "Selected official release" : "Release offered by the current channel"}
           </p>}
           {!displayProgress && <div className="mt-3 flex flex-wrap items-center gap-x-5">
             {releaseUrl && <a href={releaseUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Release notes</a>}
             {canShowUpdate && <Button variant="ghost" type="button" className="min-h-11 px-0 text-muted-foreground" disabled={checking} onClick={refreshStatus}>Check for updates</Button>}
+            {recoveryNeeded && <a href={recoveryUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground hover:underline">Recovery options</a>}
+            {(state === "blocked" || state === "unknown") && status?.permissions?.canManageUpdates && <Button variant="ghost" type="button" className="min-h-11 px-0 text-muted-foreground"
+              onClick={() => {
+                if (options.current) options.current.open = true;
+                if (!versions && !loadingVersions) void loadVersions(false);
+                options.current?.scrollIntoView({ block: "nearest" });
+              }}>Other versions</Button>}
           </div>}
         </div>
 
@@ -390,12 +419,18 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
                 {versionError && <p role="status" className="text-sm text-muted-foreground">Official versions are temporarily unavailable.</p>}
               </div>
             )}
-            {review?.assessedAt && <p className="text-sm text-muted-foreground">
-              {review.comparison === "registry-packages"
-                ? `Registry package comparison · ${review.added} new, ${review.fixed} fixed, ${review.remaining} remaining. Installed dependency graph unverified.`
-                : "No verified advisory comparison is available for the installed release."}
-            </p>}
-            <a href="https://docs.openclaw.ai/install/updating/rollback-and-recovery" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">OpenClaw recovery guide</a>
+            {review?.assessedAt && <details className="text-sm text-muted-foreground">
+              <summary className="min-h-11 cursor-pointer py-3">Security details</summary>
+              <p>{advisoryComparison}</p>
+              <ul className="mt-2 space-y-2">
+                {securityDetails.map((finding) => <li key={finding.advisory}>
+                  <p className="font-medium text-foreground">{finding.component} · {finding.advisory}</p>
+                  {finding.range && <p>Affected range {finding.range}</p>}
+                  <p>{finding.reason}</p>
+                </li>)}
+              </ul>
+            </details>}
+            <a href={recoveryUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">OpenClaw recovery guide</a>
             {detailsRun?.steps.length ? (
               <details className="text-sm text-muted-foreground">
                 <summary className="min-h-8 cursor-pointer py-1">Update log</summary>
@@ -414,6 +449,10 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
             <details ref={appUpdateDetails} id="agentos-update" className="text-sm text-muted-foreground"
               onToggle={(event) => { if (event.currentTarget.open) setAppOptions(true); }}>
               <summary className="min-h-8 cursor-pointer py-1">AgentOS application</summary>
+              {agentOsBuild && <div className="mt-1 space-y-1">
+                <p>Running AgentOS v{agentOsBuild.version}</p>
+                <p className="break-all font-mono text-xs">{agentOsBuild.source ?? "Source revision unavailable for this build."}</p>
+              </div>}
               {appOptions && <div className="mt-2"><AgentOsUpdateCard /></div>}
             </details>
             <Link href="/settings#advanced" className="inline-flex min-h-8 items-center text-sm text-primary hover:underline">Advanced tools</Link>
@@ -427,7 +466,7 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
         surfaceTheme={surfaceTheme}
         variant="quiet"
         icon={Download}
-        title={retrying ? "Retry OpenClaw update?" : "Review OpenClaw update"}
+        title={targetVersion ? `Update OpenClaw to v${targetVersion}?` : "Review OpenClaw update"}
         description={`v${currentVersion ?? "Unknown"} → v${targetVersion ?? "Unknown"}`}
         contentClassName="sm:h-auto sm:w-[min(90vw,36rem)]"
         onCloseAutoFocus={(event) => {
@@ -438,16 +477,23 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
         }}
         footer={<>
           <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>Cancel</Button>
-          <Button type="button" disabled={!canUpdate} onClick={() => void runUpdate(true)}>{retrying ? "Retry update" : "Update now"}</Button>
+          <Button type="button" disabled={!canUpdate || (residualRisk && !riskAcknowledged)} onClick={() => void runUpdate(!residualRisk || riskAcknowledged)}>{retrying ? "Retry update" : "Update now"}</Button>
         </>}
       >
         <div className="space-y-3 text-sm leading-relaxed">
-          <p>{review?.reason}</p>
           {review?.highlights && <p className="break-words text-muted-foreground">{review.highlights}</p>}
-          <p>AgentOS verifies a backup before starting. OpenClaw can drain active work and restart the Gateway. Keep important work paused until it reconnects.</p>
-          <p className="text-muted-foreground">{review?.comparison === "registry-packages"
-            ? `Registry audit comparison · ${review.added} new, ${review.fixed} fixed, ${review.remaining} remaining. Installed graph unverified.`
-            : "Advisory comparison with the installed release is unavailable."}</p>
+          <dl className="space-y-3">
+            <div><dt className="font-semibold">Compatibility</dt><dd className="text-muted-foreground">{review?.status === "recommended" ? "Recommended for this AgentOS release." : "Official OpenClaw package. AgentOS production certification is pending for this version."}</dd></div>
+            <div><dt className="font-semibold">Security</dt><dd className="text-muted-foreground">{review?.reason} {advisoryComparison}</dd></div>
+            <div><dt className="font-semibold">Restart and recovery</dt><dd className="text-muted-foreground">AgentOS requires a verified backup. OpenClaw can drain active work before the Gateway restarts. Save important work before continuing.</dd></div>
+          </dl>
+          {residualRisk && <div className="space-y-2 rounded-xl border border-border p-3">
+            {securityDetails.filter(({ disposition }) => disposition === "residual").map((finding) => <p key={finding.advisory} className="text-muted-foreground">{finding.reason}</p>)}
+            <label className="flex min-h-11 items-center gap-2 font-medium">
+              <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={riskAcknowledged} onChange={(event) => setRiskAcknowledged(event.currentTarget.checked)} />
+              I understand the remaining advisories and the conditions for this update.
+            </label>
+          </div>}
           {releaseUrl && <a className="inline-flex min-h-11 items-center text-primary underline" href={releaseUrl} target="_blank" rel="noreferrer">Open full release notes</a>}
         </div>
       </MissionControlDialogShell>
@@ -455,15 +501,15 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
   );
 }
 
-function updateFailureTitle(status: string) {
-  if (status === "rolled-back") return "Previous version restored";
+function updateFailureTitle(status: string, rollbackVerified: boolean) {
+  if (status === "rolled-back") return rollbackVerified ? "Previous version restored" : "Rollback needs verification";
   if (status === "skipped") return "Update skipped";
   return "Update failed";
 }
 
 function showUpdateReason(state: OpenClawProductUpdateState) {
   return state === "blocked" || state === "available-certified" || state === "available-uncertified" ||
-    state === "available-agentos-required" || state === "unavailable" || state === "available-fallback";
+    state === "available-agentos-required" || state === "unavailable" || state === "available-fallback" || state === "unknown";
 }
 
 function statusTitle(state: OpenClawProductUpdateState) {

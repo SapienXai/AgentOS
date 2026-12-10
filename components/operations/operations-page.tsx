@@ -30,10 +30,12 @@ export function OperationsPage({
   initialSnapshot,
   page,
   preferredWorkspaceId,
+  agentOsBuild,
   resourceSection = "knowledge"
 }: {
   initialSnapshot: MissionControlSnapshot;
   page: OperationsPageId;
+  agentOsBuild?: { version: string; source: string | null };
   preferredWorkspaceId?: string | null;
   resourceSection?: ResourceSection;
 }) {
@@ -143,6 +145,7 @@ export function OperationsPage({
         if (page === "updates") {
           return (
             <UpdatesPageContent
+              agentOsBuild={agentOsBuild}
               surfaceTheme={context.surfaceTheme}
               snapshot={context.rootSnapshot}
               refresh={context.refresh}

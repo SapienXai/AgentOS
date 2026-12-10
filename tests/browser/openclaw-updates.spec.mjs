@@ -9,7 +9,8 @@ const before = process.env.AGENTOS_UPDATE_BEFORE === "1";
 for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   for (const [theme, viewport] of [
     ["light", { width: 1440, height: 920 }], ["dark", { width: 390, height: 844 }],
-    ["dark", { width: 1440, height: 920 }], ["light", { width: 390, height: 844 }]
+    ["dark", { width: 1440, height: 920 }], ["light", { width: 390, height: 844 }],
+    ["dark", { width: 320, height: 700 }]
   ]) {
     test(`Updates: ${browserName}, ${theme}, ${viewport.width}px`, async ({ baseURL }) => {
       const browser = await engine.launch();
@@ -18,16 +19,18 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         await page.addInitScript((mode) => localStorage.setItem("mission-control-surface-theme", mode), theme);
         await new ChannelAcceptanceFixture({ scenario: "telegram-online" }).install(page);
         let allowed = false;
+        let unknown = false;
         let requested = null;
         let runState = null;
         await page.route("**/api/openclaw/update-progress", async (route) => {
           const now = Date.now();
           const done = runState === "succeeded";
+          const rollbackPending = runState === "rollback-pending";
           const payload = {
-            observedAt: new Date(now).toISOString(), connected: true, currentVersion: done ? "2026.12.7" : "2026.12.4",
+            observedAt: new Date(now).toISOString(), connected: !rollbackPending, currentVersion: done ? "2026.12.7" : "2026.12.4",
             verification: { status: done ? "verified" : "pending" },
-            run: runState ? { runId: "fixture-run", createdAtMs: now, updatedAtMs: now, status: runState,
-              phase: done || runState === "rolled-back" ? "finished" : "activating", targetVersion: "2026.12.7", beforeVersion: "2026.12.4",
+            run: runState ? { runId: "fixture-run", createdAtMs: now, updatedAtMs: now, status: rollbackPending ? "rolled-back" : runState,
+              phase: done || rollbackPending || runState === "rolled-back" ? "finished" : "activating", targetVersion: "2026.12.7", beforeVersion: "2026.12.4",
               reason: runState === "rolled-back" ? "OpenClaw restored the previous runtime after verification failed." : undefined, steps: [] } : null
           };
           await route.fulfill({ contentType: "text/event-stream", body: `event: progress\ndata: ${JSON.stringify(payload)}\n\n` });
@@ -43,19 +46,22 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
           }
           const selected = new URL(route.request().url()).searchParams.get("target");
           const target = selected ?? "2026.12.7";
-          const state = allowed ? "available-uncertified" : "blocked";
+          const state = allowed ? "available-uncertified" : unknown ? "unknown" : "blocked";
+          const reason = allowed ? "Security advisories remain. Review the verified conditions." : unknown
+            ? "The package audit could not verify exposure for this installation." : "The package audit found unresolved advisories in ws.";
           await route.fulfill({ json: {
             snapshot: { update: { currentVersion: "2026.12.4", latestVersion: "2026.12.7", effectiveChannel: "stable" } },
             policy: {
               state, canRunNormalUpdate: allowed, recommendedVersion: "2026.11.5",
               requiresInformedConfirmation: allowed, effectiveChannel: "stable",
-              reason: allowed ? "The package audit found no advisories." : "The package audit found unresolved advisories in ws.",
+              reason,
               productUpdate: { state, currentVersion: "2026.12.4", availableVersion: target,
-                reason: allowed ? "The package audit found no advisories." : "The package audit found unresolved advisories in ws." },
-              ownerReview: { version: "2026.12.7", reason: "Compatibility review is pending.", comparison: "unavailable" }
+                reason },
+              ownerReview: { version: target, reason, comparison: "registry-packages", assessedAt: new Date().toISOString(), added: 0, fixed: 1, remaining: 1,
+                securityDetails: allowed ? [{ advisory: "Fixture advisory", component: "Bundled npm dependency", disposition: "residual", reason: "This fixture requires the verified offline cache." }] : [] }
             },
             permissions: { canManageUpdates: true },
-            confirmation: { connectionId: "fixture", effectiveChannel: "stable", availableVersion: "2026.12.7", currentVersion: "2026.12.4" }
+            confirmation: { challengeId: "45fa235e-577e-4115-8eb5-6bfd88f5a3e4", connectionId: "fixture", effectiveChannel: "stable", availableVersion: target, currentVersion: "2026.12.4" }
           } });
         });
         await page.goto(`${baseURL}/updates`);
@@ -68,24 +74,32 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         await expect(page.getByText("The package audit found unresolved advisories in ws.")).toBeVisible();
         await expect(page.getByRole("link", { name: "Release notes" })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+        unknown = true;
+        await page.getByRole("button", { name: "Check for updates" }).click();
+        await expect(page.getByRole("heading", { name: "Status unavailable" })).toBeVisible();
+        await expect(page.getByText("The package audit could not verify exposure for this installation.")).toBeVisible();
         allowed = true;
         await page.getByRole("button", { name: "Check for updates" }).click();
         const review = page.getByRole("button", { name: "Review & Update" });
         await expect(review).toBeEnabled();
         await review.click();
         const dialog = page.getByRole("dialog");
+        await expect(dialog.getByRole("heading", { name: "Update OpenClaw to v2026.12.7?" })).toBeVisible();
         await expect(dialog).toContainText("v2026.12.4 → v2026.12.7");
-        await expect(dialog.getByRole("button", { name: "Update now" })).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "Update now" })).toBeDisabled();
         if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `review-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
         await page.keyboard.press("Escape");
         await expect(dialog).toBeHidden();
         await expect(review).toBeFocused();
         await review.click();
+        await dialog.getByRole("checkbox", { name: /I understand the remaining advisories/ }).check();
         await dialog.getByRole("button", { name: "Update now" }).click();
         await expect(page.getByText("The reviewed package identity changed.")).toBeVisible();
         expect(requested).toMatchObject({ action: "update.run", unverifiedAcknowledged: true });
         await page.getByText("Details and recovery", { exact: true }).click();
         await expect(page.getByRole("link", { name: "OpenClaw recovery guide" })).toBeVisible();
+        await page.getByText("AgentOS application", { exact: true }).click();
+        await expect(page.getByText(/Running AgentOS v/)).toBeVisible();
         await page.getByRole("button", { name: "Browse official versions" }).click();
         const releases = page.getByLabel("Release to review");
         await expect(releases.getByRole("option", { name: "v2026.12.9-beta.2" })).toHaveCount(0);
@@ -103,6 +117,9 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         await page.reload();
         await expect(page.getByRole("heading", { name: "You’re up to date" })).toBeVisible();
         await expect(page.getByText("v2026.12.7", { exact: true })).toBeVisible();
+        runState = "rollback-pending";
+        await page.reload();
+        await expect(page.getByRole("heading", { name: "Rollback needs verification" })).toBeVisible();
         runState = "rolled-back";
         await page.reload();
         await expect(page.getByRole("heading", { name: "Previous version restored" })).toBeVisible();

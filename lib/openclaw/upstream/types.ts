@@ -163,7 +163,16 @@ export type OpenClawRuntimeAudit =
     blockingPackages: string[];
     blockingAdvisoryCount: number;
     graphSha256?: string;
-    advisories?: { id: number; severity: "info" | "low" | "moderate" | "high" | "critical"; package: string; versions: string[] }[];
+    gatewayWebSocketVersion?: string;
+    advisories?: {
+      id: number;
+      severity: "info" | "low" | "moderate" | "high" | "critical";
+      package: string;
+      versions: string[];
+      range?: string;
+      advisory?: string;
+      locations?: string[];
+    }[];
   };
 
 export type OpenClawCompatibilityIntake = {

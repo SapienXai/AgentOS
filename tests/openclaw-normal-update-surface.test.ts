@@ -58,7 +58,7 @@ test("normal native update endpoint enforces the shared server policy and target
   assert.match(route, /action:\s*z\.literal\("update\.run"\)/);
   assert.match(route, /availableVersion:\s*z\.string\(\)\.nullable\(\)/);
   assert.match(route, /reconcileAgentOsSessionSecurityDefaults/);
-  assert.match(route, /UPDATE_SECURITY_POLICY_REQUIRED/);
+  assert.match(route, /AgentOS made session-security defaults explicit/);
   assert.doesNotMatch(route, /override\s*:/);
   assert.match(policyDomain, /resolveOpenClawUpdateDecision/);
   assert.match(policyDomain, /resolveOpenClawProductUpdateState/);

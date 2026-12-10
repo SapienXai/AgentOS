@@ -33,10 +33,10 @@ test("a clean official package is reviewable by an owner even while production b
 });
 
 test("a comparison uses advisory identities and tracks remaining findings with matching counts", () => {
-  const advisory = { id: 111, package: "ws", severity: "high" as const, versions: ["8.22.0"] };
+  const advisory = { id: 1251030, advisory: "GHSA-37g9-w4hg-h9qr", range: ">=8.0.0 <8.23.0", package: "ws", severity: "high" as const, versions: ["8.22.0"] };
   const blocked: OpenClawRuntimeAudit = {
     ...base, status: "blocked", counts: { ...base.counts, high: 1, total: 1 },
-    advisories: [advisory], blockingPackages: ["ws"], blockingAdvisoryCount: 1
+    advisories: [advisory], blockingPackages: ["ws"], blockingAdvisoryCount: 1, gatewayWebSocketVersion: "8.22.0"
   };
   const review = buildOwnerRuntimeReview({
     version, certified: false, target: { identity, audit: blocked, notes: "" },
@@ -51,7 +51,35 @@ test("stale, unverified and mismatched evidence cannot be approved", () => {
   assert.equal(assess({ ...clean, auditedAt: "2000-01-01T00:00:00.000Z" }).status, "unknown");
   assert.equal(assess({ ...clean, packageIntegrity: "different" }).status, "unknown");
   assert.equal(assess(clean, false, { ...identity, status: "identity-mismatch" }).status, "blocked");
-  assert.equal(assess({ ...clean, counts: { ...base.counts, moderate: 1, total: 1 } }).status, "blocked");
+  assert.equal(assess(clean, false, { ...identity, status: "incomplete", packageVersion: null }).status, "unknown");
+  assert.equal(assess({ ...clean, counts: { ...base.counts, moderate: 1, total: 1 } }).status, "unknown");
+});
+
+test("moderate npm-only risk is reviewable when the trusted installer excludes its prerequisite", () => {
+  const advisory = {
+    id: 1250818, advisory: "GHSA-qxr8-q827-836c", range: ">=13.0.5 <=14.0.5", severity: "moderate" as const,
+    package: "glob", versions: ["13.0.6"], locations: ["node_modules/npm/node_modules/glob"]
+  };
+  const audited = { ...clean, advisories: [advisory], counts: { ...base.counts, moderate: 1, total: 1 } };
+  assert.equal(assess(audited, true).status, "review-required");
+  assert.match(assess(audited).securityDetails[0].reason, /no user-controlled ignore patterns/);
+  assert.equal(assess({ ...audited, advisories: [{ ...advisory, locations: ["node_modules/glob"] }] }).status, "unknown");
+});
+
+test("a high finding needs verified applicability evidence, even with an unchanged advisory ID", () => {
+  const affected = { id: 1251117, advisory: "GHSA-72fp-85cc-g945", range: ">=7.5.22 <8.0.0", package: "tar",
+    severity: "high" as const, versions: ["7.5.22"], locations: ["node_modules/npm/node_modules/tar"] };
+  const audit = { ...base, status: "blocked" as const, advisories: [affected],
+    counts: { ...base.counts, high: 1, total: 1 }, blockingPackages: ["tar"], blockingAdvisoryCount: 1 };
+  const evidence = { version, certified: false, target: { identity, audit, notes: "" },
+    before: { identity, audit: { ...audit, advisories: [{ ...affected, versions: ["7.5.23"] }] }, notes: "" } };
+  const unknown = buildOwnerRuntimeReview(evidence);
+  assert.deepEqual([unknown.status, unknown.remaining, unknown.changed], ["unknown", 1, 1]);
+  assert.equal(unknown.fingerprint, null);
+  const mitigated = buildOwnerRuntimeReview({ ...evidence, runtimeEvidence: { sharedNodeWithZstd: "24.22.1" } });
+  assert.equal(mitigated.status, "review-required");
+  assert.match(mitigated.securityDetails[0].reason, /native Zstandard/);
+  assert.notEqual(mitigated.fingerprint, buildOwnerRuntimeReview({ ...evidence, runtimeEvidence: { sharedNodeWithZstd: "24.23.0" } }).fingerprint);
 });
 
 test("exact npm update preflight and local service ownership are mandatory", () => {

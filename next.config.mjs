@@ -1,4 +1,6 @@
 import os from "node:os";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const defaultAllowedDevOrigins = [
   "localhost",
@@ -21,6 +23,9 @@ const knowledgeParserTraceFiles = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   allowedDevOrigins: defaultAllowedDevOrigins,
+  env: {
+    AGENTOS_BUILD_SOURCE: readBuildSource()
+  },
   // OpenClaw's official Gateway client owns its Node WebSocket dependency and
   // resolves it from its package boundary. Keep that native client external
   // so Turbopack does not rewrite its runtime resolver into a build-machine
@@ -74,6 +79,18 @@ const nextConfig = {
 };
 
 export default nextConfig;
+
+function readBuildSource() {
+  const options = { cwd: fileURLToPath(new URL(".", import.meta.url)), encoding: "utf8", timeout: 1000, stdio: ["ignore", "pipe", "ignore"] };
+  try {
+    const sha = execFileSync("git", ["rev-parse", "--verify", "HEAD"], options).trim();
+    if (!/^[0-9a-f]{40}$/.test(sha)) return "";
+    const changes = execFileSync("git", ["status", "--porcelain"], options).trim();
+    return changes ? `${sha} (local changes at build start)` : sha;
+  } catch {
+    return "";
+  }
+}
 
 function secureBrowserHeaders() {
   return [

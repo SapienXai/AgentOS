@@ -24,19 +24,22 @@ export async function getNormalOpenClawUpdatePolicy(
   const manifest = resolveEffectiveOpenClawCompatibilityManifest({ overrideManifest: manifestOverride });
   const version = options.targetVersion ?? snapshot.update.latestVersion;
   const currentVersion = snapshot.update.currentVersion ?? snapshot.status.runtimeVersion;
+  const runtime = isOwnerRuntimeVersion(version) && snapshot.status.gatewayMode === "local"
+    ? await getOpenClawLifecycleService().getStatus().catch(() => null) : null;
+  const localOwnerExecution = isLocalOpenClawOwnerRuntime(runtime, currentVersion);
   const ownerReview = isOwnerRuntimeVersion(version) ? await getOwnerRuntimeReview({
     version,
     currentVersion,
     certified: manifest.recommendedVersion === version && manifest.versions.some((entry) => entry.version === version && entry.status === "certified"),
-    refresh: options.refreshReview === true
+    refresh: options.refreshReview === true,
+    runtime: localOwnerExecution ? runtime : null
   }) : undefined;
-  const runtime = ownerReview?.fingerprint ? await getOpenClawLifecycleService().getStatus().catch(() => null) : null;
   return resolveNormalOpenClawUpdatePolicy({
     snapshot,
     agentOsVersion,
     manifest,
     ownerReview,
     selectedVersion: options.targetVersion,
-    localOwnerExecution: isLocalOpenClawOwnerRuntime(runtime, currentVersion) && snapshot.status.gatewayMode === "local"
+    localOwnerExecution
   });
 }
