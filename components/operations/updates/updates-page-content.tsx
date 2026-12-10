@@ -7,7 +7,8 @@ import { ArrowRight, Check, ChevronDown, CircleAlert, Download, LoaderCircle, Re
 import { AgentOsUpdateCard } from "./agentos-update-card";
 import { OpenClawUpdateProgressPanel } from "./openclaw-update-progress-panel";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
+import type { AgentOsSurfaceTheme } from "@/components/ui/design-system";
 import { useOpenClawUpdateProgress } from "@/hooks/use-openclaw-update-progress";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { NativeDoctorConfirmation, NativeDoctorSnapshot } from "@/lib/openclaw/application/native-doctor-service";
@@ -35,10 +36,16 @@ type MutationResponse = {
 
 const attemptKey = "agentos:openclaw-update-attempt:v1";
 
-export function UpdatesPageContent({ snapshot, refresh }: {
+export function UpdatesPageContent({ snapshot, refresh, surfaceTheme }: {
+  surfaceTheme: AgentOsSurfaceTheme;
   snapshot: MissionControlSnapshot;
   refresh: () => Promise<void>;
 }) {
+  const [version, setVersion] = useState("");
+  const [versions, setVersions] = useState<string[] | null>(null);
+  const [loadingVersions, setLoadingVersions] = useState(false);
+  const [includeBeta, setIncludeBeta] = useState(false);
+  const [versionError, setVersionError] = useState(false);
   const [status, setStatus] = useState<NativeDoctorResponse | null>(null);
   const [checking, setChecking] = useState(true);
   const [statusError, setStatusError] = useState(false);
@@ -50,6 +57,7 @@ export function UpdatesPageContent({ snapshot, refresh }: {
   const [attempt, setAttempt] = useState<OpenClawUpdateAttempt | null>(null);
   const requestInFlight = useRef(false);
   const latestRead = useRef(0);
+  const latestVersionRead = useRef(0);
   const settledRun = useRef<string | null>(null);
   const updateButton = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLDetailsElement>(null);
@@ -69,11 +77,14 @@ export function UpdatesPageContent({ snapshot, refresh }: {
     setAttemptRestored(true);
   }, []);
 
-  const readStatus = useCallback(async (probe = false) => {
+  const readStatus = useCallback(async (probe = false, selected = "") => {
     const read = ++latestRead.current;
     if (probe) setChecking(true);
     try {
-      const response = await fetch(`/api/openclaw/native-doctor${probe ? "?probe=1" : ""}`, { cache: "no-store" });
+      const query = new URLSearchParams();
+      if (probe) query.set("probe", "1");
+      if (selected) query.set("target", selected);
+      const response = await fetch(`/api/openclaw/native-doctor?${query}`, { cache: "no-store" });
       const payload = await response.json() as NativeDoctorResponse;
       if (!response.ok || !payload.snapshot) throw new Error("Status unavailable");
       if (read === latestRead.current) {
@@ -116,14 +127,14 @@ export function UpdatesPageContent({ snapshot, refresh }: {
 
   useEffect(() => {
     if (confirming || busy) return;
-    const onFocus = () => { if (document.visibilityState === "visible") void readStatus(); };
+    const onFocus = () => { if (document.visibilityState === "visible") void readStatus(false, version); };
     const timer = window.setInterval(onFocus, 60_000);
     window.addEventListener("focus", onFocus);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
     };
-  }, [readStatus, confirming, busy]);
+  }, [readStatus, confirming, busy, version]);
 
   useEffect(() => {
     if (!attemptRestored || !progress) return;
@@ -144,7 +155,23 @@ export function UpdatesPageContent({ snapshot, refresh }: {
 
   const refreshStatus = () => {
     setMessage(null);
-    void readStatus(true);
+    void readStatus(true, version);
+  };
+
+  const loadVersions = async (beta: boolean) => {
+    const read = ++latestVersionRead.current;
+    setLoadingVersions(true);
+    setVersionError(false);
+    try {
+      const response = await fetch(`/api/openclaw/updates?official=1&beta=${beta ? "1" : "0"}`);
+      const body = await response.json() as { versions?: string[] };
+      if (!response.ok || !Array.isArray(body.versions)) throw new Error("Versions unavailable");
+      if (read === latestVersionRead.current) setVersions(body.versions);
+    } catch {
+      if (read === latestVersionRead.current) setVersionError(true);
+    } finally {
+      if (read === latestVersionRead.current) setLoadingVersions(false);
+    }
   };
 
   const openDiagnostics = async () => {
@@ -174,7 +201,7 @@ export function UpdatesPageContent({ snapshot, refresh }: {
     try {
       const response = await fetch("/api/openclaw/native-doctor", {
         method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
-        signal: AbortSignal.timeout(180_000),
+        signal: AbortSignal.timeout(17 * 60_000),
         body: JSON.stringify({ action: "update.run", confirmation, unverifiedAcknowledged, note: "AgentOS Updates" })
       });
       const { result, error } = await response.json().catch(() => ({})) as MutationResponse;
@@ -232,9 +259,14 @@ export function UpdatesPageContent({ snapshot, refresh }: {
     statusError ? "Status unavailable" : settledFailure ? updateFailureTitle(failedRun.status)
       : upToDate ? "You’re up to date" : available ? "Update available" : statusTitle(state)
   );
-  const note = waiting ? null : available && canUpdate && !message && !settledFailure ? "OpenClaw may restart briefly."
-    : available && !canUpdate && status?.permissions?.canManageUpdates === false ? "An owner can install this update."
-    : null;
+  const review = policy?.ownerReview;
+  const note = waiting || statusError ? null : message?.detail ?? (settledFailure ? failedRun.reason : undefined) ??
+    (showUpdateReason(state) ? product?.reason : null);
+  const ownerNote = (available || state === "blocked") && status?.permissions?.canManageUpdates === false
+    ? "An instance owner can review and manage updates." : null;
+  const releaseUrl = review?.releaseUrl ?? (targetVersion && /^\d{4}\.\d+\.\d+(?:-beta(?:\.\d+)?)?$/.test(targetVersion)
+    ? `https://github.com/openclaw/openclaw/releases/tag/v${targetVersion}`
+    : null);
   const Icon = waiting ? LoaderCircle : available && !settledFailure && !message ? Download : upToDate && !settledFailure && !message ? Check : CircleAlert;
   const displayProgress = busy;
   const trackRun = activeRun ?? matchingRun;
@@ -249,11 +281,11 @@ export function UpdatesPageContent({ snapshot, refresh }: {
   const canShowUpdate = available && canUpdate;
 
   return (
-    <div className="mx-auto w-full max-w-[44rem] py-4 sm:py-9 lg:py-14">
+    <div className="mx-auto w-full max-w-[42rem] py-5 sm:py-10 lg:py-16">
       <section aria-labelledby="openclaw-updates-heading" className="overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-sm">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-7">
-          <h1 id="openclaw-updates-heading" className="font-display text-base font-semibold tracking-tight sm:text-lg">OpenClaw updates</h1>
-          {channel !== "Stable" && channel !== "Unknown" && <span className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">{channel}</span>}
+          <h1 id="openclaw-updates-heading" className="font-display text-base font-semibold tracking-tight sm:text-lg">OpenClaw</h1>
+          {channel !== "Unknown" && <span className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">{channel}</span>}
         </header>
 
         <div className="px-5 py-6 sm:px-7 sm:py-7">
@@ -267,8 +299,8 @@ export function UpdatesPageContent({ snapshot, refresh }: {
               onCheck={refreshStatus}
             />
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-4">
-              <div className="flex min-w-0 items-center gap-3" role="status" aria-atomic="true">
+            <div className="flex flex-wrap items-start justify-between gap-x-7 gap-y-4">
+              <div className="flex min-w-0 flex-1 basis-full items-start gap-3 sm:basis-56" role="status" aria-atomic="true">
                 <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl",
                   Icon === Check ? "bg-[hsl(var(--status-success)/0.12)] text-[hsl(var(--status-success-foreground))]"
                     : "bg-[hsl(var(--agentos-operational-accent)/0.09)] text-[hsl(var(--agentos-operational-accent))]")}>
@@ -276,12 +308,13 @@ export function UpdatesPageContent({ snapshot, refresh }: {
                 </span>
                 <div className="min-w-0">
                   <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h2>
-                  {note && <p className="mt-1 text-sm text-muted-foreground">{note}</p>}
+                  {note && <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">{note}</p>}
+                  {ownerNote && <p className="mt-1.5 text-sm text-muted-foreground">{ownerNote}</p>}
                 </div>
               </div>
               {!waiting && (canShowUpdate ? (
                 <Button ref={updateButton} type="button" className="min-h-11 w-full gap-2 sm:w-auto" onClick={requestUpdate}>
-                  <Download aria-hidden="true" className="size-4" /> {retrying ? "Retry update" : "Update now"}
+                  <Download aria-hidden="true" className="size-4" /> {retrying ? "Retry update" : policy?.requiresInformedConfirmation ? "Review & Update" : "Update now"}
                 </Button>
               ) : needsAppUpdate ? (
                 <Button type="button" variant="secondary" className="min-h-11 w-full sm:w-auto"
@@ -310,6 +343,13 @@ export function UpdatesPageContent({ snapshot, refresh }: {
               ) : currentVersion ? <span className="font-mono">v{currentVersion}</span> : null}
             </p>
           )}
+          {showTarget && !displayProgress && <p className="mt-2 text-xs text-muted-foreground">
+            {version ? "Selected official release" : "Release offered by the current channel"}
+          </p>}
+          {!displayProgress && <div className="mt-3 flex flex-wrap items-center gap-x-5">
+            {releaseUrl && <a href={releaseUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Release notes</a>}
+            {canShowUpdate && <Button variant="ghost" type="button" className="min-h-11 px-0 text-muted-foreground" disabled={checking} onClick={refreshStatus}>Check for updates</Button>}
+          </div>}
         </div>
 
         <details ref={options} className="group border-t border-border">
@@ -318,9 +358,44 @@ export function UpdatesPageContent({ snapshot, refresh }: {
             <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
           </summary>
           <div className="space-y-3 px-5 pb-5 sm:px-7">
-            {(failureDetail || (statusError ? "Couldn’t reach the update service." : policy?.reason)) && (
-              <p className="break-words text-sm text-muted-foreground">{failureDetail || (statusError ? "Couldn’t reach the update service." : policy?.reason)}</p>
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <div><dt className="text-muted-foreground">Saved channel</dt><dd>{channel}</dd></div>
+              <div><dt className="text-muted-foreground">AgentOS certified release</dt><dd>{policy?.recommendedVersion ? `v${policy.recommendedVersion}` : "Unavailable"}</dd></div>
+            </dl>
+            {status?.permissions?.canManageUpdates && !displayProgress && (
+              <div className="space-y-2">
+                {!versions && <Button variant="secondary" size="sm" type="button" disabled={loadingVersions} onClick={() => void loadVersions(false)}>
+                  {loadingVersions ? "Loading releases…" : "Browse official versions"}
+                </Button>}
+                {versions && <>
+                  <label className="flex min-h-11 items-center gap-2 text-sm">
+                    <input type="checkbox" className="size-4 accent-primary" checked={includeBeta} onChange={(event) => {
+                      const enabled = event.currentTarget.checked;
+                      setIncludeBeta(enabled);
+                      if (!enabled && version.includes("-beta")) { setVersion(""); void readStatus(); }
+                      void loadVersions(enabled);
+                    }} /> Include beta releases
+                  </label>
+                  <label className="block text-sm">Release to review
+                    <select className="mt-1 block min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground" value={version} disabled={checking || loadingVersions} onChange={(event) => {
+                      const target = event.currentTarget.value;
+                      setVersion(target);
+                      void readStatus(true, target);
+                    }}>
+                      <option value="">Current channel</option>
+                      {versions.map((item) => <option key={item} value={item}>v{item}</option>)}
+                    </select>
+                  </label>
+                </>}
+                {versionError && <p role="status" className="text-sm text-muted-foreground">Official versions are temporarily unavailable.</p>}
+              </div>
             )}
+            {review?.assessedAt && <p className="text-sm text-muted-foreground">
+              {review.comparison === "registry-packages"
+                ? `Registry package comparison · ${review.added} new, ${review.fixed} fixed, ${review.remaining} remaining. Installed dependency graph unverified.`
+                : "No verified advisory comparison is available for the installed release."}
+            </p>}
+            <a href="https://docs.openclaw.ai/install/updating/rollback-and-recovery" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">OpenClaw recovery guide</a>
             {detailsRun?.steps.length ? (
               <details className="text-sm text-muted-foreground">
                 <summary className="min-h-8 cursor-pointer py-1">Update log</summary>
@@ -346,25 +421,36 @@ export function UpdatesPageContent({ snapshot, refresh }: {
         </details>
       </section>
 
-      <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogContent className="max-w-sm" onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          updateButton.current?.focus();
-        }}>
-          <DialogHeader>
-            <DialogTitle>{retrying ? "Retry update?" : `Update to v${targetVersion}?`}</DialogTitle>
-            <DialogDescription>
-              {policy?.requiresInformedConfirmation ? "AgentOS hasn’t yet verified compatibility with this release. OpenClaw may restart." : "OpenClaw may restart briefly."}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button type="button" disabled={!canUpdate} onClick={() => void runUpdate(policy?.requiresInformedConfirmation === true)}>
-              {retrying ? "Retry update" : "Update now"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <MissionControlDialogShell
+        open={confirming}
+        onOpenChange={setConfirming}
+        surfaceTheme={surfaceTheme}
+        variant="quiet"
+        icon={Download}
+        title={retrying ? "Retry OpenClaw update?" : "Review OpenClaw update"}
+        description={`v${currentVersion ?? "Unknown"} → v${targetVersion ?? "Unknown"}`}
+        contentClassName="sm:h-auto sm:w-[min(90vw,36rem)]"
+        onCloseAutoFocus={(event) => {
+          if (updateButton.current) {
+            event.preventDefault();
+            updateButton.current.focus();
+          }
+        }}
+        footer={<>
+          <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>Cancel</Button>
+          <Button type="button" disabled={!canUpdate} onClick={() => void runUpdate(true)}>{retrying ? "Retry update" : "Update now"}</Button>
+        </>}
+      >
+        <div className="space-y-3 text-sm leading-relaxed">
+          <p>{review?.reason}</p>
+          {review?.highlights && <p className="break-words text-muted-foreground">{review.highlights}</p>}
+          <p>AgentOS verifies a backup before starting. OpenClaw can drain active work and restart the Gateway. Keep important work paused until it reconnects.</p>
+          <p className="text-muted-foreground">{review?.comparison === "registry-packages"
+            ? `Registry audit comparison · ${review.added} new, ${review.fixed} fixed, ${review.remaining} remaining. Installed graph unverified.`
+            : "Advisory comparison with the installed release is unavailable."}</p>
+          {releaseUrl && <a className="inline-flex min-h-11 items-center text-primary underline" href={releaseUrl} target="_blank" rel="noreferrer">Open full release notes</a>}
+        </div>
+      </MissionControlDialogShell>
     </div>
   );
 }
@@ -373,6 +459,11 @@ function updateFailureTitle(status: string) {
   if (status === "rolled-back") return "Previous version restored";
   if (status === "skipped") return "Update skipped";
   return "Update failed";
+}
+
+function showUpdateReason(state: OpenClawProductUpdateState) {
+  return state === "blocked" || state === "available-certified" || state === "available-uncertified" ||
+    state === "available-agentos-required" || state === "unavailable" || state === "available-fallback";
 }
 
 function statusTitle(state: OpenClawProductUpdateState) {

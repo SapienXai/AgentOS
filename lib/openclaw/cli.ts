@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 
 import {
   buildOpenClawSpawnEnv,
+  buildVerifiedOpenClawNpmEnv,
   getOpenClawBundledNodeBinPath,
   getOpenClawLocalPrefixBinPath,
   getOpenClawUserLocalBinPath,
@@ -35,6 +36,7 @@ interface CommandOptions {
   signal?: AbortSignal;
   executable?: string;
   disableFileLogging?: boolean;
+  verifiedNpmConfig?: string;
 }
 
 interface StreamingCommandOptions extends CommandOptions {
@@ -125,7 +127,8 @@ export async function runOpenClawStream(
     const invocation = options.executable?.endsWith(".mjs")
       ? { command: process.execPath, args: [openClawBin, ...args] }
       : resolveOpenClawSpawnInvocation(openClawBin, args);
-    const env = buildOpenClawEnv(runtimeEnvironment);
+    const ambient = buildOpenClawEnv(runtimeEnvironment);
+    const env = options.verifiedNpmConfig ? buildVerifiedOpenClawNpmEnv(options.verifiedNpmConfig, ambient) : ambient;
     if (options.disableFileLogging) env.OPENCLAW_LOG_LEVEL = "silent";
     // turbopackIgnore: true
     const child = spawn(invocation.command, invocation.args, {

@@ -1,6 +1,9 @@
-import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
+import { claimNativeUpdateRunAdmission } from "@/lib/openclaw/application/native-doctor-service";
+import { resolveGatewayRuntimeIdentity } from "@/lib/openclaw/lifecycle/runtime-discovery";
+import { getOwnerRuntimeReview, withReviewedOpenClawPackage } from "@/lib/openclaw/application/owner-runtime-review";
+import { discoverOfficialOpenClawReleases } from "@/lib/openclaw/upstream/release-discovery";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -24,6 +27,7 @@ import { isOpenClawSystemReady } from "@/lib/openclaw/readiness";
 import {
   OPENCLAW_INSTALL_DOCS_URL,
   buildOpenClawSpawnEnv,
+  buildVerifiedOpenClawNpmEnv,
   buildOpenClawPathSetupSummary,
   ensureOpenClawLocalBinOnPath,
   getOpenClawInstallCommand,
@@ -61,13 +65,14 @@ import type {
   OpenClawOnboardingPhase,
   OpenClawOnboardingStreamEvent
 } from "@/lib/agentos/contracts";
-import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
+import { requireAgentOsProductPermission, requireOwnerProductPermission } from "@/lib/security/agentos-product-authorization";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const onboardingSchema = z.object({
-  intent: z.enum(["auto", "install", "prepare", "start"])
+  intent: z.enum(["auto", "install", "prepare", "start"]),
+  installConfirmation: z.string().uuid().optional()
 });
 
 const docsUrl = OPENCLAW_INSTALL_DOCS_URL;
@@ -91,12 +96,40 @@ type CommandResult = {
   errorMessage?: string;
 };
 
+const installConfirmations = new Map<string, { id: string; version: string; fingerprint: string; expires: number }>();
+
+export async function GET(request: Request) {
+  const permission = await requireAgentOsProductPermission(request, "lifecycle.manage");
+  if ("response" in permission) return permission.response;
+  if (!requireOwnerProductPermission(permission.actor, "lifecycle.manage") || resolveGatewayRuntimeIdentity().ownership !== "agentos-managed") {
+    return NextResponse.json({ error: "The local installation owner can install OpenClaw." }, { status: 403 });
+  }
+  const discovery = await discoverOfficialOpenClawReleases({
+    currentRecommendedVersion: OPENCLAW_INSTALL_TARGET_VERSION,
+    latestStableOnly: true
+  });
+  const version = discovery.latestStableVersion;
+  if (!version) return NextResponse.json({ error: "An official stable OpenClaw package could not be verified." }, { status: 503 });
+  const review = await getOwnerRuntimeReview({ version, currentVersion: null, certified: false, refresh: true });
+  let confirmation: string | null = null;
+  if (review.fingerprint) {
+    for (const [actor, entry] of installConfirmations) {
+      if (entry.expires <= Date.now() || installConfirmations.size >= 32) installConfirmations.delete(actor);
+    }
+    confirmation = randomUUID();
+    installConfirmations.set(permission.actor.actorId, {
+      id: confirmation, version, fingerprint: review.fingerprint, expires: Date.now() + 2 * 60_000
+    });
+  }
+  return NextResponse.json({ review, confirmation }, { headers: { "Cache-Control": "no-store" } });
+}
+
 export async function POST(request: Request) {
   const permission = await requireAgentOsProductPermission(request, "lifecycle.manage");
   if ("response" in permission) return permission.response;
-  let intent: "auto" | "install" | "prepare" | "start";
+  let parsed: z.infer<typeof onboardingSchema>;
   try {
-    intent = onboardingSchema.parse(await request.json()).intent;
+    parsed = onboardingSchema.parse(await request.json());
   } catch (error) {
     return NextResponse.json(
       {
@@ -106,6 +139,7 @@ export async function POST(request: Request) {
     );
   }
 
+  const { intent, installConfirmation } = parsed;
   const stream = new TransformStream();
   const writer = stream.writable.getWriter();
   const encoder = new TextEncoder();
@@ -302,15 +336,22 @@ export async function POST(request: Request) {
       }
 
       if (!openClawBin) {
-        const blocker = openClawRuntimePromotionBlocker({ version: OPENCLAW_INSTALL_TARGET_VERSION });
-        if (blocker) {
-          await fail("installing-cli", blocker, { snapshot: await loadSnapshot(), docsUrl });
+        const approval = installConfirmations.get(permission.actor.actorId);
+        if (intent !== "install" || !requireOwnerProductPermission(permission.actor, "lifecycle.manage") ||
+            !approval || approval.id !== installConfirmation || approval.expires <= Date.now()) {
+          await fail("installing-cli", "Review and confirm the exact OpenClaw release before installing.", { snapshot: await loadSnapshot(), docsUrl });
           return;
         }
-        const installCommand = getOpenClawInstallCommand();
-
-        const installedOpenClawBin = await installOpenClawCli(send, appendOutput, installCommand);
-
+        const releaseAdmission = claimNativeUpdateRunAdmission();
+        if (!releaseAdmission || resolveGatewayRuntimeIdentity().ownership !== "agentos-managed") {
+          releaseAdmission?.();
+          await fail("installing-cli", "OpenClaw is managed elsewhere or a lifecycle operation is already running.", { docsUrl });
+          return;
+        }
+        installConfirmations.delete(permission.actor.actorId);
+        const installCommand = getOpenClawInstallCommand(approval.version);
+        const installedOpenClawBin = await withReviewedOpenClawPackage(approval.version, approval.fingerprint, (npmConfig) =>
+          installOpenClawCli(send, appendOutput, installCommand, approval.version, npmConfig)).finally(releaseAdmission);
         if (!installedOpenClawBin) {
           const currentSnapshot = await loadSnapshot();
 
@@ -322,7 +363,6 @@ export async function POST(request: Request) {
 
           await fail("installing-cli", "OpenClaw CLI installation failed.", {
             snapshot: currentSnapshot,
-            manualCommand: installCommand,
             docsUrl
           });
           return;
@@ -1005,12 +1045,13 @@ async function runCommand(
   options: {
     timeoutMs?: number;
     streamOutput?: boolean;
+    verifiedNpmConfig?: string;
   } = {}
 ): Promise<CommandResult> {
   const invocation = resolveOpenClawSpawnInvocation(command, args);
   const child = spawn(invocation.command, invocation.args, {
     cwd: process.cwd(),
-    env: buildOpenClawSpawnEnv(),
+    env: options.verifiedNpmConfig ? buildVerifiedOpenClawNpmEnv(options.verifiedNpmConfig, buildOpenClawSpawnEnv()) : buildOpenClawSpawnEnv(),
     windowsHide: true
   });
 
@@ -1088,14 +1129,16 @@ async function runCommand(
 async function installOpenClawCli(
   send: (event: OpenClawOnboardingStreamEvent) => Promise<unknown>,
   appendOutput: (result: CommandResult) => void,
-  installCommand: string
+  installCommand: string,
+  version: string,
+  verifiedNpmConfig: string
 ) {
   await send({
     type: "status",
     phase: "installing-cli",
     message: process.platform === "win32"
-      ? `Installing OpenClaw v${OPENCLAW_INSTALL_TARGET_VERSION} with the official Windows installer...`
-      : `Installing OpenClaw v${OPENCLAW_INSTALL_TARGET_VERSION} into ${getOpenClawLocalPrefix()}...`
+      ? `Installing OpenClaw v${version} with the official Windows installer...`
+      : `Installing OpenClaw v${version} into ${getOpenClawLocalPrefix()}...`
   });
 
   const installResult = process.platform === "win32"
@@ -1106,8 +1149,8 @@ async function installOpenClawCli(
         "Bypass",
         "-Command",
         installCommand
-      ], send)
-    : await runCommand("bash", ["-lc", installCommand], send);
+      ], send, { verifiedNpmConfig })
+    : await runCommand("bash", ["-c", installCommand], send, { verifiedNpmConfig });
   appendOutput(installResult);
 
   if (installResult.errorMessage || installResult.timedOut || installResult.code !== 0) {

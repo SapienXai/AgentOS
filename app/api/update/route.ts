@@ -1,4 +1,3 @@
-import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -163,13 +162,13 @@ export async function POST(request: Request) {
   });
 
   if (
-    lifecycleStatus?.ownership === "external-supervisor" &&
+    (lifecycleStatus?.ownership !== "agentos-managed" || lifecycleStatus.deploymentMode !== "local") &&
     (updateRequest.action === "update" || updateRequest.action === "rollback" || updateRequest.action === "certify-round-trip")
   ) {
     return NextResponse.json(
       {
         error: "OpenClaw self-update is unavailable while an external supervisor owns the Gateway. Stop the supervisor, replace the runtime through its deployment workflow, then restart and verify it.",
-        ownership: lifecycleStatus.ownership
+        ownership: lifecycleStatus?.ownership ?? "unknown"
       },
       { status: 409 }
     );
@@ -233,8 +232,12 @@ export async function POST(request: Request) {
 
   if (updateRequest.action === "certify-round-trip" ||
       (updateRequest.action === "update" && !isTargetOpenClawInstalled(snapshot, targetVersion))) {
-    const error = openClawRuntimePromotionBlocker({ version: targetVersion });
-    if (error) return NextResponse.json({ error, decision: updateDecision }, { status: 409 });
+    return NextResponse.json({
+      error: updateRequest.action === "certify-round-trip"
+        ? "Run release certification on a disposable OpenClaw installation."
+        : "Review and confirm the exact OpenClaw package from Updates.",
+      decision: updateDecision
+    }, { status: 409 });
   }
 
   const stream = new TransformStream();
@@ -2341,7 +2344,7 @@ async function runRollbackOpenClaw(
   await send({
     type: "status",
     phase: "rollback",
-    message: `Restoring previous OpenClaw version v${rollbackSnapshot.version}...`
+    message: `Checking whether v${rollbackSnapshot.version} can restore its saved configuration...`
   });
 
   const currentVersionResult = await runRecoveryCommand(openClawBin, ["--version"], async () => {}, {
@@ -2356,7 +2359,7 @@ async function runRollbackOpenClaw(
   if (
     currentVersion &&
     rollbackVersion &&
-    compareVersionStrings(currentVersion, rollbackVersion) === 0
+    currentVersion === rollbackVersion
   ) {
     const recovery = await restoreConfigAndRestartOpenClaw(openClawBin, rollbackSnapshot, send);
 
@@ -2377,111 +2380,12 @@ async function runRollbackOpenClaw(
     };
   }
 
-  // The rollback snapshot covers configuration, not a trusted executable artifact.
-  const blocker = openClawRuntimePromotionBlocker({ version: rollbackSnapshot.version });
-  if (blocker) {
-    return { ok: false, message: blocker, exitCode: null, stdout: "", stderr: "" };
-  }
-
-  const restoringToOlderVersion = Boolean(
-    currentVersion &&
-      rollbackVersion &&
-      compareVersionStrings(currentVersion, rollbackVersion) > 0
-  );
-  let preRestoreStdout = "";
-  const preRestoreStderr = "";
-
-  if (restoringToOlderVersion) {
-    const preRestore = await restoreOpenClawRollbackConfigSnapshot(rollbackSnapshot);
-    preRestoreStdout = `${preRestore.message}\n`;
-
-    if (!preRestore.restored) {
-      return {
-        ok: false,
-        message: preRestore.message,
-        exitCode: null,
-        stdout: preRestoreStdout,
-        stderr: preRestoreStderr
-      };
-    }
-  }
-
-  const rollbackResult = await runRecoveryCommand(openClawBin, buildOpenClawUpdateArgs(rollbackSnapshot.version), send, {
-    timeoutMs: updateTimeoutMs
-  });
-
-  if (rollbackResult.errorMessage || rollbackResult.timedOut || rollbackResult.code !== 0) {
-    const rollbackOutput = [rollbackResult.stdout, rollbackResult.stderr, rollbackResult.errorMessage]
-      .filter(Boolean)
-      .join("\n");
-
-    if (isOpenClawDowngradeConfigBlocker(rollbackOutput)) {
-      const postFailureVersionResult = await runRecoveryCommand(openClawBin, ["--version"], async () => {}, {
-        timeoutMs: 15_000,
-        streamOutput: false
-      });
-      const postFailureVersion = normalizeOpenClawCommandVersionOutput(
-        [postFailureVersionResult.stdout, postFailureVersionResult.stderr].filter(Boolean).join("\n")
-      );
-
-      if (
-        postFailureVersion &&
-        rollbackVersion &&
-        compareVersionStrings(postFailureVersion, rollbackVersion) === 0
-      ) {
-        const recovery = await restoreConfigAndRestartOpenClaw(openClawBin, rollbackSnapshot, send);
-
-        return {
-          ok: recovery.ok,
-          message: recovery.ok
-            ? `Rolled back OpenClaw to v${rollbackSnapshot.version}.`
-            : recovery.message,
-          exitCode: recovery.exitCode,
-          stdout: [
-            preRestoreStdout,
-            rollbackResult.stdout,
-            postFailureVersionResult.stdout,
-            recovery.stdout
-          ].filter(Boolean).join("\n"),
-          stderr: [
-            preRestoreStderr,
-            rollbackResult.stderr || rollbackResult.errorMessage,
-            postFailureVersionResult.stderr,
-            recovery.stderr
-          ].filter(Boolean).join("\n")
-        };
-      }
-    }
-
-    return {
-      ok: false,
-      message: "Automatic OpenClaw rollback failed. Use the manual update command from the details panel.",
-      exitCode: rollbackResult.code,
-      stdout: [preRestoreStdout, rollbackResult.stdout].filter(Boolean).join("\n"),
-      stderr: [preRestoreStderr, rollbackResult.stderr || rollbackResult.errorMessage || "Rollback command failed."]
-        .filter(Boolean)
-        .join("\n")
-    };
-  }
-
-  const recovery = await restoreConfigAndRestartOpenClaw(openClawBin, rollbackSnapshot, send);
-
   return {
-    ok: recovery.ok,
-    message: recovery.ok
-      ? `Rolled back OpenClaw to v${rollbackSnapshot.version}.`
-      : recovery.message,
-    exitCode: recovery.exitCode,
-    stdout: [
-      preRestoreStdout,
-      rollbackResult.stdout,
-      recovery.stdout
-    ].filter(Boolean).join("\n"),
-    stderr: [
-      preRestoreStderr,
-      rollbackResult.stderr,
-      recovery.stderr
-    ].filter(Boolean).join("\n")
+    ok: false,
+    message: "Only same-version configuration recovery is available here. Follow OpenClaw’s recovery guide to restore a verified release and its matching backup.",
+    exitCode: null,
+    stdout: "",
+    stderr: ""
   };
 }
 

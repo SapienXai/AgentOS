@@ -1,8 +1,5 @@
 import { compactPath, formatAgentDisplayName } from "@/lib/openclaw/presenters";
 import { isOpenClawOnboardingSystemReady } from "@/lib/openclaw/readiness";
-import {
-  OPENCLAW_INSTALL_TARGET_VERSION
-} from "@/lib/openclaw/versions";
 import type {
   MissionControlSnapshot,
   OpenClawModelOnboardingPhase,
@@ -702,7 +699,7 @@ export function resolveOnboardingAction(
   if (!cliInstalled) {
     return {
       label: "Install OpenClaw",
-      description: `Install OpenClaw v${OPENCLAW_INSTALL_TARGET_VERSION} and get AgentOS ready.`
+      description: "Review the official stable OpenClaw release and prepare AgentOS."
     };
   }
 

@@ -252,22 +252,20 @@ test("failed post-update verification keeps the target installed by default", ()
   assert.match(routeSource, /if \(smokeTest\.status === "failed"\)/);
   assert.match(routeSource, /if \(certifiedTarget \|\| updateRequest\.rollbackPolicy === "manual"\) \{/);
   assert.match(routeSource, /rollbackToCertifiedBaseline:\s*"not-run"/);
-  assert.match(routeSource, /compareVersionStrings\(currentVersion, rollbackVersion\) === 0/);
+  assert.match(routeSource, /currentVersion === rollbackVersion/);
   assert.match(routeSource, /restoreOpenClawRollbackConfigSnapshot\(rollbackSnapshot\)/);
   assert.doesNotMatch(routeSource, /manual rollback was selected/);
 });
 
-test("failed automatic rollback exposes a restore command for the rollback snapshot", () => {
+test("configuration recovery requires an exact version and leaves executable rollback to OpenClaw", () => {
   const routeSource = readFileSync(path.join(process.cwd(), "app/api/update/route.ts"), "utf8");
 
   assert.match(routeSource, /function buildOpenClawRollbackManualCommand/);
   assert.match(routeSource, /parseOpenClawVersion/);
   assert.match(routeSource, /function normalizeOpenClawCommandVersionOutput/);
   assert.match(routeSource, /this command is running\\s\+v\?/);
-  assert.match(routeSource, /const restoringToOlderVersion = Boolean/);
-  assert.match(routeSource, /compareVersionStrings\(currentVersion, rollbackVersion\) > 0/);
-  assert.match(routeSource, /const preRestore = await restoreOpenClawRollbackConfigSnapshot\(rollbackSnapshot\)/);
-  assert.match(routeSource, /buildOpenClawDowngradeConfigBlockerManualCommand\(\s*formatOpenClawCommand\(openClawBin, \[\]\),\s*rollbackSnapshot\.version\s*\)/);
+  assert.match(routeSource, /Only same-version configuration recovery/);
+  assert.doesNotMatch(routeSource, /runRecoveryCommand\(openClawBin, buildOpenClawUpdateArgs\(rollbackSnapshot.version\), send/);
   assert.match(routeSource, /recoveryCommand: rollback\.ok \? undefined : buildOpenClawRollbackManualCommand\(openClawBin, rollbackSnapshot\)/);
   assert.match(routeSource, /manualCommand: rollback\.ok \? undefined : buildOpenClawRollbackManualCommand\(openClawBin, rollbackSnapshot\)/);
   assert.match(routeSource, /"gateway", "install", "--force"/);

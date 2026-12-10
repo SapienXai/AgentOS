@@ -680,3 +680,26 @@ test("fresh same-channel CLI discovery remains visible without authorizing runti
   assert.equal(resolveNormalOpenClawUpdatePolicy({snapshot: {...snapshot, identity: {...snapshot.identity, updateAuthorized: false}}, agentOsVersion: "0.9.0"}).canRunNormalUpdate, false);
   assert.equal(resolveNormalOpenClawUpdatePolicy({snapshot: {...snapshot, update: {...snapshot.update, channelTargetVerified: false}}, agentOsVersion: "0.9.0"}).canRunNormalUpdate, false);
 });
+
+test("an explicitly reviewed official package can use the local updater without AgentOS promotion", () => {
+  const version = "2026.12.7";
+  const snapshot = policySnapshot(policyUpdate(version));
+  const evidence = {
+    version, status: "review-required" as const, fingerprint: "a".repeat(64),
+    reason: "Verified official package needs owner review.", releaseUrl: "https://example.com",
+    highlights: "", assessedAt: new Date().toISOString(), comparison: "unavailable" as const,
+    added: null, fixed: null, remaining: null, affectedPackages: []
+  };
+  const policy = resolveNormalOpenClawUpdatePolicy({
+    snapshot, agentOsVersion: "0.11.1", ownerReview: evidence, localOwnerExecution: true
+  });
+  assert.equal(policy.agentOsDecision?.status, "blocked");
+  assert.equal(policy.productUpdate.action, "update-openclaw");
+  assert.equal(policy.requiresInformedConfirmation, true);
+  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true }).allowed, false);
+  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: false, unverifiedAcknowledged: true }).allowed, false);
+  assert.equal(guardNormalOpenClawUpdate({ policy, confirmationMatches: true, unverifiedAcknowledged: true }).allowed, true);
+  assert.equal(resolveNormalOpenClawUpdatePolicy({
+    snapshot, agentOsVersion: "0.11.1", ownerReview: evidence, localOwnerExecution: false
+  }).canRunNormalUpdate, false);
+});

@@ -133,6 +133,8 @@ export type NativeDoctorConfirmation = {
   connectionGeneration: number | null;
   currentVersion: string | null;
   effectiveChannel: string | null;
+  selectedVersion?: string;
+  reviewFingerprint?: string;
   availableVersion: string | null;
   updateReadStatus: NativeReadStatus;
   updateStatus: NativeUpdateStatus;
@@ -470,7 +472,7 @@ export async function executeNativeDoctorMutation(
 
 export function buildNativeDoctorConfirmation(
   snapshot: NativeDoctorSnapshot,
-  compatibility?: { agentOsVersion: string; decision: OpenClawUpdateDecision | null }
+  compatibility?: { agentOsVersion: string; decision: OpenClawUpdateDecision | null; selectedVersion?: string; reviewFingerprint?: string }
 ): NativeDoctorConfirmation {
   return {
     challengeId: null,
@@ -479,7 +481,9 @@ export function buildNativeDoctorConfirmation(
     connectionGeneration: snapshot.identity.connectionGeneration,
     currentVersion: normalizeVersion(snapshot.update.currentVersion || snapshot.status.runtimeVersion || snapshot.status.version),
     effectiveChannel: snapshot.update.effectiveChannel,
-    availableVersion: snapshot.update.latestVersion,
+    availableVersion: compatibility?.selectedVersion ?? snapshot.update.latestVersion,
+    selectedVersion: compatibility?.selectedVersion,
+    reviewFingerprint: compatibility?.reviewFingerprint,
     updateReadStatus: snapshot.update.readStatus,
     updateStatus: snapshot.update.status,
     updateAvailable: snapshot.update.updateAvailable,
@@ -876,6 +880,8 @@ export function confirmationMatches(
     expected.currentVersion === actual.currentVersion &&
     expected.effectiveChannel === actual.effectiveChannel &&
     expected.availableVersion === actual.availableVersion &&
+    expected.selectedVersion === actual.selectedVersion &&
+    expected.reviewFingerprint === actual.reviewFingerprint &&
     expected.updateReadStatus === actual.updateReadStatus &&
     expected.updateStatus === actual.updateStatus &&
     expected.updateAvailable === actual.updateAvailable &&

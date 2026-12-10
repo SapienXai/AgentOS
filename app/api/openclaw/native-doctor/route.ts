@@ -10,12 +10,16 @@ import {
   executeNativeDoctorMutation,
   getNativeDoctorSnapshot,
   issueNativeUpdateConfirmation,
+  normalizeNativeUpdateRunOutcome,
   reconcileNativeDoctorMutation
 } from "@/lib/openclaw/application/native-doctor-service";
+import { runOwnerOpenClawUpdate } from "@/lib/openclaw/application/owner-runtime-review";
+import { isOwnerRuntimeVersion } from "@/lib/openclaw/upstream/release-discovery";
+import { getOpenClawLifecycleService } from "@/lib/openclaw/lifecycle/service";
 import { getNormalOpenClawUpdatePolicy } from "@/lib/openclaw/application/normal-update-policy-service";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import {
-  canAgentOsActorUseProductPermission,
+  requireOwnerProductPermission,
   requireAgentOsProductPermission
 } from "@/lib/security/agentos-product-authorization";
 import { recordAgentOsAuditEvent } from "@/lib/security/agentos-audit";
@@ -34,6 +38,8 @@ const confirmationSchema = z.object({
   currentVersion: z.string().nullable(),
   effectiveChannel: z.string().nullable(),
   availableVersion: z.string().nullable(),
+  selectedVersion: z.string().refine(isOwnerRuntimeVersion).optional(),
+  reviewFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   updateReadStatus: z.enum(["available", "unavailable", "forbidden", "unknown"]),
   updateStatus: z.enum(["available", "current", "unavailable", "unknown"]),
   updateAvailable: z.boolean().nullable(),
@@ -94,19 +100,27 @@ export async function GET(request: Request) {
   const permission = await requireAgentOsProductPermission(request, "runtime.use");
   if ("response" in permission) return permission.response;
 
-  const probe = new URL(request.url).searchParams.get("probe") === "1";
+  const query = new URL(request.url).searchParams;
+  const probe = query.get("probe") === "1";
+  const selected = query.get("target");
+  const canManageUpdates = requireOwnerProductPermission(permission.actor, "updates.manage");
+  if (selected !== null && (!canManageUpdates || !isOwnerRuntimeVersion(selected))) {
+    return NextResponse.json({ error: "An owner must choose an exact official OpenClaw release." }, { status: canManageUpdates ? 400 : 403 });
+  }
   const snapshot = await getNativeDoctorSnapshot(probe ? { probe: true, refreshCheckout: true } : {});
-  const policy = await getNormalOpenClawUpdatePolicy(snapshot);
+  const policy = await getNormalOpenClawUpdatePolicy(snapshot, { refreshReview: probe && canManageUpdates, targetVersion: selected ?? undefined });
   const confirmation = buildNativeDoctorConfirmation(snapshot, {
     agentOsVersion: policy.agentOsVersion,
-    decision: policy.agentOsDecision
+    decision: policy.agentOsDecision,
+    selectedVersion: policy.selectedVersion,
+    reviewFingerprint: policy.ownerReview?.fingerprint ?? undefined
   });
   return NextResponse.json(redactSecrets({
     snapshot,
-    confirmation: issueNativeUpdateConfirmation(confirmation, permission.actor.actorId),
+    confirmation: canManageUpdates ? issueNativeUpdateConfirmation(confirmation, permission.actor.actorId) : undefined,
     policy,
     permissions: {
-      canManageUpdates: canAgentOsActorUseProductPermission(permission.actor, "updates.manage")
+      canManageUpdates
     }
   }), {
     headers: { "Cache-Control": "no-store" }
@@ -125,6 +139,21 @@ export async function POST(request: Request) {
   const permission = await requireAgentOsProductPermission(request, permissionName);
   if ("response" in permission) return permission.response;
 
+  if (input.action.startsWith("update.") && !requireOwnerProductPermission(permission.actor, "updates.manage")) {
+    return NextResponse.json({ error: "Only the instance owner can manage this OpenClaw update." }, { status: 403 });
+  }
+
+  const selectedVersion = input.action === "update.run" ? input.confirmation.selectedVersion : undefined;
+  const policyFor = (snapshot: Awaited<ReturnType<typeof getNativeDoctorSnapshot>>) =>
+    getNormalOpenClawUpdatePolicy(snapshot, { targetVersion: selectedVersion });
+  const confirmFor = (snapshot: Awaited<ReturnType<typeof getNativeDoctorSnapshot>>, policy: Awaited<ReturnType<typeof policyFor>> | null) =>
+    buildNativeDoctorConfirmation(snapshot, policy ? {
+      agentOsVersion: policy.agentOsVersion,
+      decision: policy.agentOsDecision,
+      selectedVersion: policy.selectedVersion,
+      reviewFingerprint: policy.ownerReview?.fingerprint ?? undefined
+    } : undefined);
+
   let releaseUpdateAdmission: (() => void) | null = null;
   try {
     const adapter = getOpenClawAdapter();
@@ -133,14 +162,11 @@ export async function POST(request: Request) {
       ...(input.action.startsWith("update.") ? { refreshCheckout: true } : {})
     });
     let policy = input.action !== "gateway.suspend.status"
-      ? await getNormalOpenClawUpdatePolicy(current)
+      ? await policyFor(current)
       : null;
     let confirmationMatchesCurrent = input.action === "gateway.suspend.status"
       ? true
-      : confirmationMatches(input.confirmation, buildNativeDoctorConfirmation(current, policy ? {
-          agentOsVersion: policy.agentOsVersion,
-          decision: policy.agentOsDecision
-        } : undefined));
+      : confirmationMatches(input.confirmation, confirmFor(current, policy));
     const recordRejectedMutation = () => recordAgentOsAuditEvent({
       actor: permission.actor,
       operation: `openclaw.${input.action}`,
@@ -169,6 +195,25 @@ export async function POST(request: Request) {
     }
 
     if (input.action === "update.run") {
+      releaseUpdateAdmission = claimNativeUpdateRunAdmission();
+      if (!releaseUpdateAdmission) {
+        await recordRejectedMutation();
+        return NextResponse.json(
+          { error: "An OpenClaw native update request is already being reconciled. Refresh native status before trying again.", code: "UPDATE_ALREADY_RUNNING" },
+          { status: 409, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+      const currentConfirmation = confirmFor(current, policy);
+      if (!consumeNativeUpdateConfirmation(input.confirmation, permission.actor.actorId, currentConfirmation)) {
+        await recordRejectedMutation();
+        return NextResponse.json(
+          { error: "This OpenClaw update confirmation is expired, already used, or belongs to another account. Refresh status and confirm again.", code: "UPDATE_CONFIRMATION_STALE" },
+          { status: 409, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
+
+    if (input.action === "update.run") {
       const securityMigration = await reconcileAgentOsSessionSecurityDefaults({ adapter });
       if (securityMigration.status === "blocked-external-runtime" || securityMigration.status === "blocked-unsafe-policy") {
         return NextResponse.json(redactSecrets({
@@ -190,13 +235,10 @@ export async function POST(request: Request) {
       // Session-security preflight may update config. Read fresh runtime facts
       // and bind the final update call to the exact confirmation again.
       current = await getNativeDoctorSnapshot({ adapter, refreshCheckout: true });
-      policy = await getNormalOpenClawUpdatePolicy(current);
+      policy = await policyFor(current);
       confirmationMatchesCurrent = confirmationMatches(
         input.confirmation,
-        buildNativeDoctorConfirmation(current, {
-          agentOsVersion: policy.agentOsVersion,
-          decision: policy.agentOsDecision
-        })
+        confirmFor(current, policy)
       );
       const freshGate = guardNormalOpenClawUpdate({
         policy,
@@ -257,50 +299,43 @@ export async function POST(request: Request) {
       );
     }
 
-    if (input.action === "update.run") {
-      releaseUpdateAdmission = claimNativeUpdateRunAdmission();
-      if (!releaseUpdateAdmission) {
-        await recordRejectedMutation();
-        return NextResponse.json(
-          { error: "An OpenClaw native update request is already being reconciled. Refresh native status before trying again.", code: "UPDATE_ALREADY_RUNNING" },
-          { status: 409, headers: { "Cache-Control": "no-store" } }
-        );
-      }
-      const currentConfirmation = buildNativeDoctorConfirmation(current, policy ? {
-        agentOsVersion: policy.agentOsVersion,
-        decision: policy.agentOsDecision
-      } : undefined);
-      if (!consumeNativeUpdateConfirmation(input.confirmation, permission.actor.actorId, currentConfirmation)) {
-        await recordRejectedMutation();
-        return NextResponse.json(
-          { error: "This OpenClaw update confirmation is expired, already used, or belongs to another account. Refresh status and confirm again.", code: "UPDATE_CONFIRMATION_STALE" },
-          { status: 409, headers: { "Cache-Control": "no-store" } }
-        );
-      }
+    const review = policy?.ownerReview;
+    const reviewedVersion = review?.version;
+    const reviewedFingerprint = review?.fingerprint;
+    const sourceVersion = policy?.currentVersion;
+    const runtime = input.action === "update.run" ? await getOpenClawLifecycleService().getStatus() : null;
+    if (input.action === "update.run" && (!reviewedVersion || !reviewedFingerprint || !sourceVersion || !runtime)) {
+      return NextResponse.json({ error: "Review the exact package and verified local Gateway before updating." }, { status: 409 });
     }
-
-    const mutation = await executeNativeDoctorMutation(
-      input.action === "update.run"
-        ? { action: input.action, input: input.note === undefined ? undefined : { note: input.note } }
-        : input.action === "update.hold"
-          ? { action: input.action }
-          : input.action === "gateway.restart.request"
-            ? { action: input.action, input: { reason: input.reason, skipDeferral: false } }
-            : input.action === "gateway.suspend.prepare"
-              ? {
-                  action: input.action,
-                  input: {
-                    requestId: input.requestId,
-                    ...(input.terminalPolicy ? { terminalPolicy: input.terminalPolicy } : {}),
-                    ...(input.drain === undefined ? {} : { drain: input.drain })
-                  }
-                }
-              : input.action === "gateway.suspend.status"
-                ? { action: input.action, input: { suspensionId: input.suspensionId } }
-                : { action: input.action, input: { suspensionId: input.suspensionId } }
-    );
+    const mutation = await (async () => {
+      if (input.action === "update.run") {
+        if (!runtime || !reviewedVersion || !reviewedFingerprint || !sourceVersion) {
+          throw new Error("Review the exact package and verified local Gateway before updating.");
+        }
+        const nativeResult = await runOwnerOpenClawUpdate({
+          runtime, version: reviewedVersion, fingerprint: reviewedFingerprint, fromVersion: sourceVersion,
+          verifyCurrent: async () => {
+            const fresh = await getNativeDoctorSnapshot({ adapter });
+            const freshPolicy = await policyFor(fresh);
+            return freshPolicy.canRunNormalUpdate && confirmationMatches(input.confirmation, confirmFor(fresh, freshPolicy));
+          }
+        });
+        return normalizeNativeUpdateRunOutcome({ result: nativeResult });
+      }
+      if (input.action === "update.hold") return executeNativeDoctorMutation({ action: input.action });
+      if (input.action === "gateway.restart.request") return executeNativeDoctorMutation({
+        action: input.action, input: { reason: input.reason, skipDeferral: false }
+      });
+      if (input.action === "gateway.suspend.prepare") return executeNativeDoctorMutation({
+        action: input.action,
+        input: { requestId: input.requestId, terminalPolicy: input.terminalPolicy, drain: input.drain }
+      });
+      return executeNativeDoctorMutation({ action: input.action, input: { suspensionId: input.suspensionId } });
+    })();
     const result = input.action === "gateway.restart.request" || input.action === "update.run"
-      ? await reconcileNativeDoctorMutation(mutation, { before: current, adapter })
+      ? await reconcileNativeDoctorMutation(mutation, { before: reviewedVersion && input.action === "update.run"
+          ? { ...current, update: { ...current.update, latestVersion: reviewedVersion, updateAvailable: true } }
+          : current, adapter })
       : mutation;
 
     await recordAgentOsAuditEvent({

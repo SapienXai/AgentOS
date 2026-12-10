@@ -1,4 +1,5 @@
-import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
+import type { OwnerRuntimeReview } from "@/lib/openclaw/application/owner-runtime-review";
+import { compareOpenClawReleaseVersions, isOwnerRuntimeVersion } from "@/lib/openclaw/upstream/release-discovery";
 import type { NativeDoctorSnapshot } from "@/lib/openclaw/application/native-doctor-service";
 import {
   LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST,
@@ -57,6 +58,9 @@ export type NormalOpenClawUpdatePolicy = {
   state: NativeUpdateUserState;
   productUpdate: OpenClawProductUpdateProjection;
   canRunNormalUpdate: boolean;
+  ownerReview?: OwnerRuntimeReview;
+  selectedVersion?: string;
+  recommendedVersion?: string;
   requiresInformedConfirmation: boolean;
   canHoldUpdate: boolean;
   reason: string;
@@ -136,10 +140,13 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
   };
   agentOsVersion: string;
   manifest?: OpenClawCompatibilityManifest;
+  ownerReview?: OwnerRuntimeReview;
+  selectedVersion?: string;
+  localOwnerExecution?: boolean;
 }): NormalOpenClawUpdatePolicy {
   const manifest = input.manifest ?? LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST;
   const currentVersion = normalizeVersion(input.snapshot.update.currentVersion || input.snapshot.status.runtimeVersion || input.snapshot.status.version);
-  const nativeAvailableVersion = normalizeVersion(input.snapshot.update.latestVersion);
+  const nativeAvailableVersion = input.selectedVersion ?? normalizeVersion(input.snapshot.update.latestVersion);
   const discoveredAvailableVersion = normalizeVersion(input.snapshot.update.discoveredAvailableVersion);
   const availableVersion = nativeAvailableVersion || discoveredAvailableVersion;
   const availabilitySource = input.snapshot.update.channelTargetVerified === true
@@ -154,16 +161,23 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
   const agentOsDecision = decisionVersion
     ? resolveOpenClawUpdateDecision({ manifest, agentOsVersion: input.agentOsVersion, targetVersion: decisionVersion, mode: "recommended" })
     : null;
-  const state = resolveNativeUpdateUserState({ update: input.snapshot.update, agentOsDecision });
+  const review = input.ownerReview?.version === availableVersion ? input.ownerReview : undefined;
+  const nativeState = resolveNativeUpdateUserState({ update: input.snapshot.update, agentOsDecision });
+  const reviewReady = review?.status === "recommended" || review?.status === "review-required";
+  const available = input.snapshot.update.status === "available" || Boolean(input.selectedVersion && input.snapshot.update.status === "current");
+  const state = available && nativeState !== "running" && nativeState !== "held" && review?.status === "blocked"
+    ? "blocked" : available && nativeState !== "running" && nativeState !== "held" && reviewReady
+      ? review.status === "recommended" ? "available-certified" : "available-uncertified"
+      : nativeState;
   const stableChannel = effectiveChannel === "stable" || effectiveChannel === "extended-stable";
-  const currentIsStableVersion = isStableOpenClawVersion(currentVersion);
-  const targetIsStableVersion = isStableOpenClawVersion(nativeAvailableVersion);
+  const currentVersionSupported = isOwnerRuntimeVersion(currentVersion);
+  const targetVersionSupported = isStableOpenClawVersion(nativeAvailableVersion) || Boolean(input.selectedVersion && reviewReady);
   const nativeIdentityAvailable = Boolean(
     input.snapshot.identity.connectionId &&
     input.snapshot.identity.connectionGeneration !== null
   );
   const targetAdvancesRuntime = Boolean(
-    currentVersion && nativeAvailableVersion && compareVersionStrings(nativeAvailableVersion, currentVersion) > 0
+    currentVersion && nativeAvailableVersion && compareOpenClawReleaseVersions(nativeAvailableVersion, currentVersion) > 0
   );
   const nativeAuthorizationAvailable = input.snapshot.identity.updateAuthorized === true;
   const nativePreflightAvailable = input.snapshot.runtime.status === "healthy" &&
@@ -172,25 +186,21 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
     input.snapshot.config.valid === true &&
     input.snapshot.config.application === "applied" &&
     input.snapshot.recovery.status === "healthy";
-  // Gateway update.run resolves a mutable channel and cannot bind an audited artifact.
-  const promotionBlocker = nativeAvailableVersion
-    ? openClawRuntimePromotionBlocker({ version: nativeAvailableVersion, manifest })
-    : null;
-  const canRunNormalUpdate = state === "available-certified" &&
+  const promotionBlocker = !input.localOwnerExecution && reviewReady
+    ? "This Gateway is managed outside the supported local npm service. Update it at its host."
+    : input.selectedVersion && !targetAdvancesRuntime
+      ? "This release is not newer than the running Gateway. Use the native recovery workflow for a verified downgrade."
+      : agentOsDecision?.status === "blocked" && !review?.assessedAt ? agentOsDecision.reason
+      : review?.reason ?? "Review the exact OpenClaw package before installing.";
+  const canRunNormalUpdate = (state === "available-certified" || state === "available-uncertified") &&
+    available && reviewReady && Boolean(review.fingerprint) && input.localOwnerExecution === true &&
     input.snapshot.update.readStatus === "available" &&
-    input.snapshot.update.status === "available" &&
-    input.snapshot.update.updateAvailable === true &&
-    (availabilitySource === "native-gateway" || input.snapshot.update.channelTargetVerified === true) &&
-    (!input.snapshot.update.channelDiscoveryRequired || input.snapshot.update.channelTargetVerified === true) &&
-    Boolean(nativeAvailableVersion) &&
-    stableChannel &&
-    currentIsStableVersion &&
-    targetIsStableVersion &&
-    targetAdvancesRuntime &&
-    nativeAuthorizationAvailable &&
-    nativeIdentityAvailable &&
-    nativePreflightAvailable &&
-    !promotionBlocker;
+    (Boolean(input.selectedVersion) || (input.snapshot.update.updateAvailable === true &&
+      (!input.snapshot.update.channelDiscoveryRequired || input.snapshot.update.channelTargetVerified === true) &&
+      (availabilitySource === "native-gateway" || input.snapshot.update.channelTargetVerified === true))) &&
+    (stableChannel || Boolean(input.selectedVersion)) && currentVersionSupported && targetVersionSupported && targetAdvancesRuntime &&
+    nativeAuthorizationAvailable && nativeIdentityAvailable && nativePreflightAvailable &&
+    !agentOsDecision?.requiresAgentOsUpdate;
   const projection = {
     nativeState: state,
     currentVersion,
@@ -199,10 +209,12 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
     agentOsDecision,
     normalNativeUpdateEligible: canRunNormalUpdate
   };
-  const productUpdate = promotionBlocker && input.snapshot.update.status === "available" &&
-    !agentOsDecision?.requiresAgentOsUpdate
-    ? buildProductUpdateProjection(projection, "blocked", "view-compatibility", promotionBlocker)
-    : resolveOpenClawProductUpdateState(projection);
+  const productUpdate = canRunNormalUpdate
+    ? buildProductUpdateProjection(projection, state === "available-certified" ? "available-certified" : "available-uncertified", "update-openclaw", review.reason)
+    : available && nativeAvailableVersion && state !== "running" && state !== "held" && !agentOsDecision?.requiresAgentOsUpdate
+      ? buildProductUpdateProjection(projection, state === "blocked" || reviewReady || !review ? "blocked" : "available-uncertified",
+        "view-compatibility", promotionBlocker)
+      : resolveOpenClawProductUpdateState(projection);
 
   return {
     agentOsVersion: normalizeVersion(input.agentOsVersion) ?? input.agentOsVersion,
@@ -216,7 +228,10 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
     state,
     productUpdate,
     canRunNormalUpdate,
-    requiresInformedConfirmation: false,
+    requiresInformedConfirmation: canRunNormalUpdate && review.status === "review-required",
+    ownerReview: review,
+    selectedVersion: input.selectedVersion,
+    recommendedVersion: manifest.recommendedVersion,
     canHoldUpdate: canHoldNativeUpdate(input.snapshot.update),
     reason: normalUpdatePolicyReason({
       state,
@@ -227,8 +242,8 @@ export function resolveNormalOpenClawUpdatePolicy(input: {
       nativeIdentityAvailable,
       nativePreflightAvailable,
       stableChannel,
-      targetIsStableVersion,
-      currentIsStableVersion,
+      targetVersionSupported,
+      currentVersionSupported,
       targetAdvancesRuntime,
       availabilitySource,
       promotionBlocker
@@ -250,12 +265,12 @@ export function guardNormalOpenClawUpdate(input: {
   if (input.policy.state === "unavailable" || input.policy.state === "unknown") return { allowed: false, code: "NATIVE_UPDATE_STATUS_UNAVAILABLE", status: input.policy.state === "unavailable" ? 403 : 503, error: input.policy.reason };
   if (input.policy.state === "up-to-date" || input.policy.state === "held") return { allowed: false, code: "NATIVE_UPDATE_NOT_AVAILABLE", status: 409, error: input.policy.reason };
   if (!input.policy.nativeAvailableVersion || !input.policy.agentOsDecision) return { allowed: false, code: "NATIVE_UPDATE_TARGET_UNKNOWN", status: 409, error: "OpenClaw reported an update, but the exact available target could not be verified. Refresh before retrying." };
-  if (input.policy.agentOsDecision.status === "blocked") return { allowed: false, code: "UPDATE_POLICY_BLOCKED", status: 409, error: input.policy.agentOsDecision.reason };
+  if (input.policy.agentOsDecision.status === "blocked" && !input.policy.canRunNormalUpdate) return { allowed: false, code: "UPDATE_POLICY_BLOCKED", status: 409, error: input.policy.agentOsDecision.reason };
   if (input.policy.agentOsDecision.requiresAgentOsUpdate) return { allowed: false, code: "UPDATE_POLICY_BLOCKED", status: 409, error: input.policy.agentOsDecision.reason };
-  if (!input.policy.nativeAvailableVersion || !isStableOpenClawVersion(input.policy.nativeAvailableVersion)) return { allowed: false, code: "UPDATE_TARGET_INVALID", status: 409, error: "The native target is not a valid stable OpenClaw release." };
-  if (input.policy.effectiveChannel !== "stable" && input.policy.effectiveChannel !== "extended-stable") return { allowed: false, code: "UPDATE_CHANNEL_UNSUPPORTED", status: 409, error: "Normal updates are available only when OpenClaw reports a stable update channel." };
+  if (!input.policy.nativeAvailableVersion || (!isStableOpenClawVersion(input.policy.nativeAvailableVersion) && !input.policy.selectedVersion)) return { allowed: false, code: "UPDATE_TARGET_INVALID", status: 409, error: "The native target is not a valid stable OpenClaw release." };
+  if (!input.policy.selectedVersion && input.policy.effectiveChannel !== "stable" && input.policy.effectiveChannel !== "extended-stable") return { allowed: false, code: "UPDATE_CHANNEL_UNSUPPORTED", status: 409, error: "Normal updates are available only when OpenClaw reports a stable update channel." };
   if (!input.policy.canRunNormalUpdate) {
-    if (!input.policy.nativeAvailableVersion || !input.policy.currentVersion || compareVersionStrings(input.policy.nativeAvailableVersion, input.policy.currentVersion) <= 0) {
+    if (!input.policy.nativeAvailableVersion || !input.policy.currentVersion || compareOpenClawReleaseVersions(input.policy.nativeAvailableVersion, input.policy.currentVersion) <= 0) {
       return { allowed: false, code: "UPDATE_TARGET_INVALID", status: 409, error: "The native target is not newer than the installed OpenClaw version." };
     }
     if (!input.policy.nativeAuthorizationAvailable) return { allowed: false, code: "NATIVE_UPDATE_AUTHORIZATION_REQUIRED", status: 403, error: "OpenClaw did not confirm operator admin access for update.run." };
@@ -263,6 +278,7 @@ export function guardNormalOpenClawUpdate(input: {
     if (!input.policy.nativePreflightAvailable) return { allowed: false, code: "UPDATE_PREFLIGHT_UNAVAILABLE", status: 503, error: "OpenClaw health, configuration, or recovery state must be available and healthy before updating." };
     return { allowed: false, code: "UPDATE_POLICY_BLOCKED", status: 409, error: input.policy.reason };
   }
+  if (input.policy.requiresInformedConfirmation && !input.unverifiedAcknowledged) return { allowed: false, code: "UPDATE_CONFIRMATION_REQUIRED", status: 409, error: "Review this exact OpenClaw release before updating." };
   return { allowed: true };
 }
 
@@ -298,8 +314,8 @@ function normalUpdatePolicyReason(input: {
   nativeIdentityAvailable: boolean;
   nativePreflightAvailable: boolean;
   stableChannel: boolean;
-  targetIsStableVersion: boolean;
-  currentIsStableVersion: boolean;
+  targetVersionSupported: boolean;
+  currentVersionSupported: boolean;
   targetAdvancesRuntime: boolean;
   availabilitySource: OpenClawProductUpdateAvailabilitySource;
   promotionBlocker: string | null;
@@ -315,7 +331,7 @@ function normalUpdatePolicyReason(input: {
   if (input.decision?.requiresAgentOsUpdate) return input.decision.reason;
   if (input.availabilitySource !== "native-gateway" && input.update.channelTargetVerified !== true) return "The connected Gateway did not expose the exact native update target.";
   if (!input.stableChannel) return "The active OpenClaw channel is not a stable update channel.";
-  if (!input.targetIsStableVersion || !input.currentIsStableVersion || !input.targetAdvancesRuntime) return "The installed version or exact update target is not a valid forward stable version transition.";
+  if (!input.targetVersionSupported || !input.currentVersionSupported || !input.targetAdvancesRuntime) return "Choose a supported OpenClaw release newer than the running Gateway.";
   if (!input.nativeAuthorizationAvailable) return "OpenClaw operator admin authorization for update.run could not be verified.";
   if (!input.nativeIdentityAvailable) return "Gateway connection ID and reconnect generation cannot be bound to this update.";
   if (!input.nativePreflightAvailable) return "OpenClaw health, configuration, or recovery state is not ready for an update.";

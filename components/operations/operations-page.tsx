@@ -143,6 +143,7 @@ export function OperationsPage({
         if (page === "updates") {
           return (
             <UpdatesPageContent
+              surfaceTheme={context.surfaceTheme}
               snapshot={context.rootSnapshot}
               refresh={context.refresh}
             />

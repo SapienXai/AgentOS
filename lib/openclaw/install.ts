@@ -94,6 +94,15 @@ export function buildOpenClawSpawnEnv(env: NodeJS.ProcessEnv = process.env) {
   };
 }
 
+export function buildVerifiedOpenClawNpmEnv(npmConfig: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const allowed = /^(path|home|user|username|userprofile|appdata|localappdata|programfiles|programdata|systemroot|comspec|windir|tmp|temp|tmpdir|lang|lc_.*|openclaw_state_dir|openclaw_config_path|openclaw_profile)$/i;
+  return {
+    ...Object.fromEntries(Object.entries(env).filter(([key]) => allowed.test(key))),
+    NODE_ENV: "production",
+    NPM_CONFIG_USERCONFIG: npmConfig
+  };
+}
+
 export async function repairOpenClawWindowsNpmShims(options: {
   npmBinDir?: string;
   platform?: NodeJS.Platform;
@@ -132,12 +141,14 @@ export async function repairOpenClawWindowsNpmShims(options: {
   return (await pathExists(commandPath)) ? commandPath : null;
 }
 
-export function getOpenClawInstallCommand() {
+export function getOpenClawInstallCommand(version: string = OPENCLAW_INSTALL_TARGET_VERSION) {
+  if (!/^\d{4}\.\d{1,2}\.\d{1,2}$/.test(version)) throw new Error("Choose an exact stable OpenClaw package.");
+
   if (process.platform === "win32") {
-    return `& ([scriptblock]::Create((iwr -useb ${OPENCLAW_INSTALL_POWERSHELL_URL}))) -Tag ${OPENCLAW_INSTALL_TARGET_VERSION} -NoOnboard`;
+    return `& ([scriptblock]::Create((iwr -useb ${OPENCLAW_INSTALL_POWERSHELL_URL}))) -Tag ${version} -NoOnboard`;
   }
 
-  return `set -euo pipefail; curl -fsSL --proto '=https' --tlsv1.2 ${OPENCLAW_INSTALL_CLI_URL} | bash -s -- --prefix "$HOME/.openclaw" --version ${OPENCLAW_INSTALL_TARGET_VERSION} --no-onboard`;
+  return `set -euo pipefail; curl -fsSL --proto '=https' --tlsv1.2 ${OPENCLAW_INSTALL_CLI_URL} | bash -s -- --prefix "$HOME/.openclaw" --version ${version} --no-onboard`;
 }
 
 export async function ensureOpenClawLocalBinOnPath(

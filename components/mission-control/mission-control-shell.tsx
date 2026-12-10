@@ -483,6 +483,7 @@ export function MissionControlShell({
   const [updateTargetVersion, setUpdateTargetVersion] = useState<string | null>(null);
   const [updateMode, setUpdateMode] = useState<"recommended" | "candidate" | "advanced">("recommended");
   const [onboardingRunState, setOnboardingRunState] = useState<OperationRunState>("idle");
+  const installReviewRef = useRef<{ confirmation: string; version: string; expires: number } | null>(null);
   const [onboardingPhase, setOnboardingPhase] = useState<OpenClawOnboardingPhase | null>(null);
   const [onboardingStatusMessage, setOnboardingStatusMessage] = useState<string | null>(null);
   const [onboardingResultMessage, setOnboardingResultMessage] = useState<string | null>(null);
@@ -2391,13 +2392,41 @@ export function MissionControlShell({
     }
 
     try {
+      let installConfirmation: string | undefined;
+      if (setupIntent === "install") {
+        const ready = installReviewRef.current;
+        installReviewRef.current = null;
+        if (!ready || ready.expires <= Date.now()) {
+          setOnboardingStatusMessage("Reviewing the official stable OpenClaw package…");
+          const preflight = await fetch("/api/onboarding", { cache: "no-store" });
+          const result = await preflight.json() as {
+            error?: string; confirmation?: string; review?: { version: string; reason: string }
+          };
+          if (!preflight.ok || !result.review) throw new Error(result.error || "OpenClaw release review is unavailable.");
+          setOnboardingStatusMessage(null);
+          if (!result.confirmation) {
+            setOnboardingRunState("error");
+            setOnboardingResultMessage(result.review.reason);
+            setOnboardingDocsUrl("https://docs.openclaw.ai/install");
+            return;
+          }
+          installReviewRef.current = {
+            confirmation: result.confirmation, version: result.review.version, expires: Date.now() + 90_000
+          };
+          setOnboardingRunState("idle");
+          setOnboardingResultMessage(`OpenClaw v${result.review.version}. ${result.review.reason} Choose Install OpenClaw again to confirm.`);
+          return;
+        }
+        installConfirmation = ready.confirmation;
+      }
       const response = await fetch("/api/onboarding", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          intent: setupIntent
+          intent: setupIntent,
+          installConfirmation
         })
       });
 

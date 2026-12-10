@@ -81,6 +81,11 @@ export function isStableOpenClawRelease(value: unknown) {
   return Boolean(parsed && !parsed.prerelease);
 }
 
+export function isOwnerRuntimeVersion(value: string | null | undefined): value is string {
+  const parsed = parseOpenClawReleaseVersion(value);
+  return parsed !== null && parsed.version === value && (parsed.suffix === null || /^beta(?:\.\d+)?$/.test(parsed.suffix));
+}
+
 export function compareOpenClawReleaseVersions(left: string, right: string) {
   const leftParsed = parseOpenClawReleaseVersion(left);
   const rightParsed = parseOpenClawReleaseVersion(right);

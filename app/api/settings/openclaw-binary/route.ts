@@ -1,4 +1,4 @@
-import { openClawRuntimePromotionBlocker } from "@/lib/openclaw/upstream/runtime-eligibility";
+import { realpath } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import path from "node:path";
 import { z } from "zod";
@@ -11,9 +11,9 @@ import {
   writeOpenClawBinarySelection
 } from "@/lib/openclaw/binary-selection";
 import { getOpenClawLocalPrefixBinPath } from "@/lib/openclaw/install";
-import { resetOpenClawBinCache } from "@/lib/openclaw/cli";
+import { resetOpenClawBinCache, resolveOpenClawBin } from "@/lib/openclaw/cli";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
-import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
+import { requireAgentOsProductPermission, requireOwnerProductPermission } from "@/lib/security/agentos-product-authorization";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +34,9 @@ const openClawBinarySelectionSchema = z.discriminatedUnion("mode", [
   })
 ]);
 
-export async function GET() {
+export async function GET(request: Request) {
+  const permission = await requireAgentOsProductPermission(request, "gateway.manage");
+  if ("response" in permission) return permission.response;
   const selection = await readOpenClawBinarySelection();
 
   return NextResponse.json({
@@ -45,16 +47,23 @@ export async function GET() {
 export async function PATCH(request: Request) {
   const permission = await requireAgentOsProductPermission(request, "gateway.manage");
   if ("response" in permission) return permission.response;
+  if (!requireOwnerProductPermission(permission.actor, "gateway.manage")) {
+    return NextResponse.json({ error: "Only the instance owner can select the local OpenClaw executable." }, { status: 403 });
+  }
   try {
     const input = openClawBinarySelectionSchema.parse(await request.json());
     const nextSelection = await resolveSelection(input);
 
     const currentSelection = await readOpenClawBinarySelection();
     if (currentSelection.mode !== nextSelection.mode || currentSelection.path !== nextSelection.path) {
-      // A local executable path does not identify a certified package or deployment artifact.
-      const error = openClawRuntimePromotionBlocker({ version: "" });
-      if (error) return NextResponse.json({ error }, { status: 409 });
-      await writeOpenClawBinarySelection(nextSelection);
+      const active = await resolveOpenClawBin();
+      const selected = nextSelection.path ? await realpath(nextSelection.path) : null;
+      if (await realpath(active) !== selected) {
+        return NextResponse.json({
+          error: "This path would switch executables. Update the active installation from Updates or manage a separate installation at its host."
+        }, { status: 409 });
+      }
+      await writeOpenClawBinarySelection({ ...nextSelection, path: selected, resolvedPath: selected });
     }
     resetOpenClawBinCache();
     clearMissionControlCaches();
