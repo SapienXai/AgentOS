@@ -603,6 +603,8 @@ function buildTestGatewayPayload(method: string, params: Record<string, unknown>
       return { plugins: [] };
     case "plugins.uiDescriptors":
       return { plugins: [], descriptors: [] };
+    case "plugins.catalog.browse":
+      return { items: [] };
     case "exec.approval.list":
       return { approvals: [], pending: [] };
     case "device.pair.list":
