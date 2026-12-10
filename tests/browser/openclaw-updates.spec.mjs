@@ -14,7 +14,8 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
   ]) {
     test(`Updates: ${browserName}, ${theme}, ${viewport.width}px`, async ({ baseURL }) => {
       const browser = await engine.launch();
-      const page = await browser.newPage({ viewport, colorScheme: theme });
+      const reducedMotion = viewport.width === 320 ? "reduce" : "no-preference";
+      const page = await browser.newPage({ viewport, colorScheme: theme, reducedMotion });
       try {
         await page.addInitScript((mode) => localStorage.setItem("mission-control-surface-theme", mode), theme);
         await new ChannelAcceptanceFixture({ scenario: "telegram-online" }).install(page);
@@ -22,6 +23,10 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         let unknown = false;
         let requested = null;
         let runState = null;
+        let completeUpdate;
+        const pendingUpdate = new Promise((resolve) => { completeUpdate = resolve; });
+        let completeReleaseCheck;
+        const pendingRelease = new Promise((resolve) => { completeReleaseCheck = resolve; });
         await page.route("**/api/openclaw/update-progress", async (route) => {
           const now = Date.now();
           const done = runState === "succeeded";
@@ -42,9 +47,11 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         await page.route("**/api/openclaw/native-doctor*", async (route) => {
           if (route.request().method() === "POST") {
             requested = route.request().postDataJSON();
+            await pendingUpdate;
             return route.fulfill({ status: 409, json: { error: "The reviewed package identity changed." } });
           }
           const selected = new URL(route.request().url()).searchParams.get("target");
+          if (selected === "2026.12.6") await pendingRelease;
           const target = selected ?? "2026.12.7";
           const state = allowed ? "available-uncertified" : unknown ? "unknown" : "blocked";
           const reason = allowed ? "Security advisories remain. Review the verified conditions." : unknown
@@ -54,7 +61,7 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
             policy: {
               state, canRunNormalUpdate: allowed, recommendedVersion: "2026.11.5",
               requiresInformedConfirmation: allowed, effectiveChannel: "stable",
-              reason,
+              reason, latestOfficialVersion: "2026.12.7",
               productUpdate: { state, currentVersion: "2026.12.4", availableVersion: target,
                 reason },
               ownerReview: { version: target, reason, security: "findings", assessedAt: new Date().toISOString(), advisoryCount: 1, highOrCriticalCount: 1,
@@ -82,38 +89,57 @@ for (const [browserName, engine] of [["chromium", chromium], ["webkit", webkit]]
         await page.getByRole("button", { name: "Check for updates" }).press("Enter");
         const review = page.getByRole("button", { name: "Review & Update" });
         await expect(review).toBeEnabled();
+        if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `available-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
         await review.click();
-        const dialog = page.getByRole("dialog");
-        await expect(dialog.getByRole("heading", { name: "Update OpenClaw to v2026.12.7?" })).toBeVisible();
-        await expect(dialog).toContainText("v2026.12.4 → v2026.12.7");
-        await expect(dialog).toContainText("including 1 high or critical");
-        await expect(dialog.getByRole("button", { name: "Update now" })).toBeDisabled();
+        const card = page.getByRole("region", { name: "OpenClaw updates" });
+        const reviewHeading = card.getByRole("heading", { name: "Review update" });
+        await expect(reviewHeading).toBeFocused();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(card).toContainText("v2026.12.4");
+        await expect(card).toContainText("v2026.12.7");
+        await expect(card).toContainText("including 1 high or critical");
+        await expect(card.getByRole("button", { name: "Update now" })).toBeDisabled();
         if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `review-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
         await page.keyboard.press("Escape");
-        await expect(dialog).toBeHidden();
+        await expect(reviewHeading).toBeHidden();
         await expect(review).toBeFocused();
         await review.click();
-        await dialog.getByRole("checkbox", { name: /I understand the security information/ }).check();
-        await dialog.getByRole("button", { name: "Update now" }).click();
+        await card.getByRole("checkbox", { name: /I understand the security information/ }).check();
+        await card.getByRole("button", { name: "Update now" }).click();
+        await expect(card.getByRole("heading", { name: "Preparing update" })).toBeVisible();
+        await expect(card.getByRole("list", { name: "Update stages" }).locator('[aria-current="step"]')).toHaveText("Prepare");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `prepare-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
+        completeUpdate();
         await expect(page.getByText("The reviewed package identity changed.")).toBeVisible();
         expect(requested).toMatchObject({ action: "update.run", unverifiedAcknowledged: true });
         await page.getByText("Details and recovery", { exact: true }).click();
         await expect(page.getByRole("link", { name: "OpenClaw recovery guide" })).toBeVisible();
         await page.getByText("AgentOS application", { exact: true }).click();
         await expect(page.getByText(/Running AgentOS v/)).toBeVisible();
-        await page.getByRole("button", { name: "Browse official versions" }).click();
+        await page.getByText("Other versions", { exact: true }).click();
         const releases = page.getByLabel("Release to review");
         await expect(releases.getByRole("option", { name: "v2026.12.9-beta.2" })).toHaveCount(0);
         await page.getByRole("checkbox", { name: "Include beta releases" }).check();
         await expect(releases.getByRole("option", { name: "v2026.12.9-beta.2" })).toHaveCount(1);
         await releases.selectOption("2026.12.6");
-        await expect(page.getByText("Selected official npm release")).toBeVisible();
-        await expect(page.locator("span").filter({ hasText: /^v2026\.12\.6$/ })).toBeVisible();
+        await expect(card.getByRole("heading", { name: "Checking for updates" })).toBeVisible();
+        await expect(card.locator("dd", { hasText: "v2026.12.6" })).toBeVisible();
+        await expect(card.getByRole("link", { name: "Release notes" })).toHaveAttribute("href", /v2026\.12\.6$/);
+        await expect(review).toHaveCount(0);
+        completeReleaseCheck();
+        await expect(review).toBeEnabled();
+        await expect(card.getByText("Selected release", { exact: true })).toBeVisible();
+        if (reducedMotion === "reduce") {
+          expect(await card.locator("dd", { hasText: "v2026.12.6" }).evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+        }
         await expect(page.getByText("Stable", { exact: true }).first()).toBeVisible();
 
         runState = "running";
         await page.reload();
-        await expect(page.getByRole("list", { name: "Update stages" }).locator('[aria-current="step"]')).toHaveText("Install");
+        await expect(card.getByRole("list", { name: "Update stages" }).locator('[aria-current="step"]')).toHaveText("Install");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, `install-${browserName}-${theme}-${viewport.width}.png`), animations: "disabled" });
         runState = "succeeded";
         await page.reload();
         await expect(page.getByRole("heading", { name: "You’re up to date" })).toBeVisible();

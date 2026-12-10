@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Check, ChevronDown, CircleAlert, Download, LoaderCircle, RefreshCw } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, CircleAlert, Download, ExternalLink, ListFilter, LoaderCircle, Package, RefreshCw, Settings2, ShieldCheck } from "lucide-react";
 
 import { AgentOsUpdateCard } from "./agentos-update-card";
 import { OpenClawUpdateProgressPanel } from "./openclaw-update-progress-panel";
 import { Button } from "@/components/ui/button";
-import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
-import type { AgentOsSurfaceTheme } from "@/components/ui/design-system";
+import styles from "./updates-card.module.css";
 import { useOpenClawUpdateProgress } from "@/hooks/use-openclaw-update-progress";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { NativeDoctorConfirmation, NativeDoctorSnapshot } from "@/lib/openclaw/application/native-doctor-service";
@@ -35,10 +34,12 @@ type MutationResponse = {
 };
 
 const attemptKey = "agentos:openclaw-update-attempt:v1";
+const disclosureSummary = cn(styles.summary, "flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-sm text-sm font-medium text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring");
+const disclosureChevron = cn(styles.chevron, "size-4 shrink-0 text-muted-foreground");
+const disclosureLink = cn(styles.link, "inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring");
 const recoveryUrl = "https://docs.openclaw.ai/install/updating/rollback-and-recovery";
 
-export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBuild }: {
-  surfaceTheme: AgentOsSurfaceTheme;
+export function UpdatesPageContent({ snapshot, refresh, agentOsBuild }: {
   snapshot: MissionControlSnapshot;
   refresh: () => Promise<void>;
   agentOsBuild?: { version: string; source: string | null };
@@ -60,10 +61,13 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   const [attempt, setAttempt] = useState<OpenClawUpdateAttempt | null>(null);
   const requestInFlight = useRef(false);
   const latestRead = useRef(0);
+  const checkingRelease = useRef(false);
   const latestVersionRead = useRef(0);
   const settledRun = useRef<string | null>(null);
   const updateButton = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLDetailsElement>(null);
+  const cardHeading = useRef<HTMLHeadingElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const appUpdateDetails = useRef<HTMLDetailsElement>(null);
   const tracking = useOpenClawUpdateProgress();
 
@@ -81,8 +85,12 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   }, []);
 
   const readStatus = useCallback(async (probe = false, selected = "") => {
+    if (!probe && checkingRelease.current) return;
     const read = ++latestRead.current;
-    if (probe) setChecking(true);
+    if (probe) {
+      checkingRelease.current = true;
+      setChecking(true);
+    }
     try {
       const query = new URLSearchParams();
       if (probe) query.set("probe", "1");
@@ -97,7 +105,10 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
     } catch {
       if (read === latestRead.current) setStatusError(true);
     } finally {
-      if (read === latestRead.current) setChecking(false);
+      if (read === latestRead.current) {
+        checkingRelease.current = false;
+        setChecking(false);
+      }
     }
   }, []);
 
@@ -159,9 +170,26 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   }, [activeRun, attempt, attemptRestored, failedRun, matchingRun, persistAttempt, progress, readStatus, refresh, submitting, verified]);
 
   const refreshStatus = () => {
+    if (checkingRelease.current) return;
     setMessage(null);
     void readStatus(true, version);
   };
+
+  const selectRelease = (target: string) => {
+    setVersion(target);
+    setMessage(null);
+    void readStatus(true, target);
+  };
+
+  const cancelReview = () => {
+    setConfirming(false);
+    setRiskAcknowledged(false);
+    requestAnimationFrame(() => updateButton.current?.focus());
+  };
+
+  useEffect(() => {
+    if (confirming) reviewHeading.current?.focus();
+  }, [confirming]);
 
   const loadVersions = async (beta: boolean) => {
     const read = ++latestVersionRead.current;
@@ -203,6 +231,7 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
         .filter((runId): runId is string => Boolean(runId))
     };
     persistAttempt(next);
+    cardHeading.current?.focus();
     try {
       const response = await fetch("/api/openclaw/native-doctor", {
         method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
@@ -266,24 +295,30 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   const settledFailure = failedRun && (matchingRun || retrying || !targetVersion);
   const rollbackVerified = progress?.connected === true && Boolean(failedRun?.beforeVersion) &&
     normalizeVersion(progress.currentVersion) === normalizeVersion(failedRun?.beforeVersion);
-  const title = waiting ? "Checking for updates" : message?.title ?? (
+  const displayProgress = busy;
+  const trackRun = activeRun ?? matchingRun;
+  const before = normalizeVersion(trackRun?.beforeVersion ?? attempt?.beforeVersion);
+  const target = normalizeVersion(trackRun?.targetVersion ?? attempt?.targetVersion);
+  const pendingTarget = checking || statusError ? normalizeVersion(version || policy?.latestOfficialVersion) : null;
+  const reviewedTarget = pendingTarget ?? targetVersion;
+  const displayCurrent = displayProgress ? before ?? currentVersion : currentVersion;
+  const displayTarget = displayProgress
+    ? target && target !== displayCurrent ? target : null
+    : reviewedTarget !== currentVersion && (checking || !upToDate) ? reviewedTarget : null;
+  const title = waiting || checking ? "Checking for updates" : message?.title ?? (
     statusError ? "Status unavailable" : settledFailure ? updateFailureTitle(failedRun.status, rollbackVerified)
       : upToDate ? "You’re up to date" : available ? "Update available" : statusTitle(state)
   );
-  const note = waiting || statusError ? null : checking ? "Checking the release and its security advisories…" : message?.detail ?? (settledFailure ? failedRun.reason : undefined) ??
-    (showUpdateReason(state) ? product?.reason : null);
-  const ownerNote = (available || state === "blocked") && status?.permissions?.canManageUpdates === false
+  const note = checking && !waiting ? "Checking the release and its security advisories." : statusError
+    ? "Try checking for updates again." : message?.detail ?? (settledFailure ? failedRun.reason : undefined) ??
+      (showUpdateReason(state) ? product?.reason : null);
+  const ownerNote = !checking && (available || state === "blocked") && status?.permissions?.canManageUpdates === false
     ? "An instance owner can review and manage updates." : null;
-  const releaseUrl = review?.releaseUrl ?? (targetVersion && /^\d{4}\.\d+\.\d+(?:-beta(?:\.\d+)?)?$/.test(targetVersion)
-    ? `https://github.com/openclaw/openclaw/releases/tag/v${targetVersion}`
+  const releaseUrl = (!checking && !statusError ? review?.releaseUrl : undefined) ?? (reviewedTarget && /^\d{4}\.\d+\.\d+(?:-beta(?:\.\d+)?)?$/.test(reviewedTarget)
+    ? `https://github.com/openclaw/openclaw/releases/tag/v${reviewedTarget}`
     : null);
-  const Icon = waiting ? LoaderCircle : available && !settledFailure && !message ? Download : upToDate && !settledFailure && !message ? Check : CircleAlert;
-  const displayProgress = busy;
-  const trackRun = activeRun ?? matchingRun;
-  const showTarget = targetVersion && targetVersion !== currentVersion && !upToDate;
-  const before = normalizeVersion(trackRun?.beforeVersion ?? attempt?.beforeVersion);
-  const target = normalizeVersion(trackRun?.targetVersion ?? attempt?.targetVersion);
-  const showTransition = displayProgress && before && target && before !== target;
+  const Icon = confirming ? ShieldCheck : waiting || checking ? LoaderCircle : available && !settledFailure && !message ? Download
+    : upToDate && !settledFailure && !message ? Check : CircleAlert;
   const needsAppUpdate = state === "available-agentos-required";
   const failureDetail = message?.detail ?? (settledFailure ? failedRun.reason : null);
   const detailsRun = trackRun ?? observedRun;
@@ -293,19 +328,41 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
   const recoveryNeeded = state === "blocked" || state === "unavailable" || Boolean(failureDetail);
   const needsConsent = policy?.requiresInformedConfirmation === true;
   const securitySummary = review?.security === "findings"
-    ? `${review.advisoryCount ?? "Reported"} npm advisories${review.highOrCriticalCount ? `, including ${review.highOrCriticalCount} high or critical` : ""} in the sampled dependency tree.`
-    : review?.reason ?? "Dependency advisory information is unavailable.";
+    ? `${review.advisoryCount ?? "Reported"} npm ${review.advisoryCount === 1 ? "advisory" : "advisories"}${review.highOrCriticalCount ? `, including ${review.highOrCriticalCount} high or critical` : ""}, in the dependency sample.`
+    : review?.security === "clear" ? "The sample showed no known security advisories." : "Security advisory information is unavailable.";
 
+  const versionComparison = (displayCurrent || displayTarget) ? (
+    <dl className={cn(styles.versions, "mt-5 grid items-center gap-3 rounded-2xl border border-border/70 p-3 sm:mt-6 sm:gap-5 sm:p-4",
+      displayTarget && "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]")}>
+      <div className="min-w-0">
+        <dt className="text-xs font-medium text-muted-foreground">{displayProgress ? "Previous version" : "Installed"}</dt>
+        <dd className="mt-1 break-words font-mono text-sm font-medium tabular-nums sm:text-base">{displayCurrent ? `v${displayCurrent}` : "Unknown"}</dd>
+      </div>
+      {displayTarget && <>
+        <ArrowRight aria-hidden="true" className="size-3.5 text-muted-foreground sm:size-4" />
+        <div className="min-w-0">
+          <dt className="text-xs font-medium text-muted-foreground">{displayTarget.includes("-beta") ? "Beta release" : version && !displayProgress ? "Selected release" : "Update to"}</dt>
+          <dd key={displayTarget} className={cn(styles.reveal, "mt-1 break-words font-mono text-sm font-semibold tabular-nums sm:text-base")}>v{displayTarget}</dd>
+        </div>
+      </>}
+    </dl>
+  ) : null;
 
   return (
-    <div className="mx-auto w-full max-w-[42rem] py-5 sm:py-10 lg:py-16">
-      <section aria-labelledby="openclaw-updates-heading" className="overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-sm">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-7">
-          <h1 id="openclaw-updates-heading" className="font-display text-base font-semibold tracking-tight sm:text-lg">OpenClaw</h1>
-          {channel !== "Unknown" && <span className="rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground">{channel}</span>}
+    <div className="mx-auto w-full max-w-[42rem] py-5 sm:py-10 lg:py-14">
+      <section aria-labelledby="openclaw-updates-heading" className={cn(styles.card, "rounded-3xl border border-border bg-card text-card-foreground")}
+        onKeyDown={(event) => {
+          if (confirming && event.key === "Escape") cancelReview();
+        }}>
+        <header className="flex items-center justify-between gap-3 border-b border-border/70 px-5 py-4 sm:px-8">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Package aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <h1 id="openclaw-updates-heading" ref={cardHeading} tabIndex={-1} className="text-sm font-semibold outline-none">OpenClaw updates</h1>
+          </div>
+          {channel !== "Unknown" && <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground" title="Saved channel">{channel}</span>}
         </header>
 
-        <div className="px-5 py-6 sm:px-7 sm:py-7">
+        <div className="px-5 py-6 sm:px-8 sm:py-8">
           {displayProgress ? (
             <OpenClawUpdateProgressPanel
               progress={progress}
@@ -314,191 +371,198 @@ export function UpdatesPageContent({ snapshot, refresh, surfaceTheme, agentOsBui
               streamConnected={tracking.streamConnected}
               accessDenied={tracking.accessDenied}
               onCheck={refreshStatus}
-            />
-          ) : (
-            <div className="flex flex-wrap items-start justify-between gap-x-7 gap-y-4">
-              <div className="flex min-w-0 flex-1 basis-full items-start gap-3 sm:basis-56" role="status" aria-atomic="true">
-                <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl",
-                  Icon === Check ? "bg-[hsl(var(--status-success)/0.12)] text-[hsl(var(--status-success-foreground))]"
-                    : "bg-[hsl(var(--agentos-operational-accent)/0.09)] text-[hsl(var(--agentos-operational-accent))]")}>
-                  <Icon aria-hidden="true" className={cn("size-5", waiting && "animate-spin motion-reduce:animate-none")} />
+            >
+              {versionComparison}
+            </OpenClawUpdateProgressPanel>
+          ) : <>
+            <div className="flex min-w-0 items-start gap-3.5 sm:gap-4">
+              <span className={cn(styles.emblem, Icon === Check && styles.success, "grid size-12 shrink-0 place-items-center rounded-2xl sm:size-14")}>
+                <span key={confirming ? "review" : title} className={styles.glyph}>
+                  <Icon aria-hidden="true" className={cn("size-6", (waiting || checking) && styles.spin)} />
                 </span>
-                <div className="min-w-0">
-                  <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{title}</h2>
-                  {note && <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">{note}</p>}
-                  {ownerNote && <p className="mt-1.5 text-sm text-muted-foreground">{ownerNote}</p>}
-                </div>
+              </span>
+              <div className="min-w-0 flex-1" role="status" aria-atomic="true">
+                <h2 ref={reviewHeading} tabIndex={confirming ? -1 : undefined} className="text-xl font-semibold tracking-tight outline-none sm:text-2xl">
+                  {confirming ? "Review update" : title}
+                </h2>
+                {!confirming && (note || ownerNote) && (
+                  <p className="mt-1.5 break-words text-sm leading-relaxed text-muted-foreground">{ownerNote || note}</p>
+                )}
               </div>
-              {!waiting && (canShowUpdate ? (
-                <Button ref={updateButton} type="button" className="min-h-11 w-full gap-2 sm:w-auto" onClick={requestUpdate}>
-                  <Download aria-hidden="true" className="size-4" /> {retrying ? "Retry update" : policy?.requiresInformedConfirmation ? "Review & Update" : "Update now"}
-                </Button>
-              ) : needsAppUpdate ? (
-                <Button type="button" variant="secondary" className="min-h-11 w-full sm:w-auto"
-                  onClick={() => {
-                    setAppOptions(true);
-                    if (options.current) options.current.open = true;
-                    if (appUpdateDetails.current) appUpdateDetails.current.open = true;
-                    appUpdateDetails.current?.scrollIntoView({ block: "nearest" });
-                  }}>
-                  AgentOS updates
-                </Button>
-              ) : (
-                <Button type="button" variant="secondary" disabled={checking} className="min-h-11 w-full gap-2 sm:w-auto" onClick={refreshStatus}>
-                  <RefreshCw aria-hidden="true" className={cn("size-4", checking && "animate-spin motion-reduce:animate-none")} /> {checking ? "Checking…" : "Check for updates"}
-                </Button>
-              ))}
+            </div>
+            {versionComparison}
+          </>}
+
+          {policy?.latestOfficialVersion && !displayProgress && !confirming &&
+            policy.latestOfficialVersion !== displayTarget && policy.latestOfficialVersion !== displayCurrent && (
+              <p className="mt-2.5 text-xs text-muted-foreground">Latest stable <span className="font-mono">v{policy.latestOfficialVersion}</span></p>
+            )}
+
+          {confirming && !displayProgress && (
+            <div className={cn(styles.reveal, "mt-5 space-y-4")}>
+              <dl className="divide-y divide-border/70 text-sm">
+                <div className="pb-3">
+                  <dt className="flex items-center gap-2.5 font-semibold">
+                    <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> Package and security
+                  </dt>
+                  <dd className="ml-6.5 mt-1 leading-relaxed text-muted-foreground">
+                    Official package verified. {targetVersion?.includes("-beta") && "This beta may be unstable. "}
+                    {securitySummary} The installed dependencies have not been independently checked.
+                  </dd>
+                </div>
+                <div className="pt-3">
+                  <dt className="flex items-center gap-2.5 font-semibold">
+                    <RefreshCw aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> Backup and restart
+                  </dt>
+                  <dd className="ml-6.5 mt-1 leading-relaxed text-muted-foreground">Save important work. AgentOS verifies a backup before OpenClaw installs the update and restarts.</dd>
+                </div>
+              </dl>
+              {securityDetails.length > 0 && <details className={styles.disclosure}>
+                <summary className={disclosureSummary}>View advisory details <ChevronDown aria-hidden="true" className={disclosureChevron} /></summary>
+                <ul className={cn(styles.disclosureContent, "max-h-44 space-y-2 overflow-auto break-words px-3 pb-3 text-sm text-muted-foreground")}>
+                  {securityDetails.map((finding) => <li key={finding.advisory}>{finding.component} · {finding.advisory} ({finding.severity})</li>)}
+                </ul>
+              </details>}
+              {needsConsent && (
+                <label className={cn(styles.consent, "flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-border p-3.5 text-sm font-medium leading-snug")}>
+                  <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={riskAcknowledged} onChange={(event) => setRiskAcknowledged(event.currentTarget.checked)} />
+                  <span>I understand the security information and accept the risks of installing this release.</span>
+                </label>
+              )}
             </div>
           )}
 
-          {(currentVersion || showTarget || showTransition) && (
-            <p className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:text-sm">
-              {showTransition ? (
-                <><span className="font-mono">v{before}</span><ArrowRight aria-hidden="true" className="size-3.5" /><span className="font-mono text-foreground">v{target}</span></>
-              ) : showTarget ? (
-                <><span className="font-mono">{currentVersion ? `v${currentVersion}` : "Unknown"}</span><ArrowRight aria-hidden="true" className="size-3.5" /><span className="font-mono text-foreground">v{targetVersion}</span></>
-              ) : currentVersion ? <span className="font-mono">v{currentVersion}</span> : null}
-            </p>
+          {!displayProgress && (
+            <div className="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-6">
+              {confirming ? <>
+                <Button type="button" variant="secondary" className={styles.action} onClick={cancelReview}>Back</Button>
+                <Button type="button" className={cn(styles.action, "flex-1 sm:flex-none")}
+                  disabled={!canUpdate || (needsConsent && !riskAcknowledged)} onClick={() => void runUpdate(riskAcknowledged)}>
+                  {retrying ? "Retry update" : "Update now"}
+                  <ArrowRight aria-hidden="true" className="size-4" />
+                </Button>
+              </> : <>
+                {canShowUpdate && (
+                  <Button ref={updateButton} type="button" className={cn(styles.action, "w-full sm:w-auto")} onClick={requestUpdate}>
+                    {retrying ? "Retry update" : needsConsent ? "Review & Update" : "Update now"}
+                    <ArrowRight aria-hidden="true" className="size-4" />
+                  </Button>
+                )}
+                {needsAppUpdate && (
+                  <Button type="button" variant="secondary" className={styles.action}
+                    onClick={() => {
+                      setAppOptions(true);
+                      if (options.current) options.current.open = true;
+                      if (appUpdateDetails.current) appUpdateDetails.current.open = true;
+                      appUpdateDetails.current?.querySelector("summary")?.focus();
+                    }}>
+                    AgentOS updates
+                  </Button>
+                )}
+                {!waiting && (
+                  <Button type="button" variant={canShowUpdate ? "ghost" : "secondary"} aria-disabled={checking}
+                    className={cn(styles.action, checking && "cursor-wait text-muted-foreground")} onClick={refreshStatus}>
+                    <RefreshCw aria-hidden="true" className={cn("size-4", checking && styles.spin)} />
+                    {checking ? "Checking…" : "Check for updates"}
+                  </Button>
+                )}
+              </>}
+              {releaseUrl && <a href={releaseUrl} target="_blank" rel="noreferrer" className={cn(disclosureLink, "ml-auto")}>
+                Release notes <ExternalLink aria-hidden="true" className="size-3.5" />
+              </a>}
+            </div>
           )}
-          {showTarget && !displayProgress && <p className="mt-2 text-xs text-muted-foreground">
-            {version ? version.includes("-beta") ? "Selected beta · Experimental" : "Selected official npm release" : "Latest official stable release"}
-          </p>}
-          {!displayProgress && policy?.latestOfficialVersion && (!showTarget || version) && <p className="mt-2 text-xs text-muted-foreground">
-            Latest official stable <span className="font-mono">v{policy.latestOfficialVersion}</span>
-          </p>}
-          {!displayProgress && <div className="mt-3 flex flex-wrap items-center gap-x-5">
-            {releaseUrl && <a href={releaseUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Release notes</a>}
-            {canShowUpdate && <Button variant="ghost" type="button" className="min-h-11 px-0 text-muted-foreground" disabled={checking} onClick={refreshStatus}>Check for updates</Button>}
-            {recoveryNeeded && <a href={recoveryUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-medium text-muted-foreground hover:underline">Recovery options</a>}
-            {(state === "blocked" || state === "unknown") && status?.permissions?.canManageUpdates && <Button variant="ghost" type="button" className="min-h-11 px-0 text-muted-foreground"
-              onClick={() => {
-                if (options.current) options.current.open = true;
-                if (!versions && !loadingVersions) void loadVersions(false);
-                options.current?.scrollIntoView({ block: "nearest" });
-              }}>Other versions</Button>}
-          </div>}
         </div>
 
-        <details ref={options} className="group border-t border-border">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-5 text-sm text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-ring [&::-webkit-details-marker]:hidden sm:px-7">
-            {failureDetail ? "Details and recovery" : "More options"}
-            <ChevronDown aria-hidden="true" className="size-4 group-open:rotate-180" />
-          </summary>
-          <div className="space-y-3 px-5 pb-5 sm:px-7">
-            <dl className="grid gap-2 text-sm sm:grid-cols-2">
-              <div><dt className="text-muted-foreground">Saved channel</dt><dd>{channel}</dd></div>
-            </dl>
-            {status?.permissions?.canManageUpdates && !displayProgress && (
-              <div className="space-y-2">
-                {!versions && <Button variant="secondary" size="sm" type="button" disabled={loadingVersions} onClick={() => void loadVersions(false)}>
-                  {loadingVersions ? "Loading releases…" : "Browse official versions"}
-                </Button>}
+        {!confirming && <div className="divide-y divide-border/70 border-t border-border/70 px-5 sm:px-8">
+          {status?.permissions?.canManageUpdates && !displayProgress && (
+            <details className={styles.disclosure} onToggle={(event) => {
+              if (event.currentTarget.open && !versions && !loadingVersions) void loadVersions(includeBeta);
+            }}>
+              <summary className={disclosureSummary}>
+                <span className="flex items-center gap-2.5"><ListFilter aria-hidden="true" className="size-4 text-muted-foreground" /> Other versions</span>
+                <ChevronDown aria-hidden="true" className={disclosureChevron} />
+              </summary>
+              <div className={cn(styles.disclosureContent, "space-y-2.5 pb-4")}>
+                {loadingVersions && !versions && <p role="status" className="text-sm text-muted-foreground">Loading releases…</p>}
+                {versionError && (
+                  <div className="flex flex-wrap items-center gap-x-3 text-sm">
+                    <p role="status" className="text-muted-foreground">Official versions are temporarily unavailable.</p>
+                    <Button type="button" variant="ghost" onClick={() => void loadVersions(includeBeta)}>Try again</Button>
+                  </div>
+                )}
                 {versions && <>
-                  <label className="flex min-h-11 items-center gap-2 text-sm">
+                  <label className="block text-sm font-medium">Release to review
+                    <select className="mt-1.5 block min-h-11 w-full rounded-lg border border-input bg-background px-3 text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                      value={version} onChange={(event) => selectRelease(event.currentTarget.value)}>
+                      <option value="">Latest stable</option>
+                      {versions.filter((item) => includeBeta || !item.includes("-beta")).map((item) => <option key={item} value={item}>v{item}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
                     <input type="checkbox" className="size-4 accent-primary" checked={includeBeta} onChange={(event) => {
                       const enabled = event.currentTarget.checked;
                       setIncludeBeta(enabled);
-                      if (!enabled && version.includes("-beta")) { setVersion(""); void readStatus(); }
+                      if (!enabled && version.includes("-beta")) selectRelease("");
                       void loadVersions(enabled);
                     }} /> Include beta releases
                   </label>
-                  <label className="block text-sm">Release to review
-                    <select className="mt-1 block min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground" value={version} disabled={checking || loadingVersions} onChange={(event) => {
-                      const target = event.currentTarget.value;
-                      setVersion(target);
-                      void readStatus(true, target);
-                    }}>
-                      <option value="">Latest stable</option>
-                      {versions.map((item) => <option key={item} value={item}>v{item}</option>)}
-                    </select>
-                  </label>
                 </>}
-                {versionError && <p role="status" className="text-sm text-muted-foreground">Official versions are temporarily unavailable.</p>}
               </div>
-            )}
-            {review?.assessedAt && <details className="text-sm text-muted-foreground">
-              <summary className="min-h-11 cursor-pointer py-3">Security details</summary>
-              <p>{securitySummary}</p>
-              <ul className="mt-2 space-y-2">
-                {securityDetails.map((finding) => <li key={finding.advisory}>
-                  <p className="font-medium text-foreground">{finding.component} · {finding.advisory}</p>
-                  {finding.range && <p>Affected range {finding.range}</p>}
-                  <p className="capitalize">{finding.severity}</p>
-                </li>)}
-              </ul>
-            </details>}
-            <p className="text-sm text-muted-foreground">Use a fresh restore directory with a canonical filesystem path. On macOS, a symlink such as <code>/tmp</code> can cause errors reopening restored credentials.</p>
-            <a href={recoveryUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm text-primary hover:underline">OpenClaw recovery guide</a>
-            {detailsRun?.steps.length ? (
-              <details className="text-sm text-muted-foreground">
-                <summary className="min-h-8 cursor-pointer py-1">Update log</summary>
-                <ul className="mt-1 space-y-1 break-words text-xs">
-                  {detailsRun.steps.map((step, index) => (
-                    <li key={`${step.step}:${index}`}>
-                      {step.step.replaceAll(/[-_:]/g, " ")} · {step.status.replaceAll("_", " ")}
-                      {step.status === "failed" && step.detail ? <p className="mt-1">{step.detail}</p> : null}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-            {showHold && !displayProgress && <Button type="button" variant="secondary" size="sm" onClick={() => void holdUpdate()}>Pause automatic update</Button>}
-            {failureDetail && <Button type="button" variant="secondary" size="sm" onClick={() => void openDiagnostics()}>Open OpenClaw</Button>}
-            <details ref={appUpdateDetails} id="agentos-update" className="text-sm text-muted-foreground"
-              onToggle={(event) => { if (event.currentTarget.open) setAppOptions(true); }}>
-              <summary className="min-h-8 cursor-pointer py-1">AgentOS application</summary>
-              {agentOsBuild && <div className="mt-1 space-y-1">
-                <p>Running AgentOS v{agentOsBuild.version}</p>
-                <p className="break-all font-mono text-xs">{agentOsBuild.source ?? "Source revision unavailable for this build."}</p>
-              </div>}
-              {appOptions && <div className="mt-2"><AgentOsUpdateCard /></div>}
             </details>
-            <Link href="/settings#advanced" className="inline-flex min-h-8 items-center text-sm text-primary hover:underline">Advanced tools</Link>
-          </div>
-        </details>
+          )}
+          <details ref={options} className={styles.disclosure}>
+            <summary className={disclosureSummary}>
+              <span className="flex items-center gap-2.5"><Settings2 aria-hidden="true" className="size-4 text-muted-foreground" /> {recoveryNeeded ? "Details and recovery" : "More options"}</span>
+              <ChevronDown aria-hidden="true" className={disclosureChevron} />
+            </summary>
+            <div className={cn(styles.disclosureContent, "space-y-2 pb-5")}>
+              {review?.assessedAt && !checking && <details className={styles.disclosure}>
+                <summary className={disclosureSummary}>Security details <ChevronDown aria-hidden="true" className={disclosureChevron} /></summary>
+                <div className={cn(styles.disclosureContent, "pb-3 text-sm text-muted-foreground")}>
+                  <p>{securitySummary}</p>
+                  <ul className="mt-2 space-y-2 break-words">
+                    {securityDetails.map((finding) => <li key={finding.advisory}>
+                      <p className="font-medium text-foreground">{finding.component} · {finding.advisory}</p>
+                      {finding.range && <p>Affected range {finding.range}</p>}
+                      <p className="capitalize">{finding.severity}</p>
+                    </li>)}
+                  </ul>
+                </div>
+              </details>}
+              {detailsRun?.steps.length ? (
+                <details className={styles.disclosure}>
+                  <summary className={disclosureSummary}>Update log <ChevronDown aria-hidden="true" className={disclosureChevron} /></summary>
+                  <ul className={cn(styles.disclosureContent, "space-y-2 break-words pb-3 text-xs text-muted-foreground")}>
+                    {detailsRun.steps.map((step, index) => (
+                      <li key={`${step.step}:${index}`}>
+                        {step.step.replaceAll(/[-_:]/g, " ")} · {step.status.replaceAll("_", " ")}
+                        {step.status === "failed" && step.detail ? <p className="mt-1">{step.detail}</p> : null}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
+              <details ref={appUpdateDetails} id="agentos-update" className={styles.disclosure}
+                onToggle={(event) => { if (event.currentTarget.open) setAppOptions(true); }}>
+                <summary className={disclosureSummary}>AgentOS application <ChevronDown aria-hidden="true" className={disclosureChevron} /></summary>
+                {agentOsBuild && <div className="space-y-1 text-sm text-muted-foreground">
+                  <p>Running AgentOS v{agentOsBuild.version}</p>
+                  <p className="break-all font-mono text-xs">{agentOsBuild.source ?? "Source revision unavailable for this build."}</p>
+                </div>}
+                {appOptions && <div className="mt-2"><AgentOsUpdateCard /></div>}
+              </details>
+              {recoveryNeeded && <p className="pt-2 text-sm leading-relaxed text-muted-foreground">Use a fresh restore directory with its real filesystem path. On macOS, use the resolved path when restoring through a symlink such as <code>/tmp</code>.</p>}
+              <div className="flex flex-wrap items-center gap-x-5">
+                <a href={recoveryUrl} target="_blank" rel="noreferrer" className={disclosureLink}>OpenClaw recovery guide <ExternalLink aria-hidden="true" className="size-3.5" /></a>
+                <Link href="/settings#advanced" className={disclosureLink}>Advanced tools</Link>
+              </div>
+              {showHold && !displayProgress && <Button type="button" variant="secondary" onClick={() => void holdUpdate()}>Pause automatic update</Button>}
+              {failureDetail && <Button type="button" variant="secondary" onClick={() => void openDiagnostics()}>Open OpenClaw</Button>}
+            </div>
+          </details>
+        </div>}
       </section>
-
-      <MissionControlDialogShell
-        open={confirming}
-        onOpenChange={setConfirming}
-        surfaceTheme={surfaceTheme}
-        variant="quiet"
-        icon={Download}
-        title={targetVersion ? `Update OpenClaw to v${targetVersion}?` : "Review OpenClaw update"}
-        description={`v${currentVersion ?? "Unknown"} → v${targetVersion ?? "Unknown"}`}
-        contentClassName="sm:h-auto sm:w-[min(90vw,36rem)]"
-        onCloseAutoFocus={(event) => {
-          if (updateButton.current) {
-            event.preventDefault();
-            updateButton.current.focus();
-          }
-        }}
-        footer={<>
-          <Button type="button" variant="secondary" onClick={() => setConfirming(false)}>Cancel</Button>
-          <Button type="button" disabled={!canUpdate || (needsConsent && !riskAcknowledged)} onClick={() => void runUpdate(riskAcknowledged)}>{retrying ? "Retry update" : "Update now"}</Button>
-        </>}
-      >
-        <div className="space-y-3 text-sm leading-relaxed">
-          <dl className="space-y-3">
-            <div><dt className="font-semibold">Package</dt><dd className="text-muted-foreground">Verified official npm release.{targetVersion?.includes("-beta") ? " This is an experimental beta." : ""}</dd></div>
-            <div><dt className="font-semibold">Security</dt><dd className="text-muted-foreground">{securitySummary} The installed dependency tree has not been independently checked.</dd></div>
-            <div><dt className="font-semibold">Restart and recovery</dt><dd className="text-muted-foreground">AgentOS requires a verified backup. OpenClaw can drain active work before the Gateway restarts. Save important work before continuing.</dd></div>
-          </dl>
-          {securityDetails.length > 0 && <details className="text-muted-foreground">
-            <summary className="min-h-11 cursor-pointer py-3">View advisory details</summary>
-            <ul className="space-y-1 break-words">
-              {securityDetails.map((finding) => <li key={finding.advisory}>{finding.component} · {finding.advisory} ({finding.severity})</li>)}
-            </ul>
-          </details>}
-          {needsConsent && <div className="rounded-xl border border-border p-3">
-            <label className="flex min-h-11 items-center gap-2 font-medium">
-              <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={riskAcknowledged} onChange={(event) => setRiskAcknowledged(event.currentTarget.checked)} />
-              I understand the security information and accept the risks of installing this release.
-            </label>
-          </div>}
-          {releaseUrl && <a className="inline-flex min-h-11 items-center text-primary underline" href={releaseUrl} target="_blank" rel="noreferrer">Open full release notes</a>}
-        </div>
-      </MissionControlDialogShell>
     </div>
   );
 }

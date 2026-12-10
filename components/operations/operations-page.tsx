@@ -146,7 +146,6 @@ export function OperationsPage({
           return (
             <UpdatesPageContent
               agentOsBuild={agentOsBuild}
-              surfaceTheme={context.surfaceTheme}
               snapshot={context.rootSnapshot}
               refresh={context.refresh}
             />
