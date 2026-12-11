@@ -784,7 +784,7 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: [0, 1, 0.72, 0], scale: [0.96, 1.01, 1.015, 1.02] }}
           transition={{ duration: 1.7, times: [0, 0.16, 0.55, 1], ease: "easeOut" }}
-          className="pointer-events-none absolute inset-[-4px] z-[5] rounded-[14px]"
+          className="pointer-events-none absolute inset-[-4px] z-[5] rounded-[14px] motion-reduce:hidden"
         >
           <div className="absolute inset-0 rounded-[14px] border border-cyan-300/60 bg-cyan-300/10 shadow-[0_0_0_1px_rgba(34,211,238,0.14),0_0_34px_rgba(34,211,238,0.28)]" />
           <div className="absolute inset-[10px] rounded-[8px] bg-[radial-gradient(circle_at_center,rgba(34,211,238,0.18),transparent_62%)] opacity-90" />
@@ -794,7 +794,14 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
       {isPendingCreation ? (
         <AgentCreationCardOverlay phase="pending" agentName={agentLabel} modelLabel={modelBadgeLabel} />
       ) : isCreationPulse ? (
-        <AgentCreationCardOverlay phase="online" agentName={agentLabel} modelLabel={modelBadgeLabel} />
+        <motion.div
+          aria-hidden="true"
+          animate={{ opacity: [1, 1, 0] }}
+          transition={{ duration: 1, times: [0, 0.65, 1], ease: "easeOut" }}
+          className="pointer-events-none absolute inset-0 z-[35] motion-reduce:hidden"
+        >
+          <AgentCreationCardOverlay phase="online" agentName={agentLabel} modelLabel={modelBadgeLabel} />
+        </motion.div>
       ) : null}
 
       <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[12px]">

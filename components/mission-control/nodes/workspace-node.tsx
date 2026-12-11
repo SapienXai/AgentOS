@@ -24,7 +24,7 @@ export function WorkspaceNode({ data, selected }: NodeProps<WorkspaceFlowNode>) 
         aria-label={data.workspace.name}
         className="h-full rounded-[26px] border border-border/70 bg-card/35 p-4 shadow-sm"
       >
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3" style={{ maxWidth: data.managerHeaderWidth }}>
           <h2 className="truncate pl-2 text-lg font-semibold tracking-tight text-foreground">{data.workspace.name}</h2>
           <nav aria-label="Workspace views" className="flex items-center gap-1">
             <Link href={`/missions?workspaceId=${encodeURIComponent(data.workspace.id)}`} onClick={(event) => event.stopPropagation()}

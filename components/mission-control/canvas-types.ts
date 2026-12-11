@@ -15,6 +15,7 @@ import type {
 export type WorkspaceNodeData = Record<string, unknown> & {
   workspace: WorkspaceRecord;
   managerCanvas?: boolean;
+  managerHeaderWidth?: number;
   surfaceTheme?: "dark" | "light";
   emphasis: boolean;
   taskCardCount: number;

@@ -409,6 +409,12 @@ async function resolveStep(current: Flow, step: ModelSetupWizardStep) {
   }
   if (step.externalUrl) {
     const url = validateOpenClawSiwcAuthorizationUrl(step.externalUrl);
+    if (url && step.type === "text" && step.executor === "client" &&
+        current.state.phase === "authorize" && current.url === url) {
+      // OpenClaw keeps the optional paste prompt open while its browser callback runs.
+      await delay(750, undefined, { signal: current.signal.signal });
+      return undefined;
+    }
     if (!url || step.type !== "note") throw new Error("Invalid SIWC callback destination.");
     current.url = url;
     current.state = { phase: "authorize", flowId: current.id };

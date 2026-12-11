@@ -2,6 +2,7 @@ import { chromium, expect, test, webkit } from "@playwright/test";
 import { ChannelAcceptanceFixture } from "./channel-fixture.mjs";
 
 const futureVersion = "2099.1.1";
+const defaultVersion = "2026.12.8";
 const confirmation = "45fa235e-577e-4115-8eb5-6bfd88f5a3e4";
 
 for (const [browserName, engine, theme, viewport] of [
@@ -41,16 +42,23 @@ for (const [browserName, engine, theme, viewport] of [
         return route.fulfill({ json: ownerStatus() });
       });
       let discoveryAvailable = false;
+      const reviewedVersions = [];
       let approval;
       let finishInstall;
       const installResult = new Promise((resolve) => { finishInstall = resolve; });
       await page.route("**/api/onboarding*", async (route) => {
         if (route.request().method() === "GET") {
-          if (new URL(route.request().url()).searchParams.has("discover")) return route.fulfill({ json: { version: "2099.1.2" } });
-          if (!discoveryAvailable) return route.fulfill({ status: 503, json: { error: "The official stable release is unavailable." } });
+          const query = new URL(route.request().url()).searchParams;
+          if (query.get("discover") === "1") return route.fulfill({ json: { version: "2099.1.2" } });
+          if (query.get("discover") === "versions") {
+            if (!discoveryAvailable) return route.fulfill({ status: 503, json: { error: "The official stable release is unavailable." } });
+            return route.fulfill({ json: { version: futureVersion, defaultVersion, versions: [defaultVersion, futureVersion, "2026.12.7"] } });
+          }
+          const version = query.get("target");
+          reviewedVersions.push(version);
           return route.fulfill({ json: {
-            version: futureVersion, confirmation, expiresAt: Date.now() + 120_000,
-            review: { version: futureVersion, reason: "The package is verified. Dependency advisory information is unavailable." }
+            version, confirmation, expiresAt: Date.now() + 120_000,
+            review: { version, reason: "The package is verified. Dependency advisory information is unavailable." }
           } });
         }
         const request = route.request().postDataJSON();
@@ -81,8 +89,16 @@ for (const [browserName, engine, theme, viewport] of [
       discoveryAvailable = true;
       await setup.getByRole("button", { name: "Try again", exact: true }).click();
       const install = setup.getByRole("button", { name: "Install", exact: true });
-      await expect(setup.getByText("Version to install")).toBeVisible();
-      await expect(setup.getByText(`v${futureVersion}`, { exact: true })).toBeVisible();
+      const version = setup.getByRole("combobox", { name: "Version to install" });
+      await expect(version).toHaveValue(defaultVersion);
+      await expect(version.locator(`option[value="${futureVersion}"]`)).toHaveText(`v${futureVersion} · Latest stable`);
+      await expect(version.locator('option[value="2026.12.7"]')).toHaveCount(1);
+      await install.click();
+      const defaultReview = page.getByRole("dialog", { name: `Install OpenClaw v${defaultVersion}?`, exact: true });
+      await expect(defaultReview).toBeVisible();
+      await defaultReview.getByRole("button", { name: "Cancel", exact: true }).click();
+      await version.selectOption(futureVersion);
+      expect(reviewedVersions).toEqual([defaultVersion]);
       await install.click();
       const review = page.getByRole("dialog", { name: `Install OpenClaw v${futureVersion}?`, exact: true });
       await expect(review).toBeVisible();
@@ -97,6 +113,7 @@ for (const [browserName, engine, theme, viewport] of [
       await expect.poll(() => approval).toMatchObject({
         intent: "install", installVersion: futureVersion, installConfirmation: confirmation, installRiskAccepted: true
       });
+      expect(reviewedVersions).toEqual([defaultVersion, futureVersion, futureVersion]);
       await expect(setup.getByText("Installing", { exact: true })).toBeVisible();
       await expect(setup.getByText(`v${futureVersion}`, { exact: true })).toBeVisible();
       finishInstall();

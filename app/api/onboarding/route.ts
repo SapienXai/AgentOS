@@ -2,7 +2,7 @@ import { claimNativeUpdateRunAdmission } from "@/lib/openclaw/application/native
 import { resolveGatewayRuntimeIdentity } from "@/lib/openclaw/lifecycle/runtime-discovery";
 import { getOwnerRuntimeReview, isLocalOpenClawService, withReviewedOpenClawPackage } from "@/lib/openclaw/application/owner-runtime-review";
 import { isOwnerRuntimeVersion } from "@/lib/openclaw/upstream/release-discovery";
-import { readLatestOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
+import { listOwnerNpmReleases, readLatestOwnerNpmRelease, verifyOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -98,6 +98,7 @@ type CommandResult = {
 };
 
 const installConfirmations = new Map<string, { id: string; version: string; fingerprint: string; expires: number }>();
+const defaultOnboardingVersion = "2026.12.8";
 
 export async function GET(request: Request) {
   const permission = await requireAgentOsProductPermission(request, "lifecycle.manage");
@@ -109,6 +110,18 @@ export async function GET(request: Request) {
   const selected = query.get("target");
   if (selected !== null && !isOwnerRuntimeVersion(selected)) {
     return NextResponse.json({ error: "Choose an exact official OpenClaw npm version." }, { status: 400 });
+  }
+  if (query.get("discover") === "versions" && selected === null) {
+    const [latest, recent] = await Promise.all([
+      readLatestOwnerNpmRelease().catch(() => null),
+      listOwnerNpmReleases(false).catch((): string[] => [])
+    ]);
+    if (!latest) return NextResponse.json({ error: "An official stable OpenClaw package could not be verified." }, { status: 503 });
+    const defaultAvailable = latest === defaultOnboardingVersion || recent.includes(defaultOnboardingVersion) ||
+      Boolean(await verifyOwnerNpmRelease(defaultOnboardingVersion).catch(() => null));
+    const defaultVersion = defaultAvailable ? defaultOnboardingVersion : latest;
+    const versions = [...new Set([defaultVersion, latest, ...recent])];
+    return NextResponse.json({ version: latest, defaultVersion, versions }, { headers: { "Cache-Control": "no-store" } });
   }
   const version = selected ?? await readLatestOwnerNpmRelease().catch(() => null);
   if (!version) return NextResponse.json({ error: "An official stable OpenClaw package could not be verified." }, { status: 503 });

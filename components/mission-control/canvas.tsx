@@ -34,6 +34,7 @@ import {
 } from "@/components/mission-control/canvas.utils";
 import {
   buildCanvasGraph,
+  compactManagerWidth,
   isTaskHidden,
   resolveTaskOwnerId,
   resolveTaskWorkspaceId
@@ -69,11 +70,14 @@ const CanvasAutomationDetails = dynamic(() => import("@/components/operations/op
 function frameCompactWorkspace(
   flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
   container: HTMLDivElement | null,
-  workspaceId: string
+  workspaceId: string,
+  fitEntireWorkspace = false
 ) {
   const workspace = flow?.getNode(workspaceId);
   if (!flow || !container || workspace?.type !== "workspace" || !workspace.data.managerCanvas) return false;
-  const width = workspace.measured?.width ?? workspace.width ?? Number(workspace.style?.width ?? 560);
+  const width = fitEntireWorkspace
+    ? workspace.measured?.width ?? workspace.width ?? Number(workspace.style?.width ?? compactManagerWidth)
+    : compactManagerWidth;
   const zoom = Math.min(0.96, (container.clientWidth - 24) / width);
   void flow.setViewport({
     x: (container.clientWidth - width * zoom) / 2 - workspace.position.x * zoom,
@@ -228,6 +232,7 @@ export function MissionCanvas({
   const shouldMergePositionsRef = useRef(false);
   const lastCanvasScopeKeyRef = useRef<string | null>(null);
   const lastComposerViewportResetNonceRef = useRef(composerViewportResetNonce);
+  const lastAgentRevealRef = useRef<{ id: string; scope: string; until: number } | null>(null);
   const relativeTimeReferenceMs = resolveRelativeTimeReferenceMs(snapshot.generatedAt);
   const [automationDialog, setAutomationDialog] = useState<{ card: AutomationCard; opener: HTMLElement | null } | null>(null);
   const openedAutomation = automationDialog?.card;
@@ -698,6 +703,44 @@ export function MissionCanvas({
     return () => clearTimeout(timeoutId);
   }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerWorkspaceId, managerWorkspaceId]);
 
+  const createdAgentNode = nodes.find((node) =>
+    node.id === recentCreatedAgentId && node.type === "agent" &&
+    node.data.agent.workspaceId === activeWorkspaceId && !node.data.pendingCreation
+  );
+  const createdAgentId = createdAgentNode?.id;
+  const createdAgentPosition = createdAgentNode?.position;
+  const createdAgentWidth = createdAgentNode?.measured?.width;
+  const createdAgentHeight = createdAgentNode?.measured?.height;
+
+  useEffect(() => {
+    const flow = reactFlowRef.current;
+    const container = containerRef.current;
+    if (!canvasInitialized || !flow || !container || isComposerActive ||
+        focusedAgentId || !createdAgentId || !createdAgentPosition || !createdAgentWidth ||
+        !createdAgentHeight || lastAgentRevealRef.current?.id === createdAgentId) return;
+
+    const frame = requestAnimationFrame(() => {
+      if (!container.clientWidth || !container.clientHeight) return;
+      const zoom = Math.max(canvasMinZoom, Math.min(
+        Math.max(flow.getZoom(), Math.min(1.02, flow.getZoom() + 0.12)),
+        (container.clientWidth - 48) / createdAgentWidth,
+        (container.clientHeight - 120) / createdAgentHeight
+      ));
+      lastAgentRevealRef.current = { id: createdAgentId, scope: canvasScopeKey, until: performance.now() + 700 };
+      void flow.setCenter(
+        createdAgentPosition.x + createdAgentWidth / 2,
+        createdAgentPosition.y + createdAgentHeight / 2,
+        {
+          zoom,
+          duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 440,
+          interpolate: "linear"
+        }
+      );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [canvasInitialized, canvasMinZoom, canvasScopeKey, createdAgentHeight,
+    createdAgentId, createdAgentPosition, createdAgentWidth, focusedAgentId, isComposerActive]);
+
   useEffect(() => {
     if (!recentDispatchId || handledDispatchIdsRef.current.has(recentDispatchId)) {
       return;
@@ -801,6 +844,8 @@ export function MissionCanvas({
       }
 
       fitTimeoutId = setTimeout(() => {
+        const reveal = lastAgentRevealRef.current;
+        if (reveal?.scope === canvasScopeKey && performance.now() < reveal.until) return;
         if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container, compactManagerWorkspaceId)) return;
         if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlowRef.current, container, managerWorkspaceId)) return;
         reactFlowRef.current?.fitView({ padding: 0.14, duration: 260, maxZoom: 0.9 });
@@ -816,7 +861,7 @@ export function MissionCanvas({
         clearTimeout(fitTimeoutId);
       }
     };
-  }, [compactManagerWorkspaceId, managerWorkspaceId]);
+  }, [canvasScopeKey, compactManagerWorkspaceId, managerWorkspaceId]);
 
   useEffect(() => {
     if (!hasHydratedPersistedNodePositionsRef.current) {
@@ -860,7 +905,7 @@ export function MissionCanvas({
       return;
     }
 
-    if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId)) return;
+    if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId, true)) return;
 
     void reactFlow.fitView({
       padding: focusedAgentId ? 0.2 : 0.14,

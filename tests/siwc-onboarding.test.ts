@@ -101,6 +101,35 @@ test("owns the wizard by operator and requires the Gateway's verified model acti
   await delay(5);
 });
 
+test("keeps browser authorization open while OpenClaw offers an optional callback paste prompt", async () => {
+  const nextAnswers: unknown[] = [];
+  installGateway(async (method, params) => {
+    if (method === "agents.list") return { defaultId: "main", agents: [{ id: "main" }] };
+    if (method === "openclaw.setup.prepare.start") return {
+      sessionId: params.sessionId, done: false, status: "running",
+      step: { id: "sign-in", type: "note", executor: "client", externalUrl: syntheticUrl }
+    };
+    if (method === "wizard.next") {
+      nextAnswers.push(params.answer);
+      if (nextAnswers.length <= 2) return {
+        done: false, status: "running",
+        step: { id: "optional-paste", type: "text", executor: "client", externalUrl: syntheticUrl }
+      };
+      return { done: true, status: "cancelled" };
+    }
+    if (method === "wizard.cancel") return { status: "cancelled" };
+    throw new Error(method);
+  });
+
+  startSiwcFlow("browser-owner");
+  const state = await expectPhase("browser-owner", "authorize");
+  assert.ok(state.phase === "authorize");
+  await delay(20);
+  assert.equal(getSiwcAuthorizationUrl("browser-owner", state.flowId), syntheticUrl);
+  await expectPhase("browser-owner", "cancelled", 2_500);
+  assert.deepEqual(nextAnswers, [{ stepId: "sign-in" }, undefined, undefined]);
+});
+
 test("reuses the saved ChatGPT grant and model without opening OAuth", async () => {
   const candidate = { kind: "saved-auth:openai%3Atoken-sharing%3Aexisting", modelRef: "openai/gateway-selected", brandId: "openai", label: "Saved ChatGPT" };
   installGateway(async (method, params) => {

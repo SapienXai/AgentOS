@@ -4,6 +4,7 @@ import type {
   AgentSurfaceBadge,
   CanvasEdge,
   CanvasNode,
+  PersistedNodePosition,
   PersistedNodePositionMap,
   TaskNodeData,
   WorkspaceMenuState,
@@ -66,7 +67,10 @@ const taskStackAvailableY = 650;
 const desktopManagerTopicWidth = 244;
 const compactManagerTopicWidth = 212;
 const managerTopicStep = 76;
-const compactManagerWidth = 560;
+export const compactManagerWidth = 560;
+const agentCardWidth = 272;
+// Leave room for the neighboring card's app connections and a little breathing room.
+const employeeColumnGap = 440;
 
 export function buildCanvasGraph(
   snapshot: MissionControlSnapshot,
@@ -229,12 +233,31 @@ export function buildCanvasGraph(
     const workspaceTasks = filterWorkspaceTasksForCanvas(visibleWorkspaceTasks, isFocusMode ? "all" : taskCardFilter, showBackgroundActivity);
     const manager = !isFocusMode && onManagerSetup ? liveWorkspaceAgents.find(isWorkspaceManager) : undefined;
     const compact = Boolean(manager && compactManagerCanvas);
-    const groupWidth = compact ? compactManagerWidth : workspaceGroupWidth;
+    const baseGroupWidth = compact ? compactManagerWidth : workspaceGroupWidth;
     const managerAutomations = manager ? automationsByAgent.get(manager.id)?.size ?? 0 : 0;
     const workLaneTop = manager ? (compact ? 665 : 785) + Math.max(0, managerAutomations - 1) * 86 : workspaceHeaderOffsetY + 10;
     const workspaceColumn = workspaceIndex % 2;
     const groupX = workspaceColumn * workspaceColumnGap + 44;
     const groupY = rowTopY;
+    const managerDefaultPosition = {
+      x: groupX + (compact ? 274 : (baseGroupWidth - agentCardWidth) / 2),
+      y: groupY + (compact ? 106 : 269)
+    };
+    const savedAgentPositions = new Map<string, PersistedNodePosition>();
+    for (const agent of workspaceAgents) {
+      const savedPosition = persistedNodePositions[toPersistedAgentPositionKey(agent)] ??
+        persistedNodePositions[toLegacyPersistedAgentPositionKey(agent.id)];
+      if (savedPosition) savedAgentPositions.set(agent.id, savedPosition);
+    }
+    const savedManagerPosition = manager ? savedAgentPositions.get(manager.id) : undefined;
+    // The former compact layout stored this automatic position as if it were dragged.
+    const managerPosition = savedManagerPosition && !(compact &&
+      savedManagerPosition.x === groupX + 34 && savedManagerPosition.y === groupY + 75)
+      ? savedManagerPosition : managerDefaultPosition;
+    const useEmployeeRow = Boolean(manager && visibleWorkspaces.length === 1);
+    const occupiedAgentPositions = Array.from(savedAgentPositions.values());
+    let nextEmployeeX = managerPosition.x + employeeColumnGap;
+    let groupWidth = baseGroupWidth;
     const agentStackOffsetY = resolveStackOffset(workspaceAgents.length, agentStackPreferredOffsetY, agentStackAvailableY);
     const taskStackRows = Math.ceil(workspaceTasks.length / (compact ? 1 : taskStackColumns));
     const taskStackOffsetY = manager ? 152 : resolveStackOffset(taskStackRows, taskStackPreferredOffsetY, taskStackAvailableY);
@@ -251,9 +274,26 @@ export function buildCanvasGraph(
           ? managerTaskOrder(left) - managerTaskOrder(right) || left.key.localeCompare(right.key)
           : (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
       const isManager = manager?.id === agent.id;
-      const agentX = groupX + (isManager ? (compact ? 274 : (groupWidth - 272) / 2) : agentGridStartX + (agentIndex % 3) * agentStackOffsetX);
-      const agentY = groupY + (isManager ? (compact ? 106 : 269) :
-        workspaceHeaderOffsetY + agentIndex * agentStackOffsetY + (manager ? workLaneTop : 0));
+      let agentPosition = savedAgentPositions.get(agent.id);
+      if (isManager) {
+        agentPosition = managerPosition;
+      } else if (!agentPosition && useEmployeeRow) {
+        // Saved cards can occupy a slot even if the snapshot lists them after this agent.
+        while (occupiedAgentPositions.some(({ x, y }) =>
+          Math.abs(y - managerPosition.y) < 480 && Math.abs(x - nextEmployeeX) < agentCardWidth + 128
+        )) {
+          nextEmployeeX += employeeColumnGap;
+        }
+        agentPosition = { x: nextEmployeeX, y: managerPosition.y };
+        nextEmployeeX += employeeColumnGap;
+      }
+      agentPosition ??= {
+        x: groupX + agentGridStartX + (agentIndex % 3) * agentStackOffsetX,
+        y: groupY + workspaceHeaderOffsetY + agentIndex * agentStackOffsetY + (manager ? workLaneTop : 0)
+      };
+      if (useEmployeeRow && !isManager) {
+        groupWidth = Math.max(groupWidth, agentPosition.x - groupX + employeeColumnGap);
+      }
       const isComposerHighlightedAgent = isComposerActive && composerTargetAgentId === agent.id;
       const isAgentChatOpen = activeChatAgentId === agent.id;
       const agentInboxItems = (snapshot.agentInbox ?? []).filter((item) => item.agentId === agent.id);
@@ -276,17 +316,6 @@ export function buildCanvasGraph(
       const activeTaskTitle = agentOperatorTasks.find((task) => task.status === "running")?.title ??
         agentOperatorTasks.find((task) => isLiveTask(task))?.title;
       const modelLabel = resolveAgentModelLabel(agent.modelId, snapshot.models);
-      const savedAgentPosition = resolvePersistedPosition(
-        toPersistedAgentPositionKey(agent),
-        { x: agentX, y: agentY },
-        persistedNodePositions,
-        toLegacyPersistedAgentPositionKey(agent.id)
-      );
-      // Move the previous automatic mobile position into the wider two-column layout.
-      const agentPosition = compact && isManager && savedAgentPosition.x === groupX + 34 && savedAgentPosition.y === groupY + 75
-        ? { x: agentX, y: agentY }
-        : savedAgentPosition;
-
       contentNodes.push({
         id: agent.id,
         type: "agent",
@@ -623,6 +652,7 @@ export function buildCanvasGraph(
         data: {
           workspace,
           managerCanvas: Boolean(manager),
+          managerHeaderWidth: manager ? baseGroupWidth - 34 : undefined,
           surfaceTheme,
           emphasis: !activeWorkspaceId || activeWorkspaceId === workspace.id,
           taskCardCount: workspaceToggleTasks.length,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Image from "next/image";
 import Link from "next/link";
@@ -64,6 +64,8 @@ type OnboardingVisualStage = WizardStage | "finish";
 
 type SetupRelease = {
   version: string;
+  defaultVersion?: string;
+  versions?: string[];
   confirmation?: string | null;
   expiresAt?: number | null;
   review?: { version: string; reason: string; highOrCriticalCount?: number | null };
@@ -294,6 +296,9 @@ export function OpenClawOnboarding({
   const [releaseAttempt, setReleaseAttempt] = useState(0);
   const [releaseResult, setReleaseResult] = useState<{ key: string; release: SetupRelease } | null>(null);
   const [installReview, setInstallReview] = useState<SetupRelease | null>(null);
+  const [installTarget, setInstallTarget] = useState<string | null>(null);
+  const [installReviewPending, setInstallReviewPending] = useState(false);
+  const [installReviewError, setInstallReviewError] = useState<string | null>(null);
   const [installingVersion, setInstallingVersion] = useState<string | null>(null);
   const installButton = useRef<HTMLButtonElement>(null);
   const showOwner = needsOwnerAccount && (showSiwc || (visualStage === "system" && requestOwner));
@@ -306,19 +311,22 @@ export function OpenClawOnboarding({
     ? verifiedInstalledVersion ?? snapshot.diagnostics.localCliVersion ?? snapshot.diagnostics.version ?? null
     : null;
   const latestVersion = release?.error ? null : release?.version ?? null;
+  const installVersions = !systemHasCli && latestVersion ? release?.versions ?? [latestVersion] : [];
+  const defaultInstallVersion = release?.defaultVersion ?? latestVersion;
+  const selectedInstallVersion = installTarget && installVersions.includes(installTarget) ? installTarget : defaultInstallVersion;
   const activeVersion = snapshot.diagnostics.rpcOk ? snapshot.diagnostics.version ?? installedVersion : installedVersion;
   const hasUpdate = activeVersion && latestVersion && compareOpenClawReleaseVersions(latestVersion, activeVersion) > 0;
 
   useEffect(() => {
     if (!canDiscoverRelease) return;
     const controller = new AbortController();
-    const url = releaseMode === "installed" ? "/api/onboarding?discover=1" : "/api/onboarding";
+    const url = releaseMode === "installed" ? "/api/onboarding?discover=1" : "/api/onboarding?discover=versions";
     void (async () => {
       try {
         const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         const result = await response.json() as SetupRelease;
-        if (!response.ok || !result.version || (releaseMode === "install" && (!result.confirmation || result.review?.version !== result.version))) {
-          throw new Error(result.error ?? result.review?.reason ?? "The official OpenClaw release could not be checked.");
+        if (!response.ok || !result.version) {
+          throw new Error(result.error ?? "The official OpenClaw release could not be checked.");
         }
         if (!controller.signal.aborted) setReleaseResult({ key: releaseKey, release: result });
       } catch (error) {
@@ -334,11 +342,31 @@ export function OpenClawOnboarding({
   }, [canDiscoverRelease, releaseKey, releaseMode]);
 
   const retryRelease = () => setReleaseAttempt((attempt) => attempt + 1);
+  const reviewInstall = async (version: string) => {
+    setInstallReviewPending(true);
+    setInstallReviewError(null);
+    try {
+      const response = await fetch(`/api/onboarding?${new URLSearchParams({ target: version })}`, { cache: "no-store" });
+      const result = await response.json() as SetupRelease;
+      if (!response.ok || result.version !== version || result.review?.version !== version || !result.confirmation ||
+          !result.expiresAt || result.expiresAt <= Date.now()) {
+        setInstallReviewError(result.error ?? `Couldn’t verify OpenClaw v${version}. Try again or choose a different version.`);
+        return;
+      }
+      setInstallReview(result);
+    } catch {
+      setInstallReviewError(`Couldn’t verify OpenClaw v${version}. Try again.`);
+    } finally {
+      setInstallReviewPending(false);
+    }
+  };
   const confirmInstall = () => {
     if (!installReview?.confirmation) return;
     setInstallReview(null);
-    retryRelease();
-    if (!installReview.expiresAt || installReview.expiresAt <= Date.now()) return;
+    if (!installReview.expiresAt || installReview.expiresAt <= Date.now()) {
+      void reviewInstall(installReview.version);
+      return;
+    }
     setInstallingVersion(installReview.version);
     void onRunSystemSetup({ confirmation: installReview.confirmation, version: installReview.version });
   };
@@ -500,8 +528,15 @@ export function OpenClawOnboarding({
                     reduced={Boolean(reduceMotion)}
                     installedVersion={installedVersion}
                     latestVersion={latestVersion}
+                    installChoice={selectedInstallVersion && installVersions.length ? {
+                      versions: installVersions, selected: selectedInstallVersion, defaultVersion: defaultInstallVersion,
+                      reviewing: installReviewPending, onChange: (version) => {
+                        setInstallTarget(version);
+                        setInstallReviewError(null);
+                      }
+                    } : null}
                     installingVersion={systemRun.runState === "running" ? installingVersion : null}
-                    releaseError={release?.error ?? null}
+                    releaseError={release?.error ?? (!systemHasCli ? installReviewError : null)}
                     releasePending={canDiscoverRelease && !release}
                     hasUpdate={Boolean(hasUpdate)}
                     onRetryRelease={retryRelease}
@@ -669,7 +704,7 @@ export function OpenClawOnboarding({
 
                             if (!systemHasCli) {
                               if (needsOwnerAccount) setRequestOwner(true);
-                              else if (release?.confirmation && release.expiresAt && release.expiresAt > Date.now()) setInstallReview(release);
+                              else if (selectedInstallVersion && !installReviewPending) void reviewInstall(selectedInstallVersion);
                               else retryRelease();
                               return;
                             }
@@ -692,12 +727,13 @@ export function OpenClawOnboarding({
                         disabled={
                           stageRun.runState === "running" ||
                           isPrimaryActionResolving ||
+                          (visualStage === "system" && installReviewPending) ||
                           (visualStage === "system" && !systemHasCli && !needsOwnerAccount && !release) ||
                           primaryAction.kind === "select-model"
                         }
                         className="onboarding-primary-action"
                       >
-                        {stageRun.runState === "running" || isPrimaryActionResolving || (visualStage === "system" && !systemHasCli && !needsOwnerAccount && !release) ? (
+                        {stageRun.runState === "running" || isPrimaryActionResolving || (visualStage === "system" && (installReviewPending || (!systemHasCli && !needsOwnerAccount && !release))) ? (
                           <>
                             <LoaderCircle className="mr-1.5 h-3 w-3 motion-safe:animate-spin" />
                             {stageRun.runState === "running" ? "Working..." : "Checking..."}
@@ -722,7 +758,7 @@ export function OpenClawOnboarding({
           </div>
         </div>
       </motion.div>
-      {installReview ? (
+      {installReview && visualStage === "system" && !systemHasCli ? (
         <MissionControlDialogShell
           open
           onOpenChange={(open) => { if (!open) setInstallReview(null); }}
@@ -860,6 +896,7 @@ function SetupSystemStage({
   reduced,
   installedVersion,
   latestVersion,
+  installChoice,
   installingVersion,
   releaseError,
   releasePending,
@@ -879,6 +916,13 @@ function SetupSystemStage({
   reduced: boolean;
   installedVersion: string | null;
   latestVersion: string | null;
+  installChoice: {
+    versions: string[];
+    selected: string;
+    defaultVersion: string | null;
+    reviewing: boolean;
+    onChange: (version: string) => void;
+  } | null;
   installingVersion: string | null;
   releaseError: string | null;
   releasePending: boolean;
@@ -890,6 +934,7 @@ function SetupSystemStage({
   phaseLabel: string;
   onOpenGatewayAuthSettings: () => void;
 }) {
+  const versionFieldId = useId();
   const activeStep = steps.find((step) => step.state === "current");
   const isRuntimeVerification = activeStep?.id === "runtime";
   const isSetupRunning = run.runState === "running";
@@ -917,14 +962,36 @@ function SetupSystemStage({
         title={isRuntimeVerification ? "Verifying OpenClaw runtime" : "Setting up OpenClaw"}
         description={isRuntimeVerification ? "Checking the connection to AgentOS." : "Preparing this computer for your agents."}
       />
-      {!checking && (installedVersion || latestVersion || installingVersion) ? (
+      {!checking && (installedVersion || installingVersion || (latestVersion && !installChoice)) ? (
         <dl className="mt-4 flex flex-wrap gap-x-5 gap-y-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm">
           {installedVersion ? <div><dt className="text-xs text-muted-foreground">Installed version</dt><dd className="font-semibold tabular-nums">v{installedVersion}</dd></div> : null}
           {installingVersion && !installedVersion
             ? <div><dt className="text-xs text-muted-foreground">Installing</dt><dd className="font-semibold tabular-nums">v{installingVersion}</dd></div>
-            : latestVersion ? <div><dt className="text-xs text-muted-foreground">{installedVersion ? "Latest stable" : "Version to install"}</dt><dd className="font-semibold tabular-nums">v{latestVersion}</dd></div> : null}
+            : latestVersion ? <div><dt className="text-xs text-muted-foreground">Latest stable</dt><dd className="font-semibold tabular-nums">v{latestVersion}</dd></div> : null}
           {hasUpdate && !isSetupRunning ? <Link href="/updates" className="ml-auto self-center text-sm font-medium text-primary underline-offset-4 hover:underline">Review update</Link> : null}
         </dl>
+      ) : null}
+      {!checking && !isSetupRunning && installChoice ? (
+        <div className="mt-4">
+          <label htmlFor={versionFieldId} className="mb-1.5 block text-xs font-medium text-muted-foreground">Version to install</label>
+          <div className="relative">
+            <select
+              id={versionFieldId}
+              name="openclaw-version"
+              value={installChoice.selected}
+              disabled={installChoice.reviewing}
+              onChange={(event) => installChoice.onChange(event.target.value)}
+              className="block min-h-12 w-full cursor-pointer appearance-none rounded-xl border border-border bg-muted/40 px-3 pe-10 text-base font-semibold tabular-nums text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-wait disabled:opacity-70"
+            >
+              {installChoice.versions.map((version) => (
+                <option className="bg-card text-foreground" key={version} value={version}>
+                  {`v${version}${version === latestVersion ? " · Latest stable" : version === installChoice.defaultVersion ? " · Default" : ""}`}
+                </option>
+              ))}
+            </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          </div>
+        </div>
       ) : null}
       {releasePending ? <p role="status" className="mt-3 text-sm text-muted-foreground">Checking the latest stable release…</p> : null}
       {releaseError ? (

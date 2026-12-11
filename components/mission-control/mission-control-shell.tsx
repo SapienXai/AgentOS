@@ -462,6 +462,7 @@ export function MissionControlShell({
     return () => window.clearTimeout(timer);
   }, [setResetDialogTarget]);
   const recentCreatedAgentTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenLiveAgentsRef = useRef<{ root: string; ids: Set<string> } | null>(null);
   const agentCreationWarningTimeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const [gatewayDraft, setGatewayDraft] = useState(() => resolveGatewayDraft(initialSnapshot));
   const [workspaceRootDraft, setWorkspaceRootDraft] = useState(() => resolveWorkspaceRootDraft(initialSnapshot));
@@ -1256,8 +1257,28 @@ export function MissionControlShell({
     }, AGENT_CREATION_BIRTH_DURATION_MS);
   }, []);
 
+  useEffect(() => {
+    if (mode !== "mission" || !hasReceivedLiveSnapshot || snapshot.mode !== "live" || !snapshot.diagnostics.rpcOk) return;
+
+    const root = snapshot.diagnostics.workspaceRoot;
+    const seen = seenLiveAgentsRef.current;
+    if (!seen || seen.root !== root) {
+      seenLiveAgentsRef.current = { root, ids: new Set(snapshot.agents.map(({ id }) => id)) };
+      return;
+    }
+
+    const newAgents = snapshot.agents.filter(({ id }) => !seen.ids.has(id));
+    for (const { id } of newAgents) seen.ids.add(id);
+    const newestAgent = newAgents
+      .filter((agent) => agent.workspaceId === activeWorkspaceId && agent.kind !== "system")
+      .sort((left, right) => (right.createdAt ?? 0) - (left.createdAt ?? 0))[0];
+    if (newestAgent) handleCreatedAgentVisible(newestAgent.id);
+  }, [activeWorkspaceId, handleCreatedAgentVisible, hasReceivedLiveSnapshot, mode, snapshot.agents,
+    snapshot.diagnostics.rpcOk, snapshot.diagnostics.workspaceRoot, snapshot.mode]);
+
   const handleAgentCreationPending = useCallback((agent: PendingAgentProjection) => {
     setActiveWorkspaceId(agent.workspaceId);
+    setFocusedAgentId(null);
     selectNode(agent.id);
     setPendingCreatedAgents((current) => [
       ...current.filter((entry) => entry.id !== agent.id),
@@ -1285,7 +1306,7 @@ export function MissionControlShell({
       }, 12000);
       agentCreationWarningTimeoutsRef.current.set(agent.id, timeout);
     }
-  }, [selectNode, setActiveWorkspaceId]);
+  }, [selectNode, setActiveWorkspaceId, setFocusedAgentId]);
 
   const handleWorkspaceCreated = useCallback((result: WorkspaceCreateResult | WorkspacePlanDeployResult) => {
     setPendingWorkspaceCreations([]);
@@ -4699,7 +4720,7 @@ export function MissionControlShell({
             activeWorkspaceId={activeWorkspaceId}
             selectedNodeId={selectedNodeId}
             focusedAgentId={focusedAgentId}
-            recentCreatedAgentId={recentCreatedAgentId}
+            recentCreatedAgentId={isFloatingHeaderHidden ? null : recentCreatedAgentId}
             composerTargetAgentId={composerTargetAgentId}
             activeChatAgentId={activeChatAgentId}
             isComposerActive={isComposerActive}
