@@ -208,12 +208,17 @@ for (const width of [320, 1440]) {
     expect((await controls.boundingBox()).width).toBeGreaterThan((await dialog.boundingBox()).width * 0.82);
     if (width === 320) {
       const slot = dialog.getByRole("combobox", { name: "Scheduled time" });
-      await slot.selectOption(automationId + "2");
+      await slot.click();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
       await expect(slot).toHaveValue(automationId + "2");
     }
     const edit = dialog.getByRole("button", { name: /Edit automation/ });
     await edit.click();
     await expect(page.getByRole("dialog", { name: "Edit automation" })).toBeVisible();
+    const frequency = page.getByRole("combobox", { name: "Frequency" });
+    await expect(frequency).toHaveCSS("background-image", /url\(/);
+    await expect(frequency).toHaveCSS("appearance", /^(none|base-select)$/);
     await page.keyboard.press("Escape");
     await expect(edit).toBeFocused();
     await dialog.getByRole("button", { name: /^Delete / }).click();

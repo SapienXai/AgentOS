@@ -2728,6 +2728,143 @@ html:not(.dark) .agent-node__birth-online-steps {
   }
 }
 
+/* Single-value selects share the same trigger. Embedded toolbar icons stay in place. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  color-scheme: light;
+}
+
+.dark select:not([multiple]):not([size]) {
+  color-scheme: dark;
+}
+
+select:not([multiple]):not([size]):not(.appearance-none) {
+  padding-inline-end: 2.125rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2359667b' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-position: right 0.65rem center;
+  background-repeat: no-repeat;
+  background-size: 1rem 1rem;
+}
+
+.dark select:not([multiple]):not([size]):not(.appearance-none) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23b6c2d5' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+}
+
+select:not([multiple]):not([size]):enabled:hover {
+  border-color: hsl(var(--agentos-text-muted) / 0.56);
+}
+
+select:not([multiple]):not([size]):focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+select:not([multiple]):not([size]):disabled {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+
+select option, select optgroup {
+  background-color: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+}
+
+select option:disabled {
+  color: hsl(var(--muted-foreground));
+}
+
+/* Preserve native selection, typeahead and form validation in every engine. */
+@supports (appearance: base-select) {
+  select:not([multiple]):not([size]),
+  select:not([multiple]):not([size])::picker(select) {
+    appearance: base-select;
+  }
+
+  select:not([multiple]):not([size]) {
+    align-content: center;
+    align-items: center;
+  }
+
+  select:not([multiple]):not([size])::picker-icon {
+    display: none;
+  }
+
+  select:not([multiple]):not([size])::picker(select) {
+    margin-block: 0.375rem;
+    padding: 0.3125rem;
+    max-inline-size: calc(100dvw - 1.5rem);
+    max-block-size: min(22rem, 50dvh);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.875rem;
+    background: hsl(var(--popover));
+    box-shadow: var(--shadow-panel);
+    color: hsl(var(--popover-foreground));
+    font: 500 0.875rem/1.4 var(--font-body);
+    text-align: start;
+    text-transform: none;
+    letter-spacing: normal;
+  }
+
+  select:not([multiple]):not([size]) option {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-block-size: 2.5rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.5625rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  select:not([multiple]):not([size]) option:checked {
+    background-color: hsl(var(--primary) / 0.09);
+    color: hsl(var(--interactive-ink));
+    font-weight: 600;
+  }
+
+  select:not([multiple]):not([size]) option:hover:enabled {
+    background-color: hsl(var(--muted));
+  }
+
+  select:not([multiple]):not([size]) option:focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: -2px;
+  }
+
+  select:not([multiple]):not([size]) option:disabled {
+    cursor: not-allowed;
+  }
+
+  select:not([multiple]):not([size]) option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: hsl(var(--interactive-ink));
+  }
+}
+
+@media (pointer: coarse) {
+  select:not([multiple]):not([size]), select:not([multiple]):not([size]) option {
+    min-block-size: 2.75rem;
+    font-size: 1rem;
+  }
+}
+
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]):not(.appearance-none) {
+    appearance: auto;
+    background-image: none;
+    padding-inline-end: 0.5rem;
+  }
+}
+
 /* Before client instrumentation resolves system preferences, keep server content legible. */
 @media (prefers-color-scheme: dark) {
   :root:not([style*="color-scheme"]):not(.dark) {

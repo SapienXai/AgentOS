@@ -1070,7 +1070,7 @@ function MobileWorkspaceCreateForm({
             value={template}
             onChange={(event) => onTemplateChange(event.target.value as WorkspaceTemplate)}
             disabled={disabled}
-            className={cn(controlClassName, "w-full appearance-none px-3 outline-none")}
+            className={cn(controlClassName, "w-full px-3 outline-none")}
           >
             {WORKSPACE_TEMPLATE_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
