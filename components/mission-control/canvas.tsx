@@ -37,7 +37,6 @@ import {
 } from "@/components/mission-control/canvas.utils";
 import {
   buildCanvasGraph,
-  compactManagerWidth,
   isTaskHidden,
   resolveTaskOwnerId,
   resolveTaskWorkspaceId
@@ -64,6 +63,7 @@ import type { ManagerSetupRequest } from "@/components/mission-control/workspace
 import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
 import type { AutomationCard } from "@/lib/agentos/operations/types";
 import { cn } from "@/lib/utils";
+import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
 import { layoutAttachedAutomations } from "@/components/mission-control/canvas.layout";
 
 const CanvasAutomationDetails = dynamic(() => import("@/components/operations/operations/operations-jobs-page-content")
@@ -98,51 +98,31 @@ function frameEmployee(
   return true;
 }
 
-function frameCompactWorkspace(
+function frameWorkspace(
   flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
   container: HTMLDivElement | null,
-  workspaceId: string,
-  fitEntireWorkspace = false
+  workspaceId: string | undefined,
+  compact: boolean
 ) {
-  const workspace = flow?.getNode(workspaceId);
-  if (!flow || !container || workspace?.type !== "workspace" || !workspace.data.managerCanvas) return false;
-  const width = fitEntireWorkspace
-    ? workspace.measured?.width ?? workspace.width ?? Number(workspace.style?.width ?? compactManagerWidth)
-    : compactManagerWidth;
-  const zoom = Math.min(0.96, (container.clientWidth - 24) / width);
+  if (!workspaceId || !container || !flow || !container.clientWidth || !container.clientHeight) return false;
+  const workspace = flow.getNode(workspaceId);
+  if (workspace?.type !== "workspace") return false;
+
+  // The employee lane can grow indefinitely. Keep the workspace header in view
+  // on entry and leave the full graph to the explicit fit-to-view command.
+  const width = Number(workspace.style?.width ?? workspace.measured?.width);
+  if (!width) return false;
+  const headerWidth = workspace.data.managerHeaderWidth;
+  const frameWidth = headerWidth ? headerWidth + 34 : width;
+  const top = compact ? 64 : 92;
+  const zoom = Math.max(compact ? 0.2 : 0.42, Math.min(
+    compact ? 0.96 : 0.9,
+    (container.clientWidth - (compact ? 24 : 152)) / frameWidth,
+    (container.clientHeight - top - (compact ? 122 : 78)) / (compact ? 600 : 735)
+  ));
   void flow.setViewport({
-    x: (container.clientWidth - width * zoom) / 2 - workspace.position.x * zoom,
-    y: 56 - workspace.position.y * zoom,
-    zoom
-  });
-  return true;
-}
-
-function frameDesktopManagerWorkspace(
-  flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
-  container: HTMLDivElement | null,
-  workspaceId: string
-) {
-  const nodes = flow?.getNodes();
-  const workspace = nodes?.find((node) => node.id === workspaceId && node.type === "workspace");
-  const topics = nodes?.filter((node) => node.type === "manager-action")
-    .filter(({ data }) => data.workspaceId === workspaceId);
-  if (!flow || !container || !workspace || !topics?.length || topics.some((node) => node.dragging)) return false;
-  const manager = flow.getNode(topics[0].data.agentId);
-  if (!manager || manager.dragging) return false;
-
-  const left = Math.min(manager.position.x, ...topics.map(({ position }) => position.x));
-  const right = Math.max(manager.position.x + (manager.measured?.width ?? 272),
-    ...topics.map((node) => node.position.x + (node.measured?.width ?? 244)));
-  const top = Math.min(workspace.position.y, manager.position.y, ...topics.map(({ position }) => position.y));
-  const bottom = Math.max(manager.position.y + (manager.measured?.height ?? 450),
-    ...topics.map((node) => node.position.y + (node.measured?.height ?? 66)));
-  const zoom = Math.max(0.42, Math.min(0.9, (container.clientWidth - 180) / (right - left),
-    (container.clientHeight - 144) / (bottom - top)));
-
-  void flow.setViewport({
-    x: (container.clientWidth - (left + right) * zoom) / 2,
-    y: 80 - top * zoom,
+    x: (container.clientWidth - frameWidth * zoom) / 2 - workspace.position.x * zoom,
+    y: top - workspace.position.y * zoom,
     zoom
   });
   return true;
@@ -694,16 +674,17 @@ export function MissionCanvas({
     }
   }, []);
 
-  const managerWorkspaceId = nodes.find((node) =>
-    node.type === "workspace" && node.id === activeWorkspaceId && node.data.managerCanvas
-  )?.id;
+  const workspaces = nodes.filter(node => node.type === "workspace");
+  const workspaceFrame = workspaces.find(node => node.id === activeWorkspaceId)
+    ?? (workspaces.length === 1 ? workspaces[0] : undefined);
+  const workspaceFrameId = workspaceFrame?.id;
+  const workspaceHeaderWidth = workspaceFrame?.data.managerHeaderWidth;
   const roster = nodes.filter(node => node.type === "agent")
     .filter(node => (!activeWorkspaceId || node.data.agent.workspaceId === activeWorkspaceId) && !node.data.pendingCreation);
   const mobileEmployee = compactManagerCanvas && !focusedAgentId
-    ? roster.find(node => node.id === selectedNodeId) ?? roster[0] : undefined;
-  const mobileEmployeeId = !managerWorkspaceId ? mobileEmployee?.id : undefined;
+    ? roster.find(node => node.id === selectedNodeId) ?? roster.find(node => isWorkspaceManager(node.data.agent)) ?? roster[0]
+    : undefined;
   const showEmployeeControls = mobileEmployee && !isComposerActive && !activeChatAgentId;
-  const compactManagerWorkspaceId = compactManagerCanvas ? managerWorkspaceId : undefined;
 
   useEffect(() => {
     if (!reactFlowRef.current) {
@@ -743,9 +724,7 @@ export function MissionCanvas({
         }
       }
 
-      if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId)) return;
-      if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlow, containerRef.current, managerWorkspaceId)) return;
-      if (frameEmployee(reactFlow, containerRef.current, mobileEmployeeId)) return;
+      if (frameWorkspace(reactFlow, containerRef.current, workspaceFrameId, compactManagerCanvas)) return;
       reactFlow?.fitView({
         padding: focusedAgentId ? 0.2 : workspacePadding,
         duration: canvasDuration(),
@@ -754,7 +733,7 @@ export function MissionCanvas({
     }, 0);
 
     return () => clearTimeout(timeoutId);
-  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerWorkspaceId, managerWorkspaceId, mobileEmployeeId]);
+  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerCanvas, workspaceFrameId, workspaceHeaderWidth]);
 
   const createdAgentNode = nodes.find((node) =>
     node.id === recentCreatedAgentId && node.type === "agent" &&
@@ -899,9 +878,7 @@ export function MissionCanvas({
       fitTimeoutId = setTimeout(() => {
         const reveal = lastAgentRevealRef.current;
         if (reveal?.scope === canvasScopeKey && performance.now() < reveal.until) return;
-        if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container, compactManagerWorkspaceId)) return;
-        if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlowRef.current, container, managerWorkspaceId)) return;
-        if (frameEmployee(reactFlowRef.current, container, mobileEmployeeId)) return;
+        if (frameWorkspace(reactFlowRef.current, container, workspaceFrameId, compactManagerCanvas)) return;
         reactFlowRef.current?.fitView({ padding: workspacePadding, duration: canvasDuration(), maxZoom: 0.9 });
       }, 90);
     });
@@ -915,7 +892,7 @@ export function MissionCanvas({
         clearTimeout(fitTimeoutId);
       }
     };
-  }, [canvasScopeKey, compactManagerWorkspaceId, managerWorkspaceId, mobileEmployeeId]);
+  }, [canvasScopeKey, compactManagerCanvas, workspaceFrameId, workspaceHeaderWidth]);
 
   useEffect(() => {
     if (!hasHydratedPersistedNodePositionsRef.current) {
@@ -959,20 +936,17 @@ export function MissionCanvas({
       return;
     }
 
-    if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId, true)) return;
-
     void reactFlow.fitView({
-      padding: focusedAgentId ? 0.2 : workspacePadding,
+      padding: focusedAgentId ? 0.2 : compactManagerCanvas ? { top: "64px", bottom: "130px", left: "12px", right: "12px" } : workspacePadding,
       duration: canvasDuration(),
       maxZoom: focusedAgentId ? 1.05 : 0.9
     });
   }
 
   const zoomPercent = Math.round(canvasZoom * 100);
-  const managerListNodes = nodes.filter((node) => node.type === "manager-action");
 
   return (
-    <div ref={containerRef} className={cn("relative h-full w-full", mobileEmployeeId && "employee-focus", className)}>
+    <div ref={containerRef} className={cn("relative h-full w-full", className)}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -1023,9 +997,11 @@ export function MissionCanvas({
         proOptions={{ hideAttribution: true }}
         className="h-full w-full rounded-[inherit]"
       />
-      {openedAutomation ? <MissionControlDialogShell open title={openedAutomation.name} icon={CalendarClock}
+      {openedAutomation ? <MissionControlDialogShell open title={<span className="line-clamp-2 [overflow-wrap:anywhere]" title={openedAutomation.name}>{openedAutomation.name}</span>} icon={CalendarClock}
         description={snapshot.agents.find((agent) => agent.id === openedAutomation.agentId)?.name ?? "OpenClaw automation"}
-        surfaceTheme={surfaceTheme} variant="quiet" contentClassName="sm:max-w-[640px]"
+        surfaceTheme={surfaceTheme} variant="quiet" contentClassName="sm:h-auto sm:max-h-[min(90dvh,820px)] sm:max-w-[640px]"
+        headerClassName="text-left sm:px-6 [&_p]:line-clamp-1 [&_p]:[overflow-wrap:anywhere]"
+        bodyClassName="min-w-0 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-5"
         onOpenChange={(open) => { if (!open) setAutomationDialog(null); }}
         onCloseAutoFocus={(event) => {
           const opener = automationDialog?.opener;
@@ -1037,21 +1013,6 @@ export function MissionCanvas({
           activeWorkspaceId={snapshot.agents.find((agent) => agent.id === openedAutomation.agentId)?.workspaceId ?? activeWorkspaceId}
           workspaceSelectionReady surfaceTheme={surfaceTheme} refresh={async () => { await onRefresh?.(); }} />
       </MissionControlDialogShell> : null}
-      {managerListNodes.length > 0 ? (
-        <details
-          key={activeWorkspaceId ?? "manager-actions"}
-          className="absolute bottom-36 left-4 z-20 max-h-[55%] w-fit max-w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-border bg-card text-sm text-foreground shadow-lg lg:bottom-5 lg:left-auto lg:right-20"
-        >
-          <summary className="flex min-h-11 cursor-pointer items-center px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-500">Workspace setup</summary>
-          <ul className="min-w-[210px] border-t border-border p-1">
-            {managerListNodes.map(({ id, data: { topic, agentId, workspaceId, disabled, onRequest } }) => (
-              <li key={id}>
-                <button type="button" disabled={disabled} className="min-h-11 w-full rounded-lg px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-60" onClick={() => onRequest({ topic, agentId, workspaceId })}>{topic.title}</button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
       {showEmployeeControls && (
         <section aria-label="Employee controls" className="absolute inset-x-3 bottom-2 z-20 mx-auto flex max-w-md items-center gap-1 rounded-2xl border bg-card p-1.5 text-sm text-card-foreground shadow-panel">
           <select aria-label="Focus employee" value={mobileEmployee.id}

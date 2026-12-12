@@ -133,7 +133,7 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
   }
 
   const notices = data?.notices ?? [];
-  return <OperationsPageLayout reserveInspector main={<>
+  return <OperationsPageLayout reserveInspector={!groupId} main={<>
     {!groupId ? <PageHeader title="Automations" subtitle={workspace ? `Scheduled work in ${workspace.name}` : "Scheduled work across workspaces"} actions={<>
       <Button type="button" variant="secondary" className="min-h-11" disabled={loading} onClick={() => void load()}>
         <RefreshCw className={cn("mr-2 size-4", loading && "motion-safe:animate-spin")} aria-hidden="true" /> Refresh
@@ -166,21 +166,46 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
       <p className="py-1 text-sm text-muted-foreground">For Telegram or another connected app, set up delivery with your Workspace Manager.</p>
       <Link href={`/chat?employee=${encodeURIComponent(manager.id)}`} className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Open manager chat</Link>
     </div> : null}
-    <SectionCard title={groupId ? "Schedule details" : "Schedules"}>
+    {groupId ? <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+      {!workspaceSelectionReady || (loading && !data) ? (
+        <p role="status" className="flex min-h-24 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> Loading schedule…
+        </p>
+      ) : available && current ? <>
+        {jobs.length > 1 && <label className="block text-sm font-medium">
+          Scheduled time
+          <span className="relative mt-1.5 block">
+          <select className={cn(selectClassName, "h-11 min-w-0 appearance-none pr-9")} value={current.id} onChange={event => setSelected(event.target.value)}>
+            {shownGroups.flatMap(group => group.jobs).map((job, index) => (
+              <option key={job.id} value={job.id}>{index + 1}. {job.trigger?.kind === "at" ? formatAutomationTime(job.trigger.at) : humanSchedule(job)}</option>
+            ))}
+          </select>
+          <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-3.5 size-4" />
+          </span>
+        </label>}
+        {data.scheduler.enabled === false && <p className="text-sm text-muted-foreground">The OpenClaw scheduler is disabled. Future runs are on hold.</p>}
+        <OperationJobRow key={current.id} job={current} runs={data.runs.filter(run => run.jobId === current.id)}
+          snapshot={snapshot} surfaceTheme={surfaceTheme} inDialog expanded selected busyAction={busyAction}
+          onAction={perform} onEdit={edit} onDelete={() => setDeleteTarget(current)} />
+      </> : !loadError && <EmptyState title={available ? "Automation unavailable" : "Scheduler unavailable"}
+        description={available ? "OpenClaw no longer lists this automation in the workspace." : "The schedule could not be read from OpenClaw."} />}
+      {(loadError || (!loading && (!available || !current))) && <Button type="button" variant="secondary" className="min-h-11" disabled={loading} onClick={() => void load()}>
+        <RefreshCw className="mr-2 size-4" aria-hidden="true" /> Retry
+      </Button>}
+    </div> : <SectionCard title="Schedules">
       {!workspaceSelectionReady || (loading && !data) ? <p role="status" className="p-4 text-sm text-muted-foreground">Loading automations…</p> : null}
       {available && workspaceSelectionReady ? <div className="space-y-3 p-3 sm:p-4">
-        {jobs.length > 0 && !groupId ? <div role="group" aria-label="Filter schedules" className="flex flex-wrap items-center gap-1.5">
+        {jobs.length > 0 ? <div role="group" aria-label="Filter schedules" className="flex flex-wrap items-center gap-1.5">
           {jobFilters.map(({ id, label }) => <Button key={id} type="button" variant={filter === id ? "secondary" : "ghost"}
             className={cn("min-h-11 rounded-lg px-3 text-sm", filter === id && "ring-1 ring-inset ring-border")} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</Button>)}
         </div> : null}
         {shownGroups.length > 0 ? <div className="space-y-2">{shownGroups.map((group) => {
           const occurrences = group.jobs.map((job) => <div key={job.id} id={"scheduled-" + job.id} tabIndex={-1} className="scroll-mt-20"><OperationJobRow job={job}
-            occurrence={group.count > 1} inlineHistory={Boolean(groupId)} runs={(data?.runs ?? []).filter((run) => run.jobId === job.id)} snapshot={snapshot} surfaceTheme={surfaceTheme}
+            occurrence={group.count > 1} runs={(data?.runs ?? []).filter((run) => run.jobId === job.id)} snapshot={snapshot} surfaceTheme={surfaceTheme}
             expanded={expanded === job.id} selected={current?.id === job.id} busyAction={busyAction} onToggle={() => {
               setSelected(job.id);
               setExpanded((value) => value === job.id ? null : job.id);
             }} onAction={perform} onEdit={edit} onDelete={() => setDeleteTarget(job)} /></div>);
-          if (groupId) return <div className="space-y-2" key={group.id}>{occurrences}</div>;
           return group.count > 1 ? <details className="group/series rounded-xl border border-border bg-card" key={group.id}>
             <summary className="flex min-h-[76px] cursor-pointer list-none items-center gap-3 rounded-xl p-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring [&::-webkit-details-marker]:hidden sm:px-4">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarClock className="size-4" aria-hidden="true" /></span>
@@ -198,10 +223,10 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
             <div className="divide-y divide-border/70 border-t border-border px-2.5 sm:px-3">{occurrences}</div>
           </details> : occurrences[0];
         })}</div> : <EmptyState
-          title={groupId ? "Automation unavailable" : jobs.length ? "No matching automations" : "No automations yet"}
-          description={groupId ? "OpenClaw no longer lists this automation in the workspace." : jobs.length ? "Choose another filter to see more schedules." : "Ask your Workspace Manager to schedule recurring work, or create a schedule here."} />}
+          title={jobs.length ? "No matching automations" : "No automations yet"}
+          description={jobs.length ? "Choose another filter to see more schedules." : "Ask your Workspace Manager to schedule recurring work, or create a schedule here."} />}
       </div> : null}
-    </SectionCard>
+    </SectionCard>}
     {!groupId && !scheduled && snapshot.nativeWork ? <details className="rounded-xl border border-border bg-card p-4">
       <summary className="min-h-8 cursor-pointer text-sm font-medium text-foreground">Suggested work</summary>
       <div className="mt-3"><SuggestedWorkPanel nativeWork={snapshot.nativeWork} refresh={refresh} /></div>
@@ -234,7 +259,7 @@ async function postOperation(body: Record<string, unknown>) {
   return result;
 }
 
-function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected, busyAction, onToggle, onAction, onEdit, onDelete, occurrence, inlineHistory }: {
+function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected, busyAction, onToggle, onAction, onEdit, onDelete, occurrence, inDialog }: {
   job: OperationJob;
   runs: OperationsSnapshot["runs"];
   snapshot: MissionControlSnapshot;
@@ -242,12 +267,12 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
   expanded: boolean;
   selected: boolean;
   busyAction: { jobId: string; action: JobAction } | null;
-  onToggle: () => void;
+  onToggle?: () => void;
   onAction: (action: JobAction, job: OperationJob) => Promise<void>;
   onEdit: (job: OperationJob, trigger: HTMLButtonElement) => void;
   onDelete: () => void;
   occurrence?: boolean;
-  inlineHistory?: boolean;
+  inDialog?: boolean;
 }) {
   const agent = snapshot.agents.find((entry) => entry.id === job.agentId) ?? null;
   const workspace = snapshot.workspaces.find((entry) => entry.id === job.workspaceId) ?? null;
@@ -266,6 +291,64 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
       ? "Pause future runs. The current OpenClaw run will continue because run cancellation is unsupported."
       : "Pause future scheduled runs"
     : "Resume this schedule";
+
+  const actionClass = inDialog ? "h-11 w-full gap-2 rounded-lg border border-border px-3 text-sm" : "size-11 rounded-lg p-0";
+  const actions = <TooltipProvider delayDuration={140}>
+        <div className={inDialog
+          ? "grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
+          : cn("items-center justify-end gap-1 border-t border-border/70 px-2 py-1 sm:flex sm:shrink-0 sm:border-0 sm:p-0", expanded ? "flex" : "hidden")}>
+          <JobActionTooltip label={running ? "Run unavailable" : "Run once now"} detail={running ? "This job already has an active OpenClaw run." : mutableReason ?? "Start one immediate run without changing the schedule."}>
+            <Button type="button" variant={inDialog ? "default" : "ghost"} className={actionClass} disabled={runDisabled} aria-label={`Run ${job.name} once now`} onClick={() => void onAction("run", job)}>{isBusy && busyAction?.action === "run" ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Zap className="size-4" />}{inDialog && "Run now"}</Button>
+          </JobActionTooltip>
+          <JobActionTooltip label={job.enabled ? "Pause schedule" : "Resume schedule"} detail={mutableReason ?? pauseTitle}>
+            <Button type="button" variant="ghost" className={actionClass} disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={job.enabled ? `Pause ${job.name}` : `Resume ${job.name}`} onClick={() => void onAction(job.enabled ? "pause" : "resume", job)}>{isBusy && (busyAction?.action === "pause" || busyAction?.action === "resume") ? <Loader2 className="size-4 motion-safe:animate-spin" /> : job.enabled ? <Pause className="size-4" /> : <Play className="size-4" />}{inDialog && (job.enabled ? "Pause" : "Resume")}</Button>
+          </JobActionTooltip>
+          <JobActionTooltip label="Edit automation" detail={mutableReason ?? "Edit the OpenClaw schedule and instructions."}>
+            <Button type="button" variant="ghost" className={actionClass} disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={`Edit automation ${job.name}`} onClick={(event) => onEdit(job, event.currentTarget)}><Settings2 className="size-4" />{inDialog && "Edit"}</Button>
+          </JobActionTooltip>
+          <JobActionTooltip label="Delete job" detail={mutableReason ?? "Permanently remove this job from OpenClaw after confirmation."}>
+            <Button type="button" variant="ghost" className={cn(actionClass, "text-muted-foreground hover:bg-destructive/10 hover:text-destructive")} disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={`Delete ${job.name}`} onClick={onDelete}><Trash2 className="size-4" />{inDialog && "Delete"}</Button>
+          </JobActionTooltip>
+        </div>
+      </TooltipProvider>;
+
+  if (inDialog) {
+    const status = running ? activeRun?.status === "queued" ? "Queued" : "Running"
+      : job.status === "active" ? "Scheduled" : job.status;
+    const lastRunAt = latestRun?.startedAt ?? job.lastRunAt;
+    const schedule = humanSchedule(job);
+    const timezone = job.trigger?.kind === "cron" ? job.trigger.timezone : null;
+    return <article aria-busy={isBusy} className="min-w-0 space-y-4">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold tracking-tight">{schedule}</h2>
+          <StatusBadge label={status} tone={tone(status.toLowerCase())} className={cn("capitalize", status === "scheduled" && scheduledJobBadgeClassName(surfaceTheme))} />
+        </div>
+        {timezone && !schedule.includes(timezone) && <p className="text-xs text-muted-foreground">{timezone}</p>}
+        {actions}
+        {mutableReason && <p className="text-sm text-muted-foreground">{mutableReason}</p>}
+        {job.reauthorizationRequired && <p className="text-sm text-muted-foreground">Reauthorize in the owning conversation to continue.</p>}
+        {running && <p className="text-sm text-muted-foreground">{job.enabled ? "Pausing affects future runs only." : "Future runs are paused."}</p>}
+        {job.lastRunStatus === "error" && <p className="text-sm font-medium text-destructive">Last run failed</p>}
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-4 rounded-xl border border-border bg-card p-4 text-sm">
+        <div><dt className="text-xs text-muted-foreground">Next run</dt><dd className="mt-1 font-medium">{job.status === "completed" ? "Completed" : !job.enabled ? "Paused" : job.nextRunAt ? formatDateTime(job.nextRunAt) : "Not scheduled"}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Last run</dt><dd className="mt-1 font-medium">{lastRunAt ? formatDateTime(lastRunAt) : job.capabilities.runHistory ? "No runs yet" : "Unavailable"}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Runs</dt><dd className="mt-1 font-medium">{job.capabilities.runHistory ? runs.length : "Unavailable"}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Token usage</dt><dd className="mt-1 font-medium">{tokenValues.length ? formatCompactNumber(totalTokens) : "Not reported"}</dd></div>
+      </dl>
+      {job.prompt && <details className="rounded-xl border border-border bg-card px-4">
+        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">Instructions</summary>
+        <p className="whitespace-pre-wrap pb-4 text-sm leading-relaxed text-muted-foreground">{job.prompt}</p>
+      </details>}
+      {job.latestOutput && !runs.length && <div>
+        <h3 className="mb-1 text-sm font-semibold">Latest result</h3>
+        <p className="whitespace-pre-wrap text-sm leading-relaxed">{job.latestOutput}</p>
+      </div>}
+      {job.capabilities.runHistory && <JobRunHistory runs={runs} latestOutput={job.latestOutput} />}
+      <SchedulerDetails job={job} agentName={agent?.name} workspaceName={workspace?.name} className="text-sm" />
+    </article>;
+  }
 
   return <article aria-busy={isBusy} className={cn(
     "group overflow-hidden rounded-xl border bg-card transition-colors motion-reduce:transition-none",
@@ -300,22 +383,7 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
         <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", expanded && "rotate-180")} />
       </button>
 
-      <TooltipProvider delayDuration={140}>
-        <div className={cn("items-center justify-end gap-1 border-t border-border/70 px-2 py-1 sm:flex sm:shrink-0 sm:border-0 sm:p-0", expanded ? "flex" : "hidden")}>
-          <JobActionTooltip label={running ? "Run unavailable" : "Run once now"} detail={running ? "This job already has an active OpenClaw run." : mutableReason ?? "Start one immediate run without changing the schedule."}>
-            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0" disabled={runDisabled} aria-label={`Run ${job.name} once now`} onClick={() => void onAction("run", job)}>{isBusy && busyAction?.action === "run" ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Zap className="size-4" />}</Button>
-          </JobActionTooltip>
-          <JobActionTooltip label={job.enabled ? "Pause schedule" : "Resume schedule"} detail={mutableReason ?? pauseTitle}>
-            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0" disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={job.enabled ? `Pause ${job.name}` : `Resume ${job.name}`} onClick={() => void onAction(job.enabled ? "pause" : "resume", job)}>{isBusy && (busyAction?.action === "pause" || busyAction?.action === "resume") ? <Loader2 className="size-4 motion-safe:animate-spin" /> : job.enabled ? <Pause className="size-4" /> : <Play className="size-4" />}</Button>
-          </JobActionTooltip>
-          <JobActionTooltip label="Edit automation" detail={mutableReason ?? "Edit the OpenClaw schedule and instructions."}>
-            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0" disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={`Edit automation ${job.name}`} onClick={(event) => onEdit(job, event.currentTarget)}><Settings2 className="size-4" /></Button>
-          </JobActionTooltip>
-          <JobActionTooltip label="Delete job" detail={mutableReason ?? "Permanently remove this job from OpenClaw after confirmation."}>
-            <Button type="button" variant="ghost" className="size-11 rounded-lg p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" disabled={Boolean(busyAction) || !job.capabilities.mutable} aria-label={`Delete ${job.name}`} onClick={onDelete}><Trash2 className="size-4" /></Button>
-          </JobActionTooltip>
-        </div>
-      </TooltipProvider>
+      {actions}
     </div>
 
     {expanded ? <div>
@@ -338,10 +406,10 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
             <summary className="min-h-10 cursor-pointer py-2.5 text-xs font-medium">Instructions</summary>
             <p className="pb-3 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">{job.prompt}</p>
           </details> : null}
-          <SchedulerDetails job={job} className={cn("mt-2", !inlineHistory && "xl:hidden")} />
+          <SchedulerDetails job={job} className="mt-2 xl:hidden" />
 
           {latestRun?.error || latestRun?.output || job.latestOutput ? <div className={cn("mt-2 rounded-lg border px-3 py-2 text-[11px] leading-5", latestRun?.error ? "border-destructive/20 bg-destructive/[0.05] text-destructive" : "border-border bg-card text-muted-foreground")}><span className="mr-2 font-semibold uppercase tracking-[0.12em]">{latestRun?.error ? "Latest error" : "Latest result"}</span><span className="line-clamp-2">{latestRun?.error ?? latestRun?.output ?? job.latestOutput}</span></div> : null}
-          <div className={cn("mt-3", !inlineHistory && "xl:hidden")}><JobRunHistory runs={runs} /></div>
+          <div className="mt-3 xl:hidden"><JobRunHistory runs={runs} /></div>
         </div>
       </div>
     </div> : null}
@@ -352,7 +420,7 @@ function JobMetric({ icon: Icon, label, value, detail }: { icon: typeof UserRoun
 function InlineDetail({ label, value, tone: detailTone = "default" }: { label: string; value: string; tone?: "default" | "live" | "danger" }) { return <div className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2"><span className="shrink-0 text-[9px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</span><span className={cn("truncate text-right text-[11px] font-medium", detailTone === "live" ? "text-[hsl(var(--status-success))]" : detailTone === "danger" ? "text-destructive" : "text-foreground")}>{value}</span></div>; }
 function JobActionTooltip({ label, detail, children }: { label: string; detail: string; children: React.ReactNode }) { return <Tooltip><TooltipTrigger asChild><span className="inline-flex">{children}</span></TooltipTrigger><TooltipContent side="top" className="max-w-[240px] px-3 py-2"><p className="text-[11px] font-semibold text-foreground">{label}</p><p className="mt-0.5 text-[10px] leading-4 text-muted-foreground">{detail}</p></TooltipContent></Tooltip>; }
 
-function DeleteOperationDialog({ job, busy, onClose, onConfirm }: { job: OperationJob | null; busy: boolean; onClose: () => void; onConfirm: (job: OperationJob) => Promise<void> }) { return <Dialog open={Boolean(job)} onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent className="w-[calc(100vw-24px)] max-w-[440px] gap-0 overflow-hidden rounded-[20px] border-border bg-popover p-0"><div className="border-b border-border px-5 py-4 pr-12"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></span><DialogHeader className="space-y-1"><DialogTitle className="text-base">Delete operation?</DialogTitle><DialogDescription>This permanently removes the job from OpenClaw and clears its AgentOS operation metadata.</DialogDescription></DialogHeader></div></div><div className="px-5 py-4"><p className="text-sm font-semibold text-foreground">{job?.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Historical runtime evidence already held by OpenClaw may remain available through its session history. Future scheduled runs will stop.</p></div><div className="flex justify-end gap-2 border-t border-border bg-muted/25 px-5 py-3.5"><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant="destructive" disabled={!job || busy} onClick={() => { if (job) void onConfirm(job); }}>{busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Trash2 className="mr-1.5 h-3.5 w-3.5" />}{busy ? "Deleting…" : "Delete job"}</Button></div></DialogContent></Dialog>; }
+function DeleteOperationDialog({ job, busy, onClose, onConfirm }: { job: OperationJob | null; busy: boolean; onClose: () => void; onConfirm: (job: OperationJob) => Promise<void> }) { return <Dialog open={Boolean(job)} onOpenChange={(open) => { if (!open && !busy) onClose(); }}><DialogContent className="w-[calc(100vw-24px)] max-w-[440px] gap-0 overflow-x-hidden overflow-y-auto rounded-[20px] border-border bg-popover p-0 [&_button]:min-h-11 [&_p]:[overflow-wrap:anywhere]"><div className="border-b border-border px-5 py-4 pr-16"><div className="flex items-start gap-3"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-destructive/20 bg-destructive/10 text-destructive"><Trash2 className="h-4 w-4" /></span><DialogHeader className="space-y-1"><DialogTitle className="text-base">Delete operation?</DialogTitle><DialogDescription>This permanently removes the job from OpenClaw and clears its AgentOS operation metadata.</DialogDescription></DialogHeader></div></div><div className="px-5 py-4"><p className="text-sm font-semibold text-foreground">{job?.name}</p><p className="mt-1 text-xs leading-5 text-muted-foreground">Historical runtime evidence already held by OpenClaw may remain available through its session history. Future scheduled runs will stop.</p></div><div className="flex justify-end gap-2 border-t border-border bg-muted/25 px-5 py-3.5"><Button type="button" variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant="destructive" disabled={!job || busy} onClick={() => { if (job) void onConfirm(job); }}>{busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Trash2 className="mr-1.5 h-3.5 w-3.5" />}{busy ? "Deleting…" : "Delete job"}</Button></div></DialogContent></Dialog>; }
 
 function JobDetail({ job, runs }: {
   job: OperationJob;
@@ -377,9 +445,12 @@ function JobDetail({ job, runs }: {
   );
 }
 
-function SchedulerDetails({ job, className }: { job: OperationJob; className?: string }) {
+function SchedulerDetails({ job, className, agentName, workspaceName }: { job: OperationJob; className?: string; agentName?: string; workspaceName?: string }) {
   return <details className={cn("text-xs text-muted-foreground", className)}>
     <summary className="min-h-10 cursor-pointer py-2.5 font-medium">Scheduler details</summary>
+    {agentName && <KeyValue label="Owner" value={agentName} />}
+    {workspaceName && <KeyValue label="Workspace" value={workspaceName} />}
+    {agentName && <KeyValue label="Model" value={job.model ?? "Default model"} />}
     <KeyValue label="Concurrency" value={job.safety?.concurrency ?? "Managed by OpenClaw"} />
     <KeyValue label="Session" value={job.sessionTarget ?? "Managed by OpenClaw"} />
     <KeyValue label="Delivery" value={job.deliveryMode ?? "Not reported"} />
@@ -387,7 +458,7 @@ function SchedulerDetails({ job, className }: { job: OperationJob; className?: s
   </details>;
 }
 
-function JobRunHistory({ runs }: { runs: OperationsSnapshot["runs"] }) {
+function JobRunHistory({ runs, latestOutput }: { runs: OperationsSnapshot["runs"]; latestOutput?: string | null }) {
   const ordered = [...runs].sort((left, right) =>
     Date.parse(right.startedAt ?? right.endedAt ?? "") - Date.parse(left.startedAt ?? left.endedAt ?? "")
   );
@@ -397,16 +468,16 @@ function JobRunHistory({ runs }: { runs: OperationsSnapshot["runs"] }) {
       {ordered.length ? (
         <div className="divide-y divide-border">
           {ordered.slice(0, 12).map((run, index) => (
-            <details key={run.id} open={index === 0 || undefined} className="px-3 py-2.5">
-              <summary className="flex min-h-9 cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-xs">
+            <details key={run.id} open={index === 0 || undefined} className="group/run px-3 py-1.5">
+              <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-xs [&::-webkit-details-marker]:hidden">
                 <span className="flex items-center gap-1.5 font-medium">
-                  <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <ChevronDown className="size-3.5 -rotate-90 text-muted-foreground group-open/run:rotate-0" aria-hidden="true" />
                   {index === 0 ? "Latest run" : run.startedAt ? formatDateTime(run.startedAt) : "Previous run"}
                 </span>
                 <StatusBadge label={run.status} tone={tone(run.status)} />
               </summary>
               <p className={cn("whitespace-pre-wrap break-words pb-1 text-sm leading-relaxed", run.error ? "text-destructive" : "text-muted-foreground")}>
-                {run.error || run.output || "The scheduler has no saved result for this run."}
+                {run.error || run.output || (index === 0 && !["running", "queued"].includes(run.status) && latestOutput) || "The scheduler has no saved result for this run."}
               </p>
             </details>
           ))}
@@ -514,9 +585,9 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
       closeClassName="right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] grid size-11 place-items-center">
       <form onSubmit={submit} className="flex h-full max-h-[inherit] flex-col">
         <div className="shrink-0 border-b border-border px-5 pb-4 pt-[max(1rem,env(safe-area-inset-top))] pr-16 sm:px-6 sm:pt-5 sm:pr-16">
-          <div className="flex items-start gap-3">
+          <div className="flex min-w-0 items-start gap-3">
             <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><CalendarClock className="size-5" aria-hidden="true" /></span>
-            <DialogHeader className="space-y-1">
+            <DialogHeader className="min-w-0 space-y-1 [&_p]:line-clamp-2 [&_p]:[overflow-wrap:anywhere]">
               <DialogTitle>{job ? "Edit automation" : "New automation"}</DialogTitle>
               <DialogDescription>{job?.name ?? "Choose what an agent should do and when it should run."}</DialogDescription>
             </DialogHeader>

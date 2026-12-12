@@ -161,3 +161,65 @@ for (const mobile of [false, true]) {
     }
   });
 }
+
+for (const width of [320, 1440]) {
+  test(`canvas frames the workspace and opens usable automation details at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: width === 320 ? "dark" : "light" });
+    const fixture = new AgentPlacementFixture();
+    fixture.hasSpecialist = true;
+    fixture.hasAutomation = true;
+    await fixture.install(page);
+    const workspaceId = fixture.snapshot().workspaces[0].id;
+    const job = {
+      id: automationId, name: automationName, agentId: specialistId, workspaceId, status: "paused",
+      enabled: false, capabilities: { mutable: true, runHistory: true }, health: { degraded: false },
+      trigger: { kind: "cron", expression: "0 9 * * 1-5", timezone: "Europe/Istanbul" },
+      prompt: "Check the distribution plan.", lastRunAt: null, nextRunAt: null
+    };
+    let unavailable = true;
+    await page.route("**/api/operations?group=*", route => {
+      if (unavailable) return route.fulfill({ status: 503, json: { error: "Schedule check failed" } });
+      return route.fulfill({ json: {
+        scheduler: { state: "available", enabled: true, mutable: true }, notices: [], runs: [],
+        jobs: width === 320 ? [1, 2].map(slot => ({
+          ...job, id: automationId + slot, series: { id: "series:review", slot: String(slot) },
+          trigger: { kind: "at", at: `2026-12-1${slot}T06:00:00Z` }
+        })) : [job]
+      } });
+    });
+    await page.goto("/mission-control");
+    const frame = page.locator(".react-flow");
+    const header = page.getByRole("navigation", { name: "Workspace views" }).locator("..");
+    await expect(header).toBeInViewport();
+    await expect.poll(async () => {
+      const [view, title] = await Promise.all([frame.boundingBox(), header.boundingBox()]);
+      return Math.abs(title.x + title.width / 2 - view.x - view.width / 2);
+    }).toBeLessThan(2);
+    await expect(page.getByText("Workspace setup", { exact: true })).toHaveCount(0);
+    const opener = page.getByRole("button", { name: "Open automation " + automationName });
+    await opener.press("Enter");
+    const dialog = page.getByRole("dialog", { name: automationName });
+    await expect(dialog.getByRole("alert")).toContainText("Schedule check failed");
+    unavailable = false;
+    await dialog.getByRole("button", { name: "Retry" }).click();
+    await expect(dialog.getByText("Next run")).toBeVisible();
+    const controls = dialog.locator("article");
+    expect((await controls.boundingBox()).width).toBeGreaterThan((await dialog.boundingBox()).width * 0.82);
+    if (width === 320) {
+      const slot = dialog.getByRole("combobox", { name: "Scheduled time" });
+      await slot.selectOption(automationId + "2");
+      await expect(slot).toHaveValue(automationId + "2");
+    }
+    const edit = dialog.getByRole("button", { name: /Edit automation/ });
+    await edit.click();
+    await expect(page.getByRole("dialog", { name: "Edit automation" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeFocused();
+    await dialog.getByRole("button", { name: /^Delete / }).click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(opener).toBeFocused();
+  });
+}

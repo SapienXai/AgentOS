@@ -4685,7 +4685,7 @@ export function MissionControlShell({
   return (
     <div
       className={cn(
-        "mission-shell relative min-h-screen overflow-hidden",
+        "mission-shell relative isolate min-h-screen overflow-hidden",
         surfaceTheme === "light" && "mission-shell--light"
       )}
     >
@@ -5251,10 +5251,10 @@ export function MissionControlShell({
             ) : null}
           </div>
           {!isComposerVisible && !isInspectorOpen && workspaceManager ? (
-            <button type="button" aria-label="Message Workspace Manager" className="pointer-events-auto ml-auto flex min-h-11 w-fit items-center gap-2 rounded-full border border-violet-500/40 bg-card px-4 text-sm font-semibold text-foreground shadow-lg hover:border-violet-500 focus-visible:outline-2 focus-visible:outline-violet-500 lg:mx-auto"
+            <button type="button" aria-label="Message Workspace Manager" className="pointer-events-auto ml-auto max-[680px]:mb-16 max-[680px]:px-3 flex min-h-11 w-fit items-center gap-2 rounded-full border border-violet-500/40 bg-card px-4 text-sm font-semibold text-foreground shadow-lg hover:border-violet-500 focus-visible:outline-2 focus-visible:outline-violet-500 lg:mx-auto"
               onClick={() => openAgentConversation(workspaceManager.id)}>
               <MessageCircle aria-hidden="true" className="size-4 text-violet-500" />
-              <span className="lg:hidden">Message manager</span>
+              <span className="max-[680px]:hidden lg:hidden">Message manager</span>
               <span className="hidden lg:inline">Message Workspace Manager</span>
             </button>
           ) : null}

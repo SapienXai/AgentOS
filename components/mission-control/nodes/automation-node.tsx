@@ -29,7 +29,7 @@ export function AutomationNode({ id, data, dragging }: NodeProps<Node<Automation
     <span id={instructionsId} className="sr-only">Hold and drag, or use the arrow keys to move this card.</span>
     <span role="status" className="sr-only">{announcement}</span>
     <button type="button" data-canvas-card-action aria-label={`Open automation ${automation.name}`}
-      aria-describedby={instructionsId} onClick={(event) => { event.stopPropagation(); onOpen(automation); }}
+      aria-describedby={instructionsId} onClick={(event) => { event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); onOpen(automation); }}
       className="nodrag nopan flex min-h-[70px] w-full items-center gap-2.5 rounded-[inherit] px-3 py-2 text-left hover:bg-violet-500/10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring motion-safe:transition-colors">
       <span className="relative grid size-9 shrink-0 place-items-center rounded-xl bg-violet-500/12 text-violet-700 dark:text-violet-300">
         <CalendarClock className="size-[18px]" aria-hidden="true" />
