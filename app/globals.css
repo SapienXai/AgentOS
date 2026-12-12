@@ -2006,7 +2006,6 @@ html:not(.dark) .agent-node > div:last-child > div:last-child {
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     inset 0 -1px 0 rgba(var(--agent-profile-accent-b), 0.14);
   opacity: var(--agent-profile-glass-opacity);
-  backdrop-filter: blur(var(--agent-profile-glass-blur)) saturate(1.95) contrast(1.05);
 }
 
 .agent-profile-media__glow {
@@ -2019,7 +2018,7 @@ html:not(.dark) .agent-node > div:last-child > div:last-child {
     linear-gradient(180deg, transparent, rgba(var(--agent-profile-accent-c), 0.08) 48%, rgba(0, 0, 0, 0.4));
   filter: blur(20px);
   mix-blend-mode: screen;
-  opacity: 0.76;
+  opacity: 0.48;
 }
 
 .agent-profile-media__grain {
@@ -2030,8 +2029,13 @@ html:not(.dark) .agent-node > div:last-child > div:last-child {
   opacity: 0.12;
 }
 
-.agent-profile-media__caption {
-  background: transparent;
+.agent-profile-media__caption::before {
+  content: "";
+  position: absolute;
+  inset: -50% 0 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(24deg, rgb(2 6 23 / 0.9), rgb(2 6 23 / 0.52) 36%, transparent 68%);
 }
 
 .agent-node > .relative.z-10 > .relative > .relative > .absolute.inset-x-0.bottom-0.z-30 {
@@ -2651,6 +2655,8 @@ html:not(.dark) .agent-node__birth-online-steps {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .agent-profile-media::before,
+  .agent-profile-media::after,
   .agent-node__composer-glow {
     animation: none !important;
   }

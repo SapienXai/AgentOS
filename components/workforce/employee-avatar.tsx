@@ -31,7 +31,7 @@ export function EmployeeAvatar({ agent, name, avatar, className }: {
   const emoji = agent?.workerProfile?.identity.emoji?.trim() || agent?.identity.emoji?.trim();
   const custom = nativePortrait(avatar ?? agent?.workerProfile?.identity.avatar ?? agent?.identity.avatar);
   const visual = resolveAgentProfileVisual(agent?.id ?? "", name, agent?.identity.theme);
-  const portrait = visual.videoSrc.replace("/agentProfiles/", "/workforce/").replace(/\.webm$/, ".webp");
+  const portrait = visual.posterSrc;
   const source = custom && failedSource !== custom ? custom : portrait;
 
   return (

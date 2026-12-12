@@ -19,7 +19,6 @@ type AgentProfileTheme = {
   orbBY: string;
   motionSpeed: string;
   glassAngle: string;
-  glassBlur: string;
   glassAlpha: string;
   glassOpacity: string;
   darkWash: string;
@@ -27,6 +26,7 @@ type AgentProfileTheme = {
 
 export type AgentProfileVisual = {
   videoSrc: string;
+  posterSrc: string;
   style: AgentProfileVisualStyle;
 };
 
@@ -41,7 +41,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "18%",
     motionSpeed: "16s",
     glassAngle: "126deg",
-    glassBlur: "6px",
     glassAlpha: "0.78",
     glassOpacity: "0.92",
     darkWash: "0.58"
@@ -56,7 +55,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "18%",
     motionSpeed: "18s",
     glassAngle: "92deg",
-    glassBlur: "8px",
     glassAlpha: "0.62",
     glassOpacity: "0.86",
     darkWash: "0.5"
@@ -71,7 +69,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "28%",
     motionSpeed: "17s",
     glassAngle: "145deg",
-    glassBlur: "7px",
     glassAlpha: "0.6",
     glassOpacity: "0.88",
     darkWash: "0.48"
@@ -86,7 +83,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "20%",
     motionSpeed: "19s",
     glassAngle: "58deg",
-    glassBlur: "7px",
     glassAlpha: "0.64",
     glassOpacity: "0.88",
     darkWash: "0.5"
@@ -101,7 +97,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "16%",
     motionSpeed: "16.5s",
     glassAngle: "112deg",
-    glassBlur: "8px",
     glassAlpha: "0.64",
     glassOpacity: "0.86",
     darkWash: "0.5"
@@ -116,7 +111,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "26%",
     motionSpeed: "20s",
     glassAngle: "132deg",
-    glassBlur: "8px",
     glassAlpha: "0.62",
     glassOpacity: "0.88",
     darkWash: "0.48"
@@ -131,7 +125,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "24%",
     motionSpeed: "17.5s",
     glassAngle: "76deg",
-    glassBlur: "8px",
     glassAlpha: "0.6",
     glassOpacity: "0.86",
     darkWash: "0.5"
@@ -146,7 +139,6 @@ const AGENT_PROFILE_THEMES: AgentProfileTheme[] = [
     orbBY: "20%",
     motionSpeed: "18.5s",
     glassAngle: "102deg",
-    glassBlur: "7px",
     glassAlpha: "0.64",
     glassOpacity: "0.86",
     darkWash: "0.48"
@@ -210,6 +202,7 @@ export function resolveAgentProfileVisual(agentId: string, fallbackName = "", th
   const visualTheme = resolveAgentVisualTheme(themeValue);
 
   return {
+    posterSrc: `/assets/workforce/agent${variant + 1}.webp`,
     videoSrc: `/assets/agentProfiles/agent${variant + 1}.webm`,
     style: {
       "--agent-profile-accent-a": visualTheme?.accentA ?? fallbackTheme.accentA,
@@ -221,7 +214,6 @@ export function resolveAgentProfileVisual(agentId: string, fallbackName = "", th
       "--agent-profile-orb-b-y": fallbackTheme.orbBY,
       "--agent-profile-motion-speed": fallbackTheme.motionSpeed,
       "--agent-profile-glass-angle": fallbackTheme.glassAngle,
-      "--agent-profile-glass-blur": fallbackTheme.glassBlur,
       "--agent-profile-glass-alpha": fallbackTheme.glassAlpha,
       "--agent-profile-glass-opacity": fallbackTheme.glassOpacity,
       "--agent-profile-dark-wash": fallbackTheme.darkWash,

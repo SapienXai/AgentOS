@@ -57,6 +57,33 @@ for (const width of [320, 390, 768, 1440]) {
   });
 }
 
+test("agent hero respects motion settings and card actions reflect the open agent", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await new TeamFixture(["Atlas"]).install(page);
+  await page.goto("/mission-control");
+  const card = page.locator(".agent-node").first();
+  const hero = card.locator(".agent-profile-media video");
+  await expect(hero).toBeInViewport();
+  await expect(hero).toHaveAttribute("poster", /workforce\/agent\d+\.webp$/);
+  await expect(hero).not.toHaveAttribute("src");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(() => hero.evaluate(video => video.muted && video.currentTime > 0 && !video.paused)).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect.poll(() => hero.evaluate(video => video.paused)).toBe(true);
+
+  const focus = card.getByRole("button", { name: /^Focus(ed)?$/ });
+  const message = card.getByRole("button", { name: "Message Atlas" });
+  await focus.click();
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
+  await focus.click();
+  await expect(focus).toHaveAttribute("aria-pressed", "false");
+  await message.click();
+  await expect(message).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("button", { name: "Send message", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close inspector" }).click();
+  await expect(message).toHaveAttribute("aria-expanded", "false");
+});
+
 test("More keeps focus and returns it on Escape", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 });
   await new ChannelAcceptanceFixture().install(page);

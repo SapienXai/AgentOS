@@ -1,6 +1,5 @@
 "use client";
 
-import { EmployeeAvatar } from "@/components/workforce/employee-avatar";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Handle, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
@@ -399,6 +398,56 @@ function useAgentNotificationUnreadCount(
         resolveAgentInboxUnreadCount(inboxItems, inboxLastSeenAt);
     },
     () => 0
+  );
+}
+
+function AgentHeroVideo({ src, poster }: { src: string; poster: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let inView = !("IntersectionObserver" in window);
+    const syncPlayback = () => {
+      if (!inView || document.hidden || motion.matches) {
+        video.pause();
+        return;
+      }
+      // Keep the poster visible if the browser blocks muted playback.
+      if (!video.hasAttribute("src")) video.src = src;
+      void video.play().catch(() => {});
+    };
+    const observer = inView ? null : new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      syncPlayback();
+    });
+    observer?.observe(video);
+    motion.addEventListener("change", syncPlayback);
+    document.addEventListener("visibilitychange", syncPlayback);
+    syncPlayback();
+    return () => {
+      observer?.disconnect();
+      motion.removeEventListener("change", syncPlayback);
+      document.removeEventListener("visibilitychange", syncPlayback);
+      video.pause();
+    };
+  }, [src]);
+
+  return (
+    <video
+      ref={ref}
+      className="pointer-events-none absolute inset-0 h-full w-full scale-[1.06] object-cover object-center brightness-[0.74] contrast-[1.12] saturate-[1.1] transition-[filter,transform] duration-300 motion-safe:group-hover:scale-[1.04] group-hover:brightness-[0.92] group-hover:contrast-[1.1] group-hover:saturate-[1.2]"
+      width={270}
+      height={144}
+      poster={poster}
+      loop
+      muted
+      playsInline
+      preload="none"
+      aria-hidden="true"
+    />
   );
 }
 
@@ -902,9 +951,22 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
 
         <div className="agent-drag-handle relative cursor-grab rounded-t-[12px] active:cursor-grabbing">
           <div
-            className="relative h-[126px] overflow-hidden rounded-t-[12px] border-b border-border bg-muted/50"
-            style={{ backgroundImage: "linear-gradient(115deg, rgba(var(--agent-profile-accent-a),0.12), transparent)" }}
+            className="agent-profile-media relative h-[144px] overflow-hidden rounded-t-[12px] border-b border-white/[0.12] bg-[linear-gradient(180deg,rgba(14,16,20,0.98),rgba(8,10,14,0.95))]"
+            style={profileVisual.style as CSSProperties}
           >
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-white/10" />
+
+            <AgentHeroVideo key={profileVisual.videoSrc} src={profileVisual.videoSrc} poster={profileVisual.posterSrc} />
+
+            <div className="agent-profile-media__refraction" />
+            <div className="agent-profile-media__glow" />
+            <div className="agent-profile-media__grain" />
+
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-2 right-5 h-12 w-12 rounded-full bg-cyan-300/14 blur-2xl"
+            />
+
             <TooltipProvider delayDuration={120}>
               <div className="absolute left-11 top-2 z-50 flex max-w-[calc(100%-88px)] items-center gap-1.5">
                 {visibleSurfaceBadges.map((surfaceBadge) => (
@@ -976,15 +1038,17 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
               </div>
             </TooltipProvider>
 
-            <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 p-4">
-              <EmployeeAvatar agent={data.agent} name={agentLabel} className="size-[60px] shadow-sm" />
-              <div className="min-w-0">
-                <p className="truncate font-display text-lg font-semibold leading-6 text-foreground">
+            <div className="agent-profile-media__caption absolute inset-x-0 bottom-0 z-30 p-3.5">
+              <div className="max-w-[80%]">
+                <div className="agent-profile-media__caption-kicker flex items-center gap-1.5 text-[9px] uppercase tracking-[0.22em] text-white/65">
+                  <StatusDot tone={dotTone} pulse={data.agent.status === "engaged" || data.agent.status === "monitoring"} />
+                  {isPendingCreation ? "Agent birth" : "Agent"}
+                </div>
+                <p className="agent-profile-media__caption-title mt-1 truncate font-display text-[1.08rem] leading-5 text-white">
                   <AnimatedAgentName label={agentLabel} />
                 </p>
-                <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <StatusDot tone={dotTone} pulse={data.agent.status === "engaged" || data.agent.status === "monitoring"} />
-                  <span className="truncate">{themeLabel}</span>
+                <p className="agent-profile-media__caption-theme mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-amber-200/90">
+                  {themeLabel}
                 </p>
               </div>
             </div>
@@ -1323,8 +1387,15 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
                     : `Message ${agentLabel}`
               }
               disabled={!canMessage}
-              className={cn("nodrag nopan relative inline-flex h-11 items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring border border-border bg-card text-foreground hover:bg-muted",
-                isMessageActive && "ring-2 ring-primary/50")}
+              aria-expanded={Boolean(data.chatOpen)}
+              className={cn(
+                "agent-node__light-button-text nodrag nopan relative inline-flex h-11 items-center justify-center gap-1.5 rounded-[11px] border px-3.5 text-[13px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                !canMessage
+                  ? "cursor-not-allowed border-emerald-300/12 bg-emerald-300/[0.04] text-emerald-100/48 shadow-none hover:bg-emerald-300/[0.04] hover:text-emerald-100/48"
+                  : isMessageActive
+                  ? "border-emerald-200/45 bg-[linear-gradient(180deg,rgba(110,231,183,0.96),rgba(16,185,129,0.9))] text-slate-950 shadow-[0_12px_30px_rgba(16,185,129,0.34)]"
+                  : "border-emerald-300/20 bg-[linear-gradient(180deg,rgba(52,211,153,0.18),rgba(5,150,105,0.28))] text-emerald-50 shadow-[0_10px_24px_rgba(16,185,129,0.16)] hover:border-emerald-200/30 hover:text-white"
+              )}
               onClick={(event) => {
                 event.stopPropagation();
                 if (!canMessage) {
@@ -1350,8 +1421,15 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
             <button
               type="button"
               disabled={isPendingCreation || !data.onFocus}
-              className={cn("nodrag nopan relative inline-flex h-11 items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring border border-border bg-card text-foreground hover:bg-muted",
-                data.focused && "ring-2 ring-primary/50")}
+              aria-pressed={Boolean(data.focused)}
+              className={cn(
+                "agent-node__light-button-text nodrag nopan inline-flex h-11 items-center justify-center gap-1.5 rounded-[11px] border px-3.5 text-[13px] font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                isPendingCreation || !data.onFocus
+                  ? "cursor-not-allowed border-cyan-300/14 bg-cyan-300/[0.05] text-cyan-100/62 shadow-[0_10px_24px_rgba(34,211,238,0.08)]"
+                  : data.focused
+                  ? "border-amber-200/45 bg-[linear-gradient(180deg,rgba(252,211,77,0.96),rgba(217,119,6,0.9))] text-slate-950 shadow-[0_12px_30px_rgba(245,158,11,0.38)]"
+                  : "border-amber-300/20 bg-[linear-gradient(180deg,rgba(251,191,36,0.18),rgba(217,119,6,0.28))] text-amber-50 shadow-[0_10px_24px_rgba(245,158,11,0.18)] hover:border-amber-200/30 hover:text-white"
+              )}
               onClick={(event) => {
                 event.stopPropagation();
                 if (isPendingCreation) {
@@ -1375,8 +1453,14 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
                 : `Create a task for ${agentLabel}`
             }
             disabled={!canCreateTask}
-            className={cn("nodrag nopan relative inline-flex h-11 items-center justify-center gap-1.5 rounded-lg text-[13px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring mt-2.5 w-full bg-primary text-primary-foreground hover:bg-primary/90",
-              data.composerFocused && "ring-2 ring-primary/50")}
+            className={cn(
+              "agent-node__light-button-text nodrag nopan mt-2.5 inline-flex h-11 w-full items-center justify-center gap-2 rounded-[12px] border px-4 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-200/45",
+              !canCreateTask
+                ? "cursor-not-allowed border-rose-300/12 bg-rose-300/[0.04] text-rose-100/48 shadow-none hover:bg-rose-300/[0.04] hover:text-rose-100/48"
+                : data.composerFocused
+                ? "border-rose-200/45 bg-[linear-gradient(180deg,rgba(251,113,133,0.96),rgba(190,18,60,0.9))] text-white shadow-[0_12px_30px_rgba(225,29,72,0.38)]"
+                : "border-rose-300/20 bg-[linear-gradient(180deg,rgba(244,63,94,0.18),rgba(190,18,60,0.3))] text-rose-50 shadow-[0_10px_24px_rgba(225,29,72,0.18)] hover:border-rose-200/30 hover:text-white"
+            )}
             onClick={(event) => {
               event.stopPropagation();
               if (!canCreateTask) {
