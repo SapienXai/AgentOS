@@ -608,7 +608,7 @@ export function CreateAgentDialog({
         surfaceTheme={surfaceTheme}
         variant="quiet"
         trigger={trigger}
-        title={workforce || showNativeHire ? "Hire employee" : "Create agent"}
+        title={workforce || showNativeHire ? "Add employee" : "Create agent"}
         description={showHireChoices ? "Choose how to bring a new employee onto your team."
           : showNativeHire ? "Choose a role and review where the employee will work."
           : workforce ? "Give your employee a name, a role, and a clear responsibility." : headerDescription}
@@ -698,6 +698,12 @@ export function CreateAgentDialog({
         )
         }
       >
+      {workforce && automaticModelReadinessMessage && !isSaving && (
+        <p role="status" className="mx-auto mb-4 max-w-2xl rounded-xl border bg-muted p-3 text-sm">
+          No model is available for new employees.{" "}
+          <a className="font-medium text-primary underline" href="/models?connect=all">Connect a model</a>
+        </p>
+      )}
       {showHireChoices ? (
         <div className="mx-auto grid max-w-2xl gap-3 sm:grid-cols-2">
           <Button type="button" variant="secondary" className="h-auto min-h-16 justify-start whitespace-normal px-4 text-left"

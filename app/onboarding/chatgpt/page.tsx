@@ -1,5 +1,7 @@
 import Image from "next/image";
 
+export const metadata = { title: "Connect ChatGPT · AgentOS" };
+
 export default function ChatGptBrowserHandoff() {
   return (
     <main className="grid min-h-dvh place-items-center bg-background p-6 text-foreground">

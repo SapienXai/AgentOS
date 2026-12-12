@@ -83,7 +83,7 @@ export function CanvasTopBar({
             <span
               className={cn(
                 "text-[10px] uppercase tracking-[0.3em]",
-                surfaceTheme === "light" ? "text-[#8a7261]" : "text-slate-500"
+                surfaceTheme === "light" ? "text-[#705849]" : "text-slate-400"
               )}
             >
               OPENCLAW

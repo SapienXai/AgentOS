@@ -596,7 +596,7 @@ test("sidebar exposes config-driven mission and admin navigation routes", () => 
   assert.match(source, /type SidebarItem = NavigationItem/);
   assert.match(source, /const sidebarItems = navigationItems;/);
   assert.match(navigationSource, /href: "\/", aliases: \["\/mission-control", "\/dashboard"\]/);
-  assert.match(navigationSource, /href: "\/team", aliases: \["\/agents"\]/);
+  assert.match(navigationSource, /href: "\/team", aliases: \["\/agents", "\/chat"\]/);
   assert.match(navigationSource, /href: "\/knowledge", aliases: \["\/files", "\/integrations", "\/accounts", "\/channels"\]/);
   assert.match(navigationSource, /label: "Automations", href: "\/operations", icon: CalendarClock, section: "operate"/);
   assert.match(navigationSource, /href: "\/settings", aliases: \["\/models", "\/updates", "\/operator-access"\]/);
@@ -679,7 +679,7 @@ test("workspace creation provides a compact mobile-first basic flow", () => {
 test("mission shell supports hover and pinned sidebar modes", () => {
   const source = readFileSync(path.join(rootDir, "components/mission-control/mission-control-shell.tsx"), "utf8");
   const mobileSettingsHeaderStart = source.indexOf('"fixed inset-x-0 top-0 z-');
-  const mobileSettingsHeaderEnd = source.indexOf('"pointer-events-auto fixed inset-y-0 left-0 z-50', mobileSettingsHeaderStart);
+  const mobileSettingsHeaderEnd = source.indexOf("<MobileNavigationDrawer", mobileSettingsHeaderStart);
 
   assert.match(source, /const \[isSidebarOpenState, setIsSidebarOpen\] = useState\(false\);/);
   assert.match(source, /const \[isCompactViewport, setIsCompactViewport\] = useState\(false\);/);
@@ -703,11 +703,12 @@ test("mission shell supports hover and pinned sidebar modes", () => {
     /onBlurCapture=\{\(event\) => \{\s*if \(isSidebarPinned \|\| shouldKeepSidebarOpenForPortal\(event\.relatedTarget\)\) \{\s*return;\s*\}\s*if \(!event\.currentTarget\.contains\(event\.relatedTarget as Node \| null\)\) \{\s*setIsSidebarOpen\(false\);/
   );
   assert.match(source, /sidebarPinned=\{isSidebarPinned\}[\s\S]*?onToggleCollapsed=\{handleSidebarPinToggle\}/);
-  assert.match(source, /aria-label="Close navigation"/);
+  const drawer = readFileSync(path.join(rootDir, "components/mission-control/mobile-navigation-drawer.tsx"), "utf8");
+  assert.match(drawer, /Dialog\.Close[\s\S]*aria-label="Close navigation"/);
   assert.match(source, /aria-label="Open navigation"/);
   assert.match(source, /onClick=\{\(\) => setIsSidebarOpen\(true\)\}/);
-  assert.match(source, /onClick=\{\(\) => setIsSidebarOpen\(false\)\}/);
-  assert.match(source, /isSidebarOpen \? "translate-x-0" : "-translate-x-full"/);
+  assert.match(drawer, /onOpenChange=\{onOpenChange\}/);
+  assert.match(source, /MobileNavigationDrawer open=\{isCompactViewport && isSidebarOpen\} onOpenChange=\{setIsSidebarOpen\}/);
   assert.match(source, /aria-label=\{isInspectorOpen \? "Close inspector" : "Open inspector"\}/);
   assert.equal(source.match(/<MissionControlCanvasTitlePill surfaceTheme=\{surfaceTheme\} \/>/g)?.length, 1);
   assert.ok(mobileSettingsHeaderStart >= 0 && mobileSettingsHeaderEnd > mobileSettingsHeaderStart);

@@ -11,6 +11,7 @@ export type InstanceProtectionStatus = {
   username: string | null;
   credentialConfigured: boolean;
   actorId?: string | null;
+  role?: "owner" | "member" | null;
 };
 
 type InstanceProtectionContextValue = {

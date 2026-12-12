@@ -4,6 +4,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 
 import { ArrowDown, Bot, CalendarClock, ChevronUp, Download, KeyRound, Link2, LoaderCircle, Minus, Paperclip, SendHorizontal, Square, X } from "lucide-react";
 import Link from "next/link";
+import { resolveEmployeeWorkReadiness } from "@/lib/openclaw/readiness";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -181,7 +183,7 @@ function AgentChatWelcome({
         {agentEmoji ? <span aria-hidden="true" className="text-xl">{agentEmoji}</span> : <Bot className="h-5 w-5" aria-hidden="true" />}
       </div>
       <p className="text-base font-semibold tracking-tight text-foreground">Talk with {agentLabel}</p>
-      <p className="mt-1.5 text-sm leading-6 text-muted-foreground">What would you like this worker to help with?</p>
+      <p className="mt-1.5 text-sm leading-6 text-muted-foreground">What would you like this employee to help with?</p>
       <div className="mt-5 flex flex-wrap justify-center gap-2">
         {prompts.map((prompt) => (
           <button
@@ -1138,6 +1140,10 @@ export function AgentChatDrawer({
               </ul>
             </details>
           ) : null}
+          {resolveEmployeeWorkReadiness(snapshot, agent.modelId).label === "Connect a model" &&
+            <Link href={modelsHref("all", agent.id)} className="flex min-h-11 items-center px-2 text-sm font-medium text-primary hover:underline">
+              Connect a model before sending a message
+            </Link>}
           <form
             aria-label="Send an agent message"
             className="agent-chat-composer flex items-end gap-1 rounded-[20px] border bg-card px-1.5 shadow-sm"

@@ -1,5 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { resolveEmployeeWorkReadiness } from "@/lib/openclaw/readiness";
+import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
+
 import {
   ChevronDown,
   LoaderCircle,
@@ -164,13 +168,17 @@ export function CommandBar({
     value: agent.id
   }));
   const draftScopeKey = buildDraftScopeKey(targetWorkspace?.id ?? activeWorkspaceId ?? null, effectiveTargetAgentId);
+  const readiness = selectedAgent && resolveEmployeeWorkReadiness(snapshot, selectedAgent.modelId);
+  const needsModel = readiness?.label === "Connect a model" &&
+    (!selectedAgent?.modelId || selectedAgent.modelId === "unassigned");
   const canSubmit = Boolean(
+    !(scheduleMode === "now" && needsModel) &&
     mission.trim() && effectiveTargetAgentId && !isSubmitting &&
     (!browserAccountId || (secureAccountsLoadedForWorkspace && selectedBrowserAccount))
   );
   const dynamicPlaceholder = selectedAgent && isWorkspaceManager(selectedAgent)
     ? "What should your manager work on?"
-    : "What should this agent accomplish?";
+    : "What should they do?";
   const isLightTheme = surfaceTheme === "light";
   const isComposerEmpty =
     !isComposerActive &&
@@ -699,7 +707,7 @@ export function CommandBar({
               </span>
               <p className={cn(
                 "min-w-0 flex-1 truncate text-[13px]",
-                isLightTheme ? "text-[#9b8373]" : "text-slate-400"
+                isLightTheme ? "text-[#745b4b]" : "text-slate-400"
               )}>
                 {isSubmitting ? "Starting task..." : dynamicPlaceholder}
               </p>
@@ -773,7 +781,7 @@ export function CommandBar({
 
             <div
               className={cn(
-                "rounded-[14px] border transition-all duration-200",
+                "rounded-[14px] border transition-colors duration-100 max-sm:[&_button]:min-h-11 max-sm:[&_select]:min-h-11",
                 isLightTheme
                   ? "border-[#e6d8ce] bg-white/82 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
                   : "border-white/[0.07] bg-white/[0.035] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]",
@@ -792,15 +800,18 @@ export function CommandBar({
                     surfaceTheme={surfaceTheme}
                   />
                 ) : (
-                  <SubtlePill surfaceTheme={surfaceTheme}>Select an agent</SubtlePill>
+                  <SubtlePill surfaceTheme={surfaceTheme}>Choose an employee</SubtlePill>
                 )}
 
-                {targetWorkspace?.name ? <span className={cn("ml-auto max-w-[120px] truncate text-[10px]", isLightTheme ? "text-[#9b8373]" : "text-slate-500")}>{targetWorkspace.name}</span> : null}
-                <span className={cn("text-[10px]", isLightTheme ? "text-[#9b8373]" : "text-slate-500")}>Draft</span>
+                {targetWorkspace?.name ? <span className={cn("ml-auto max-w-[120px] truncate text-[10px]", isLightTheme ? "text-[#745b4b]" : "text-slate-500")}>{targetWorkspace.name}</span> : null}
+                <span className={cn("text-[10px]", isLightTheme ? "text-[#745b4b]" : "text-slate-500")}>Draft</span>
               </div>
 
+              {needsModel && effectiveTargetAgentId && <Link className="flex min-h-11 items-center px-3 text-sm font-medium text-primary underline"
+                href={modelsHref("all", effectiveTargetAgentId)}>Connect a model to start tasks</Link>}
               <div className="px-2.5 pt-0.5">
                 <Textarea
+                  aria-label="What should they do?"
                   ref={textareaRef}
                   value={mission}
                   onChange={(event) => {
@@ -820,8 +831,8 @@ export function CommandBar({
                   }}
                   placeholder={dynamicPlaceholder}
                   className={cn(
-                    "min-h-[54px] max-h-[120px] resize-none overflow-y-auto border-0 bg-transparent px-0 py-1 text-[14px] leading-6 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
-                    isLightTheme ? "text-[#342c28] placeholder:text-[#a88f7d]" : "text-slate-100 placeholder:text-slate-500"
+                    "min-h-[54px] max-h-[120px] resize-none overflow-y-auto border-0 bg-transparent px-0 py-1 text-base sm:text-sm leading-6 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
+                    isLightTheme ? "text-[#342c28] placeholder:text-[#765d4c]" : "text-slate-100 placeholder:text-slate-500"
                   )}
                 />
               </div>
@@ -847,7 +858,7 @@ export function CommandBar({
                   aria-label={scheduleMode === "now" ? "Start task" : "Create schedule"}
                   title={scheduleMode === "now" ? "Start task" : "Create schedule"}
                   className={cn(
-                    "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[10px] font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-40",
+                    "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-40",
                     isLightTheme ? "bg-[#332720] text-white hover:bg-[#4a382d]" : "bg-white text-slate-950 hover:bg-slate-100"
                   )}
                   disabled={!canSubmit}
@@ -925,7 +936,7 @@ export function CommandBar({
                         Manage accounts
                       </button>
                     </div>
-                    <p id="task-secure-browser-account-help" className={cn("mt-1 text-[10px] leading-4", isLightTheme ? "text-[#9b8373]" : "text-slate-500")}>
+                    <p id="task-secure-browser-account-help" className={cn("mt-1 text-[10px] leading-4", isLightTheme ? "text-[#745b4b]" : "text-slate-500")}>
                       {secureBrowserAccountsError
                         ? `Secure Browser accounts could not be loaded: ${secureBrowserAccountsError}`
                         : !secureAccountsLoadedForWorkspace
@@ -962,7 +973,7 @@ function SchedulePopover({ mode, recurrence, recurrenceTime, cronExpression, tim
   const isLight = surfaceTheme === "light";
   const inputClass = cn("h-7 rounded-md border bg-transparent px-2 text-[10px] outline-none focus:ring-2 focus:ring-primary/20", isLight ? "border-[#e7d9cf] text-[#46352b]" : "border-white/[0.1] text-slate-100");
   const optionClass = isLight ? "border-[#e7d9cf] text-[#806856] hover:bg-[#f8f0ea]" : "border-white/[0.08] text-slate-400 hover:bg-white/[0.06]";
-  return <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} className={cn("mt-1.5 flex flex-wrap items-center gap-1.5 rounded-[10px] border px-2.5 py-2", isLight ? "border-[#dfcfc3] bg-[#fffcf9]" : "border-white/[0.08] bg-white/[0.025]")}><span className={cn("mr-1 text-[10px] font-semibold", isLight ? "text-[#806856]" : "text-slate-300")}>Schedule</span><ScheduleChoice label="Now" active={mode === "now"} onClick={() => onModeChange("now")} surfaceTheme={surfaceTheme} /><ScheduleChoice label="Once" active={mode === "at"} onClick={() => onModeChange("at")} surfaceTheme={surfaceTheme} /><ScheduleChoice label="Recurring" active={mode === "cron"} onClick={() => onModeChange("cron")} surfaceTheme={surfaceTheme} /><ScheduleChoice label="Interval" active={mode === "every"} onClick={() => onModeChange("every")} surfaceTheme={surfaceTheme} />{mode === "cron" ? <><span className={cn("ml-1 text-[10px]", isLight ? "text-[#9b8373]" : "text-slate-500")}>Repeat</span>{([ ["Weekdays", "weekdays"], ["Daily", "daily"], ["Monday", "weekly"], ["Custom", "custom"] ] as const).map(([label, value]) => <button key={value} type="button" onClick={() => onRecurrenceChange(value)} className={cn("h-7 rounded-md border px-2 text-[10px]", recurrence === value ? "border-primary/35 bg-primary/10 text-primary" : optionClass)}>{label}</button>)}{recurrence === "custom" ? <input aria-label="Cron expression" value={cronExpression} onChange={(event) => onCronChange(event.target.value)} className={cn(inputClass, "w-[112px]")} /> : <input aria-label="Recurring time" type="time" value={recurrenceTime} onChange={(event) => onRecurrenceTimeChange(event.target.value)} className={inputClass} />}<input aria-label="Schedule timezone" value={timezone} onChange={(event) => onTimezoneChange(event.target.value)} className={cn(inputClass, "w-[132px]")} /></> : null}{mode === "every" ? <><span className={cn("ml-1 text-[10px]", isLight ? "text-[#9b8373]" : "text-slate-500")}>Every</span><input aria-label="Interval minutes" type="number" min="1" value={intervalMinutes} onChange={(event) => onIntervalChange(event.target.value)} className={cn(inputClass, "w-16")} /><span className={cn("text-[10px]", isLight ? "text-[#9b8373]" : "text-slate-500")}>minutes</span></> : null}{mode === "at" ? <><span className={cn("ml-1 text-[10px]", isLight ? "text-[#9b8373]" : "text-slate-500")}>Run at</span><input aria-label="Run at" type="datetime-local" value={runAt} onChange={(event) => onRunAtChange(event.target.value)} className={inputClass} /></> : null}{mode === "now" ? <span className={cn("text-[10px]", isLight ? "text-[#9b8373]" : "text-slate-500")}>Dispatches immediately</span> : null}</motion.div>;
+  return <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} className={cn("mt-1.5 flex flex-wrap items-center gap-1.5 rounded-[10px] border px-2.5 py-2", isLight ? "border-[#dfcfc3] bg-[#fffcf9]" : "border-white/[0.08] bg-white/[0.025]")}><span className={cn("mr-1 text-[10px] font-semibold", isLight ? "text-[#806856]" : "text-slate-300")}>Schedule</span><ScheduleChoice label="Now" active={mode === "now"} onClick={() => onModeChange("now")} surfaceTheme={surfaceTheme} /><ScheduleChoice label="Once" active={mode === "at"} onClick={() => onModeChange("at")} surfaceTheme={surfaceTheme} /><ScheduleChoice label="Recurring" active={mode === "cron"} onClick={() => onModeChange("cron")} surfaceTheme={surfaceTheme} /><ScheduleChoice label="Interval" active={mode === "every"} onClick={() => onModeChange("every")} surfaceTheme={surfaceTheme} />{mode === "cron" ? <><span className={cn("ml-1 text-[10px]", isLight ? "text-[#745b4b]" : "text-slate-500")}>Repeat</span>{([ ["Weekdays", "weekdays"], ["Daily", "daily"], ["Monday", "weekly"], ["Custom", "custom"] ] as const).map(([label, value]) => <button key={value} type="button" onClick={() => onRecurrenceChange(value)} className={cn("h-7 rounded-md border px-2 text-[10px]", recurrence === value ? "border-primary/35 bg-primary/10 text-primary" : optionClass)}>{label}</button>)}{recurrence === "custom" ? <input aria-label="Cron expression" value={cronExpression} onChange={(event) => onCronChange(event.target.value)} className={cn(inputClass, "w-[112px]")} /> : <input aria-label="Recurring time" type="time" value={recurrenceTime} onChange={(event) => onRecurrenceTimeChange(event.target.value)} className={inputClass} />}<input aria-label="Schedule timezone" value={timezone} onChange={(event) => onTimezoneChange(event.target.value)} className={cn(inputClass, "w-[132px]")} /></> : null}{mode === "every" ? <><span className={cn("ml-1 text-[10px]", isLight ? "text-[#745b4b]" : "text-slate-500")}>Every</span><input aria-label="Interval minutes" type="number" min="1" value={intervalMinutes} onChange={(event) => onIntervalChange(event.target.value)} className={cn(inputClass, "w-16")} /><span className={cn("text-[10px]", isLight ? "text-[#745b4b]" : "text-slate-500")}>minutes</span></> : null}{mode === "at" ? <><span className={cn("ml-1 text-[10px]", isLight ? "text-[#745b4b]" : "text-slate-500")}>Run at</span><input aria-label="Run at" type="datetime-local" value={runAt} onChange={(event) => onRunAtChange(event.target.value)} className={inputClass} /></> : null}{mode === "now" ? <span className={cn("text-[10px]", isLight ? "text-[#745b4b]" : "text-slate-500")}>Dispatches immediately</span> : null}</motion.div>;
 }
 
 function ScheduleChoice({ label, active, onClick, surfaceTheme }: { label: string; active: boolean; onClick: () => void; surfaceTheme: "dark" | "light" }) {

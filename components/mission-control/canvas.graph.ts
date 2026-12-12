@@ -16,8 +16,10 @@ import {
   toSurfaceActionNodeId,
   toSurfaceTetherNodeId
 } from "@/components/mission-control/canvas.motion";
+import { attachedAutomationPosition, automationRowHeight } from "@/components/mission-control/canvas.layout";
 import {
   resolvePersistedPosition,
+  toAttachedAutomationPositionKey,
   toLegacyPersistedAgentPositionKey,
   toLegacyPersistedTaskPositionKey,
   toPersistedAgentPositionKey,
@@ -128,7 +130,8 @@ export function buildCanvasGraph(
   compactManagerCanvas = false,
   secureBrowserAccounts: readonly SecureBrowserAccountView[] = [],
   chromeStatus: ChromeConnectionStatus | null = null,
-  onOpenAutomation?: (card: AutomationCard) => void
+  onOpenAutomation?: (card: AutomationCard) => void,
+  tablet = false
 ) {
   const safeHiddenRuntimeIds = Array.isArray(hiddenRuntimeIds) ? hiddenRuntimeIds : [];
   const safeHiddenTaskKeys = Array.isArray(hiddenTaskKeys) ? hiddenTaskKeys : [];
@@ -232,10 +235,18 @@ export function buildCanvasGraph(
     const showBackgroundActivity = backgroundActivityVisibility[workspace.id] === true;
     const workspaceTasks = filterWorkspaceTasksForCanvas(visibleWorkspaceTasks, isFocusMode ? "all" : taskCardFilter, showBackgroundActivity);
     const manager = !isFocusMode && onManagerSetup ? liveWorkspaceAgents.find(isWorkspaceManager) : undefined;
-    const compact = Boolean(manager && compactManagerCanvas);
-    const baseGroupWidth = compact ? compactManagerWidth : workspaceGroupWidth;
+    const compact = compactManagerCanvas && !isFocusMode;
+    const wideRoster = !compact && !manager && !isFocusMode && visibleWorkspaces.length === 1 && workspaceAgents.length >= 4;
+    const baseGroupWidth = wideRoster ? (tablet ? 840 : 1592) : compact ? (manager ? compactManagerWidth : 400) : workspaceGroupWidth;
+    const useEmployeeRow = Boolean(manager && visibleWorkspaces.length === 1);
     const managerAutomations = manager ? automationsByAgent.get(manager.id)?.size ?? 0 : 0;
-    const workLaneTop = manager ? (compact ? 665 : 785) + Math.max(0, managerAutomations - 1) * 86 : workspaceHeaderOffsetY + 10;
+    const employeeAutomationRows = !isFocusMode ? Math.max(0, ...workspaceAgents.map((agent) =>
+      agent.id === manager?.id ? 0 : automationsByAgent.get(agent.id)?.size ?? 0
+    )) : 0;
+    const gridTop = manager
+      ? Math.max((compact ? 665 : 785) + Math.max(0, managerAutomations - 1) * automationRowHeight,
+          employeeAutomationRows > 0 ? 269 + attachedAutomationPosition(employeeAutomationRows).y + 32 : 0)
+      : workspaceHeaderOffsetY + 10;
     const workspaceColumn = workspaceIndex % 2;
     const groupX = workspaceColumn * workspaceColumnGap + 44;
     const groupY = rowTopY;
@@ -244,9 +255,13 @@ export function buildCanvasGraph(
       y: groupY + (compact ? 106 : 269)
     };
     const savedAgentPositions = new Map<string, PersistedNodePosition>();
-    for (const agent of workspaceAgents) {
+    const legacyStep = resolveStackOffset(workspaceAgents.length, agentStackPreferredOffsetY, agentStackAvailableY);
+    for (const [index, agent] of workspaceAgents.entries()) {
       const savedPosition = persistedNodePositions[toPersistedAgentPositionKey(agent)] ??
         persistedNodePositions[toLegacyPersistedAgentPositionKey(agent.id)];
+      // Migrate only exact positions from the old automatic stack.
+      if (!manager && !isFocusMode && savedPosition?.x === groupX + agentGridStartX + (index % 3) * agentStackOffsetX &&
+          savedPosition.y === groupY + workspaceHeaderOffsetY + index * legacyStep) continue;
       if (savedPosition) savedAgentPositions.set(agent.id, savedPosition);
     }
     const savedManagerPosition = manager ? savedAgentPositions.get(manager.id) : undefined;
@@ -254,16 +269,37 @@ export function buildCanvasGraph(
     const managerPosition = savedManagerPosition && !(compact &&
       savedManagerPosition.x === groupX + 34 && savedManagerPosition.y === groupY + 75)
       ? savedManagerPosition : managerDefaultPosition;
-    const useEmployeeRow = Boolean(manager && visibleWorkspaces.length === 1);
     const occupiedAgentPositions = Array.from(savedAgentPositions.values());
     let nextEmployeeX = managerPosition.x + employeeColumnGap;
     let groupWidth = baseGroupWidth;
-    const agentStackOffsetY = resolveStackOffset(workspaceAgents.length, agentStackPreferredOffsetY, agentStackAvailableY);
+    const columns = compact ? 1 : wideRoster ? (tablet ? 2 : 4) : 3;
+    const rowHeight = (compact ? 780 : 530) + employeeAutomationRows * automationRowHeight;
+    let slot = 0;
+    let workLaneTop = gridTop;
+    const automaticPositions = new Map<string, PersistedNodePosition>();
+    if (!useEmployeeRow && !isFocusMode) {
+      for (const agent of workspaceAgents) {
+        if (agent.id === manager?.id) continue;
+        let position = savedAgentPositions.get(agent.id);
+        while (!position) {
+          const rowCount = Math.min(columns, workspaceAgents.length);
+          const inset = (baseGroupWidth - agentCardWidth - (rowCount - 1) * 398) / 2;
+          const x = groupX + inset + slot % columns * 398;
+          const y = groupY + gridTop + Math.floor(slot++ / columns) * rowHeight;
+          if (occupiedAgentPositions.some(saved =>
+            Math.abs(saved.x - x) < agentCardWidth + 96 && Math.abs(saved.y - y) < rowHeight - 24
+          )) continue;
+          position = { x, y };
+          automaticPositions.set(agent.id, position);
+        }
+        workLaneTop = Math.max(workLaneTop, position.y - groupY + rowHeight);
+      }
+    }
     const taskStackRows = Math.ceil(workspaceTasks.length / (compact ? 1 : taskStackColumns));
-    const taskStackOffsetY = manager ? 152 : resolveStackOffset(taskStackRows, taskStackPreferredOffsetY, taskStackAvailableY);
+    const legacyTaskStep = resolveStackOffset(taskStackRows, taskStackPreferredOffsetY, taskStackAvailableY);
     let taskStackIndex = 0;
     let managerWorkIndex = 0;
-    let otherAutomationIndex = 0;
+    let employeeWorkIndex = 0;
     let automationBottom = 0;
 
     workspaceAgents.forEach((agent, agentIndex) => {
@@ -287,9 +323,9 @@ export function buildCanvasGraph(
         agentPosition = { x: nextEmployeeX, y: managerPosition.y };
         nextEmployeeX += employeeColumnGap;
       }
-      agentPosition ??= {
-        x: groupX + agentGridStartX + (agentIndex % 3) * agentStackOffsetX,
-        y: groupY + workspaceHeaderOffsetY + agentIndex * agentStackOffsetY + (manager ? workLaneTop : 0)
+      agentPosition ??= automaticPositions.get(agent.id) ?? {
+        x: groupX + agentGridStartX,
+        y: groupY + workspaceHeaderOffsetY
       };
       if (useEmployeeRow && !isManager) {
         groupWidth = Math.max(groupWidth, agentPosition.x - groupX + employeeColumnGap);
@@ -320,6 +356,7 @@ export function buildCanvasGraph(
         id: agent.id,
         type: "agent",
         draggable: true,
+        dragHandle: ".agent-drag-handle",
         position: agentPosition,
         zIndex:
           recentCreatedAgentId === agent.id
@@ -334,6 +371,7 @@ export function buildCanvasGraph(
         selected: false,
         data: {
           agent,
+          defaultPosition: automaticPositions.get(agent.id),
           surfaceTheme,
           emphasis: isFocusMode ? true : !activeWorkspaceId || activeWorkspaceId === workspace.id,
           focused: focusedAgentId === agent.id,
@@ -410,24 +448,35 @@ export function buildCanvasGraph(
         const managerWidth = compact ? compactManagerTopicWidth : desktopManagerTopicWidth;
         cards.forEach((automation, index) => {
           const id = `automation:${workspace.id}:${automation.id}`;
+          const attached = !isManager;
           const position = isManager
-            ? { x: agentPosition.x - managerWidth - (compact ? 32 : 72), y: agentPosition.y + 392 + index * 86 }
-            : { x: groupX + 28, y: groupY + (manager
-              ? workLaneTop + Math.max(workspaceAgents.length, taskStackRows) * 152 + 480
-              : workspaceHeaderOffsetY + (workspaceAgents.length - 1) * agentStackOffsetY + 480) + otherAutomationIndex++ * 86 };
-          automationBottom = Math.max(automationBottom, position.y - groupY + 120);
+            ? { x: agentPosition.x - managerWidth - (compact ? 32 : 72), y: agentPosition.y + 392 + index * automationRowHeight }
+            : attachedAutomationPosition(index);
+          // Old automatic placements were persisted in the shared left column.
+          // Carry over a legacy position if it was moved out of that column.
+          const legacy = persistedNodePositions[id];
+          const savedPosition = attached
+            ? persistedNodePositions[toAttachedAutomationPositionKey(id)] ?? (legacy && legacy.x !== groupX + 28 ?
+                { x: legacy.x - agentPosition.x, y: legacy.y - agentPosition.y } : position)
+            : resolvePersistedPosition(id, position, persistedNodePositions);
+          automationBottom = Math.max(automationBottom, savedPosition.y + (attached ? agentPosition.y : 0) - groupY + 120);
+          const targetSide = isManager ? "right" : attached ? "top" : "left";
           contentNodes.push({
             id, type: "automation", draggable: false, selectable: false, focusable: false, zIndex: 20,
-            position: resolvePersistedPosition(id, position, persistedNodePositions),
-            style: { width: managerWidth },
-            data: { automation, targetOnRight: isManager, onOpen: onOpenAutomation }
+            parentId: attached ? agent.id : undefined,
+            position: savedPosition,
+            style: { width: attached ? desktopManagerTopicWidth : managerWidth },
+            data: {
+              automation, targetSide, onOpen: onOpenAutomation,
+              attachment: attached ? { index, defaultPosition: position } : undefined
+            }
           });
           suggestionEdges.push({
             id: `edge:${agent.id}:${id}`, type: "simplebezier", source: agent.id, target: id,
-            sourceHandle: "source-right", targetHandle: isManager ? "target-right" : "target-left",
+            sourceHandle: "source-right", targetHandle: `target-${targetSide}`,
             zIndex: 4, animated: automation.status === "running",
             style: { strokeWidth: 2.5 },
-            data: { agentThemeRgb, taskConnection: true, managerAnchor: isManager ? "left" : undefined }
+            data: { agentThemeRgb, taskConnection: true, managerAnchor: isManager ? "left" : attached ? "bottom" : undefined }
           });
         });
       }
@@ -573,12 +622,20 @@ export function buildCanvasGraph(
 
       agentTasks.forEach((task) => {
         const stackIndex = taskStackIndex++;
-        const stackColumn = compact ? 0 : stackIndex % taskStackColumns;
-        const stackRow = isManager ? managerWorkIndex++ : Math.floor(stackIndex / (compact ? 1 : taskStackColumns));
+        const employeeIndex = isManager ? 0 : employeeWorkIndex++;
+        const stackColumn = compact ? 0 : employeeIndex % taskStackColumns;
+        const stackRow = compact ? stackIndex : isManager ? managerWorkIndex++ : Math.floor(employeeIndex / taskStackColumns);
         const taskX = isManager
           ? groupX + (compact ? 16 : 28)
-          : groupX + (compact ? 16 : taskLaneStartX + stackColumn * taskStackColumnGap);
-        const taskY = groupY + workLaneTop + stackRow * taskStackOffsetY;
+          : groupX + (compact ? 16 : (wideRoster && tablet ? 24 : taskLaneStartX) + stackColumn * taskStackColumnGap);
+        const taskY = groupY + workLaneTop + stackRow * 152;
+        const defaultPosition = { x: taskX, y: taskY };
+        const savedTask = resolvePersistedPosition(
+          toPersistedTaskPositionKey(task, Boolean(manager)), defaultPosition,
+          persistedNodePositions, manager ? undefined : toLegacyPersistedTaskPositionKey(task.id)
+        );
+        const oldStack = !manager && savedTask.x === groupX + taskLaneStartX + (stackIndex % 2) * taskStackColumnGap &&
+          savedTask.y === groupY + workspaceHeaderOffsetY + 10 + Math.floor(stackIndex / 2) * legacyTaskStep;
         const bootstrapStage = typeof task.metadata.bootstrapStage === "string" ? task.metadata.bootstrapStage : null;
         const isBootstrapTask =
           bootstrapStage === "submitting" ||
@@ -594,16 +651,12 @@ export function buildCanvasGraph(
           type: "task",
           draggable: false,
           selectable: true,
-          position: resolvePersistedPosition(
-            toPersistedTaskPositionKey(task, Boolean(manager)),
-            { x: taskX, y: taskY },
-            persistedNodePositions,
-            manager ? undefined : toLegacyPersistedTaskPositionKey(task.id)
-          ),
+          position: oldStack ? defaultPosition : savedTask,
           zIndex: isBootstrapTask ? 80 + stackIndex : isJustCreatedTask ? 60 + stackIndex : 30 + stackIndex,
           selected: false,
           data: {
             task,
+            defaultPosition,
             managerCanvas: Boolean(manager),
             connectionOnRight: isManager,
             employee: agent,
@@ -631,11 +684,8 @@ export function buildCanvasGraph(
     });
 
     if (!isFocusMode) {
-      const defaultGroupHeight = manager
-        ? Math.max(compact ? 900 : 875, taskStackIndex > 0 || workspaceAgents.length > 1
-          ? workLaneTop + 152 * Math.max(taskStackIndex, workspaceAgents.length - 1) + 150 : 0)
-        : workspaceHeight;
-      const groupHeight = Math.max(defaultGroupHeight, automationBottom);
+      const taskRows = compact ? taskStackIndex : Math.max(managerWorkIndex, Math.ceil(employeeWorkIndex / taskStackColumns));
+      const groupHeight = Math.max(workspaceHeight, workLaneTop + taskRows * 152 + 24, automationBottom);
       workspaceNodes.push({
         id: workspace.id,
         type: "workspace",

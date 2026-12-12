@@ -870,22 +870,24 @@ function ProjectContextTab({
 function ContextBudgetCard({ snapshot }: { snapshot: ContextEngineSnapshot | null }) {
   const budget = snapshot?.budget;
   const usedLabel = budget?.usedTokens == null ? "Unknown" : Intl.NumberFormat().format(budget.usedTokens);
-  const limitLabel = budget?.limit == null ? "unknown" : Intl.NumberFormat().format(budget.limit);
+  const limitLabel = budget?.limit ? Intl.NumberFormat().format(budget.limit) : null;
   const percent = budget?.usedPercent ?? 0;
 
   return (
     <section className="rounded-[9px] border border-[var(--ce-border)] bg-[var(--ce-panel)] px-3 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:px-4 sm:py-2">
       <div className="grid gap-2 sm:grid-cols-[max-content_minmax(220px,1fr)] sm:items-center sm:gap-4">
         <h3 className="whitespace-nowrap text-xs font-semibold text-[var(--ce-text-strong)] sm:text-[13px]">Context Budget</h3>
-        <div className="relative h-5 overflow-hidden rounded-full border border-[var(--ce-border-subtle)] bg-[var(--ce-panel-strong)]">
+        {!limitLabel || budget?.usedPercent == null ? (
+          <p className="text-sm">{budget?.usedTokens == null ? "Usage unavailable" : usedLabel + " tokens used"} · {limitLabel ? "Limit " + limitLabel : "Limit unavailable"}</p>
+        ) : <div className="relative h-5 overflow-hidden rounded-full border border-[var(--ce-border-subtle)] bg-[var(--ce-panel-strong)]">
           <div
             className="h-full rounded-full bg-[linear-gradient(90deg,#8b5cf6,#c084fc,#fb7185,#fb923c)] transition-[width]"
-            style={{ width: `${Math.max(3, Math.min(100, percent))}%` }}
+            style={{ width: `${Math.max(0, Math.min(100, percent))}%` }}
           />
           <span className="absolute inset-0 flex items-center justify-center px-3 text-[11px] font-semibold leading-none text-[var(--ce-text-strong)] drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
             {usedLabel} / {limitLabel} tokens
           </span>
-        </div>
+        </div>}
       </div>
       <div className="mt-2 flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:grid sm:grid-cols-3 sm:overflow-visible sm:pb-0 lg:grid-cols-6">
         {(budget?.items ?? defaultBudgetItems()).map((item) => (

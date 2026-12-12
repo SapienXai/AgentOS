@@ -331,7 +331,7 @@ function TaskActions({ children }: { children: (dismiss: () => void) => React.Re
       trigger.current?.focus();
     }}>
       <button ref={trigger} type="button" aria-expanded={open} aria-label="Task actions"
-        className={cn(controlClass, "size-8 border-transparent")} onClick={(event) => { event.stopPropagation(); setOpen(!open); }}><MoreHorizontal className="size-[18px]" /></button>
+        className={cn(controlClass, "size-[52px] border-transparent")} onClick={(event) => { event.stopPropagation(); setOpen(!open); }}><MoreHorizontal className="size-[18px]" /></button>
       {open ? <div className="absolute right-0 top-[calc(100%+5px)] z-40 w-[178px] rounded-xl border border-[var(--task-line)] bg-[var(--task-surface)] p-1.5 shadow-lg"
         onClick={(event) => event.stopPropagation()}>{children(() => setOpen(false))}</div> : null}
     </div>

@@ -2,6 +2,8 @@ import { OperationsPage } from "@/components/operations/operations-page";
 import { getInitialControlPlaneSnapshot } from "@/lib/agentos/initial-snapshot";
 import { resolveAgentOsVersion } from "@/lib/agentos/version";
 
+export const metadata = { title: "Updates · AgentOS" };
+
 export const dynamic = "force-dynamic";
 
 export default async function UpdatesPage() {

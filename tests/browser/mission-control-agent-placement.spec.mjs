@@ -5,10 +5,13 @@ import { ChannelAcceptanceFixture } from "./channel-fixture.mjs";
 const managerId = "key-2-lab-workspace-manager";
 const specialistId = "key-2-lab-specialist";
 const secondSpecialistId = "key-2-lab-second-specialist";
+const automationName = "Advance the distribution plan";
+const automationId = "distribution-plan";
 
 class AgentPlacementFixture extends ChannelAcceptanceFixture {
   hasSpecialist = false;
   hasSecondSpecialist = false;
+  hasAutomation = false;
 
   snapshot() {
     const snapshot = super.snapshot();
@@ -40,8 +43,73 @@ class AgentPlacementFixture extends ChannelAcceptanceFixture {
       });
     }
     snapshot.workspaces[0].agentIds = snapshot.agents.map(({ id }) => id);
+    if (this.hasAutomation) {
+      const workspaceId = snapshot.workspaces[0].id;
+      snapshot.tasks = [automationId, "weekly-review"].map((id, index) => {
+        const name = index === 0 ? automationName : "Review campaign results";
+        return {
+          id: `operation:${id}`, key: `openclaw-cron:${id}`, title: name, mission: name, subtitle: "Weekly",
+          status: "idle", workspaceId, primaryAgentId: specialistId, primaryAgentName: "Research Specialist",
+          runtimeIds: [], agentIds: [specialistId], sessionIds: [], runIds: [], runtimeCount: 0,
+          updateCount: 0, liveRunCount: 0, warningCount: 0,
+          metadata: { source: "openclaw-cron", automationCard: {
+            id, name, agentId: specialistId, workspaceId, count: 1, status: "paused", nextRunAt: null
+          } }
+        };
+      });
+    }
     return snapshot;
   }
+}
+
+for (const mobile of [false, true]) {
+  test(`employee automation cards replace the distant saved layout on ${mobile ? "mobile" : "desktop"}`, async ({ page }) => {
+    if (mobile) await page.setViewportSize({ width: 390, height: 740 });
+    await page.emulateMedia({ colorScheme: mobile ? "dark" : "light" });
+    const fixture = new AgentPlacementFixture();
+    fixture.hasSpecialist = true;
+    fixture.hasAutomation = true;
+    const workspaceId = fixture.snapshot().workspaces[0].id;
+    const automationNodeId = `automation:${workspaceId}:${automationId}`;
+    const storageKey = `mission-control-node-positions:v4:workspace:${workspaceId}${mobile ? ":compact" : ""}`;
+    await page.addInitScript(({ key, id }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ [id]: { x: 72, y: 1611 } }));
+    }, { key: storageKey, id: automationNodeId });
+    await fixture.install(page);
+    await page.goto("/mission-control");
+
+    const agent = page.locator(`.react-flow__node[data-id="${specialistId}"]`);
+    const card = page.locator(`.react-flow__node[data-id="${automationNodeId}"]`);
+    const automation = card.getByRole("button", { name: `Open automation ${automationName}` });
+    const nextAutomation = page.getByRole("button", { name: "Open automation Review campaign results" });
+    const gap = async () => {
+      const [owner, child] = await Promise.all([agent.boundingBox(), card.boundingBox()]);
+      return owner && child ? Math.round((child.y - owner.y - owner.height) / (owner.width / 272)) : -1;
+    };
+    await expect(automation).toContainText("Paused");
+    await expect.poll(gap).toBe(24);
+    const connection = page.getByTestId(`rf__edge-edge:${specialistId}:${automationNodeId}`).locator(".mission-edge__path--core");
+    await expect.poll(() => connection.evaluate((path) => path.getTotalLength())).toBeLessThan(32);
+    const [first, second] = await Promise.all([automation.boundingBox(), nextAutomation.boundingBox()]);
+    expect(second.y).toBeGreaterThan(first.y + first.height);
+    expect(Math.abs(second.x - first.x)).toBeLessThan(2);
+
+    if (!mobile) {
+      await automation.focus();
+      await automation.press("ArrowLeft");
+      await expect.poll(() => page.evaluate(({ key, id }) =>
+        JSON.parse(localStorage.getItem(key))[`attached:${id}`]?.x, { key: storageKey, id: automationNodeId })).toBe(-10);
+      await page.reload();
+      await expect.poll(gap).toBe(24);
+      await expect.poll(async () => {
+        const [owner, child] = await Promise.all([agent.boundingBox(), card.boundingBox()]);
+        return Math.round((child.x - owner.x) / (owner.width / 272));
+      }).toBe(-10);
+      await automation.scrollIntoViewIfNeeded();
+      await automation.press("Enter");
+      await expect(page.getByRole("dialog", { name: automationName })).toBeVisible();
+    }
+  });
 }
 
 for (const mobile of [false, true]) {

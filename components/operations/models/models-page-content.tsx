@@ -31,6 +31,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const [error, setError] = useState<string | null>(null);
   const params = useSearchParams();
   const section = params.get("view") === "all" ? "catalog" : params.get("view") === "providers" ? "providers" : "models";
+  const sourceMission = params.get("mission");
   const connectTarget = params.get("connect");
   const requestedAgentId = params.get("agent");
   const scope = snapshot.agents.find((agent) => agent.id === requestedAgentId);
@@ -212,11 +213,12 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   return <>
     <OperationsPageLayout
       main={<div className="space-y-3">
+        {sourceMission && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" href={"/missions/" + encodeURIComponent(sourceMission)}>← Return to task</Link>}
         <PageHeader surfaceTheme={surfaceTheme} title="Models" subtitle={scope ? `Models and connections for ${scope.name}` : "Manage models and connections in OpenClaw."}
           actions={canManageSecrets ? <Button ref={headerConnectRef} className="min-h-11 w-full sm:w-auto"
             onClick={(event) => openConnection("all", event.currentTarget)}>
             <Plus aria-hidden="true" className="mr-1.5 size-4" />Connect provider
-          </Button> : null} />
+          </Button> : loading && !management ? <div aria-hidden className="h-11 w-full rounded-lg bg-muted motion-safe:animate-pulse sm:w-44" /> : null} />
         {requestedAgentId && !scope ? <p role="status" className="text-sm text-muted-foreground">OpenClaw did not report this employee. <Link href="/models" className="underline">Open global models</Link></p> : null}
         {scope ? <div className="flex flex-wrap gap-x-4">
           <Link href={`/agents/${encodeURIComponent(scope.id)}`} className="inline-flex min-h-10 items-center text-sm text-muted-foreground hover:text-foreground">Back to {scope.name}</Link>
@@ -241,7 +243,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
           </TabsList>
 
           <TabsContent value="models" className="space-y-3">
-        {defaultAgent ? <DefaultAgentControl key={scope?.id ?? "global"} defaultAgent={defaultAgent} agentId={scope?.id} onChange={onDefaultAgentChanged} /> : null}
+        {defaultAgent ? <DefaultAgentControl key={scope?.id ?? "global"} defaultAgent={defaultAgent} agentId={scope?.id} onChange={onDefaultAgentChanged} /> : loading && !management ? <div className="h-28 rounded-xl border bg-card p-4 text-sm text-muted-foreground" role="status">Checking model defaults…</div> : null}
         {scope ? <SectionCard title="Employee model">
           <div className="flex flex-wrap items-center gap-3 p-4">
             <ProviderLogo provider={modelLogoProvider(shownModel ?? "", shownModel?.split("/")[0] ?? "")} fallback className="size-11 rounded-xl" />

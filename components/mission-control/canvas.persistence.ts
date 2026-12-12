@@ -61,6 +61,11 @@ export function extractPersistedNodePositions(nodes: CanvasNode[]) {
   return Object.fromEntries(
     nodes
       .filter(isPersistableCanvasNode)
+      .filter((node) => {
+        const defaultPosition = node.type === "automation" ? node.data.attachment?.defaultPosition :
+          node.type === "agent" || node.type === "task" ? node.data.defaultPosition : undefined;
+        return !defaultPosition || node.position.x !== defaultPosition.x || node.position.y !== defaultPosition.y;
+      })
       .map((node) => [
         resolveNodePersistedPositionKey(node),
         {
@@ -144,11 +149,15 @@ export function resolveNodePersistedPositionKey(node: PersistableCanvasNode) {
   if (node.type === "agent") {
     return toPersistedAgentPositionKey(node.data.agent);
   }
-  if (node.type === "automation") return node.id;
+  if (node.type === "automation") return node.parentId ? toAttachedAutomationPositionKey(node.id) : node.id;
 
   return node.type === "manager-action"
     ? toPersistedManagerSetupPositionKey(node.data)
     : toPersistedTaskPositionKey(node.data.task, node.data.managerCanvas);
+}
+
+export function toAttachedAutomationPositionKey(nodeId: string) {
+  return `attached:${nodeId}`;
 }
 
 export function toPersistedAgentPositionKey(agent: AgentRecord) {

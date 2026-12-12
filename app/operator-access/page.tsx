@@ -1,26 +1,21 @@
-"use client";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
-import { toast } from "sonner";
+import { OperatorSignOut } from "./operator-sign-out";
 
-import { useInstanceProtection } from "@/components/auth/instance-protection-provider";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+export const metadata = { title: "Operator access · AgentOS" };
 
 export default function OperatorAccessPage() {
-  const { signOut } = useInstanceProtection();
   return (
     <main className="grid min-h-dvh place-items-center bg-background p-6 text-foreground">
       <Card className="w-full max-w-md">
         <CardHeader>
-          <CardTitle><h1>Operator access required</h1></CardTitle>
+          <h1 className="font-display text-xl font-semibold">Operator access required</h1>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
             This view includes shared OpenClaw runtime data. Sign in with an authorized operator account to open it.
           </p>
-          <Button type="button" onClick={() => void signOut().catch(() => toast.error("AgentOS could not sign out."))}>
-            Sign out
-          </Button>
+          <OperatorSignOut />
         </CardContent>
       </Card>
     </main>

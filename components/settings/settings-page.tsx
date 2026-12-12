@@ -37,12 +37,12 @@ export function SettingsPage({
       <main className="relative z-10 min-h-screen text-foreground">
         <section className={cn("px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[76px] lg:px-8 lg:pb-12 lg:pt-[92px]", sidebarOpen ? "lg:ml-[308px]" : "lg:ml-[72px]")}>
           <div className="mx-auto max-w-[1080px]">
-            <header className="mb-6 border-b border-border/65 pb-4">
+            <header className="mb-3 lg:mb-6 lg:border-b lg:border-border/65 lg:pb-4">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="workforce-heading font-display font-semibold leading-tight">Settings</h1>
+                <h1 className="workforce-heading font-display font-semibold leading-tight max-lg:sr-only">Settings</h1>
                 {activeSection === "runtime" && <OperatorTruthBadge projection={operatorRuntime} surfaceTheme={surfaceTheme} compact />}
               </div>
-              <p className="mt-2 text-sm text-muted-foreground">Manage your workspace, AI models and security.</p>
+              <p className="mt-2 hidden text-sm text-muted-foreground lg:block">Manage your workspace, AI models and security.</p>
               {activeSection === "runtime" ? <OperatorScopeFreshness projection={operatorRuntime} className="mt-2" /> : null}
             </header>
 

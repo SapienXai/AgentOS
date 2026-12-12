@@ -257,7 +257,7 @@ function WorkspaceCollectionMenu({
           event.stopPropagation();
           toggleMenu(event.currentTarget);
         }}
-        className="workspace-node__chip inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+        className="workspace-node__chip inline-flex min-h-10 items-center gap-1.5 rounded-full border px-2.5 py-1 transition hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
       >
         <Icon className="workspace-node__chip-icon h-3 w-3 text-inherit" />
         <span className="workspace-node__chip-label text-[9px] uppercase tracking-[0.16em] text-inherit">{label}</span>
@@ -429,7 +429,7 @@ function TaskFilterMetric({
           event.stopPropagation();
           toggleMenu(event.currentTarget);
         }}
-        className="workspace-node__chip workspace-node__task-toggle inline-flex items-center gap-1.5 rounded-full border py-1 pl-2.5 pr-2 transition hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-default disabled:opacity-50"
+        className="workspace-node__chip workspace-node__task-toggle inline-flex min-h-10 items-center gap-1.5 rounded-full border py-1 pl-2.5 pr-2 transition hover:brightness-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 disabled:cursor-default disabled:opacity-50"
       >
         <Icon className="workspace-node__chip-icon h-3 w-3 shrink-0 text-inherit" />
         <span className="workspace-node__chip-label max-w-[84px] text-[9px] uppercase tracking-[0.13em] text-inherit">{label}</span>

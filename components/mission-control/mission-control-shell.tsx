@@ -1,5 +1,9 @@
 "use client";
 
+import { useTaskCount } from "@/hooks/use-task-count";
+
+import { MobileNavigationDrawer } from "@/components/mission-control/mobile-navigation-drawer";
+
 import {
   ArrowRight,
   EyeOff,
@@ -186,7 +190,13 @@ const MissionCanvasView = dynamic(
   () => import("@/components/mission-control/canvas").then((mod) => mod.MissionCanvas),
   {
     ssr: false,
-    loading: () => <div className="h-full w-full" />
+    loading: () => (
+      <div className="grid h-full w-full place-content-center gap-3 text-center" role="status">
+        <span className="font-display text-xl font-semibold">Mission Control</span>
+        <span className="text-sm text-muted-foreground">Preparing your workspace…</span>
+        <div aria-hidden className="h-1 rounded-full bg-muted motion-safe:animate-pulse" />
+      </div>
+    )
   }
 );
 
@@ -274,7 +284,7 @@ export function MissionControlShell({
   initialSnapshot: MissionControlSnapshot;
   mode?: "mission" | "settings";
 }) {
-  const { snapshot, connectionState, hasReceivedLiveSnapshot, gatewayReachable, gatewayRegistered, gatewayConfigured, gatewayReady, runtimeWritable, localModelStatus, cliInstalled, refresh, refreshSnapshot, setSnapshot } = useMissionControlData(initialSnapshot);
+  const { snapshot, connectionState, hasReceivedLiveSnapshot, attentionRefreshGeneration, gatewayReachable, gatewayRegistered, gatewayConfigured, gatewayReady, runtimeWritable, localModelStatus, cliInstalled, refresh, refreshSnapshot, setSnapshot } = useMissionControlData(initialSnapshot);
   const bindRecovery = useGatewayBindRecovery(mode === "mission" && (gatewayReachable === false || !snapshot.diagnostics.rpcOk));
   const {
     activeWorkspaceId,
@@ -355,27 +365,6 @@ export function MissionControlShell({
       setIsInspectorOpen(false);
     }
   }, [setActiveInspectorTab]);
-
-  useEffect(() => {
-    if (mode !== "settings" || !isCompactViewport || !isSidebarOpenState) {
-      return;
-    }
-
-    const previousOverflow = document.body.style.overflow;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsSidebarOpen(false);
-      }
-    };
-
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [isCompactViewport, isSidebarOpenState, mode]);
 
   const updateInspectorWidth = useCallback((nextWidth: number) => {
     setInspectorWidth(clampInspectorWidth(nextWidth, window.innerWidth));
@@ -646,6 +635,7 @@ export function MissionControlShell({
   });
   const activeChatAgentId =
     isInspectorOpen && activeInspectorTab === "chat" ? selectedNodeId : null;
+  const taskCount = useTaskCount(snapshot, activeWorkspaceId, attentionRefreshGeneration);
   const uiSnapshot = useMemo(() => {
     const mergedSnapshot = mergeSnapshotWithOptimisticTasks(snapshot, optimisticMissionTasks);
     return applyTaskReviewStateToSnapshot(mergedSnapshot, taskReviewState);
@@ -1091,6 +1081,7 @@ export function MissionControlShell({
     url.searchParams.delete("connectAgent");
     url.searchParams.delete("connectWorkspace");
     window.history.replaceState(window.history.state, "", url);
+    setIsOnboardingDismissed(true);
     openAgentConnections(target.workspaceId, target.id, requestedApp || undefined);
   }, [activeWorkspaceId, openAgentConnections, snapshot.agents, snapshot.diagnostics.rpcOk, snapshot.mode]);
 
@@ -1158,11 +1149,12 @@ export function MissionControlShell({
     isOpenClawOnboardingModelReady &&
     hasWorkspaceSetup;
   const shouldAutoShowOnboarding =
+    mode === "mission" && !isAgentConnectionsOpen && !isConnectAccountDialogOpen && !isWorkspaceWizardOpen &&
     !enteredAfterSiwc &&
     bindRecovery.status.state === "none" &&
     !shouldDeferOnboarding &&
     !hasActiveMissionWork &&
-    (!isOnboardingDismissed || needsWorkspaceSetup) &&
+    !isOnboardingDismissed &&
     (needsChatGptSetup || ((!isOpenClawOnboardingModelReady || needsWorkspaceSetup) && !shouldShowLaunchpadReadyState));
   const shouldShowOnboarding =
     resetDialogTarget !== "full-uninstall" &&
@@ -4420,6 +4412,18 @@ export function MissionControlShell({
     setIsInspectorOpen(true);
   }, [selectNode, setActiveWorkspaceId, setAgentActionRequest, setIsSidebarOpen, uiSnapshot.agents]);
 
+  useEffect(() => {
+    if (!activeChatAgentId || !isCompactViewport) return;
+    const closeChat = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing ||
+          document.querySelector('[role="dialog"], [role="menu"]')) return;
+      setIsInspectorOpen(false);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Employee controls"] button')?.focus());
+    };
+    window.addEventListener("keydown", closeChat);
+    return () => window.removeEventListener("keydown", closeChat);
+  }, [activeChatAgentId, isCompactViewport, setIsInspectorOpen]);
+
   const openManagerSetup = useCallback((setup: ManagerSetupRequest) => {
     if (snapshot.mode === "live") openAgentConversation(setup.agentId, setup);
   }, [openAgentConversation, snapshot.mode]);
@@ -4502,6 +4506,7 @@ export function MissionControlShell({
           }}
         >
           <MissionSidebar
+            taskCount={taskCount}
             snapshot={uiSnapshot}
             surfaceTheme={surfaceTheme}
             activeWorkspaceId={activeWorkspaceId}
@@ -4556,14 +4561,6 @@ export function MissionControlShell({
           />
         </div>
 
-        {isSidebarOpen ? (
-          <button
-            type="button"
-            aria-label="Close navigation"
-            className="fixed inset-0 z-40 bg-black/62 backdrop-blur-[2px] lg:hidden"
-            onClick={() => setIsSidebarOpen(false)}
-          />
-        ) : null}
 
         {!isFloatingHeaderHidden && !isSidebarOpen ? (
           <div
@@ -4594,19 +4591,9 @@ export function MissionControlShell({
           </div>
         ) : null}
 
-        <div
-          className={cn(
-            "pointer-events-auto fixed inset-y-0 left-0 z-50 w-[min(88vw,320px)] overflow-hidden mission-ease-smooth bg-[#050a12] transition-transform duration-300 motion-reduce:transition-none [&_button]:min-h-11 lg:hidden",
-            isSidebarOpen ? "translate-x-0 shadow-[18px_0_60px_rgba(0,0,0,0.42)]" : "-translate-x-full"
-          )}
-          inert={!isSidebarOpen}
-          onClickCapture={(event) => {
-            if (isSidebarOpen && event.target instanceof Element && event.target.closest("a")) {
-              setIsSidebarOpen(false);
-            }
-          }}
-        >
+        <MobileNavigationDrawer open={isCompactViewport && isSidebarOpen} onOpenChange={setIsSidebarOpen}>
           <MissionSidebar
+            taskCount={taskCount}
             snapshot={uiSnapshot}
             surfaceTheme={surfaceTheme}
             activeWorkspaceId={activeWorkspaceId}
@@ -4657,12 +4644,12 @@ export function MissionControlShell({
               }
             }}
           />
-        </div>
+        </MobileNavigationDrawer>
 
         <div className="workforce-content">
           <SettingsControlCenter {...settingsPanelProps} sidebarOpen={isSidebarOpen} />
         </div>
-        {!isFloatingHeaderHidden ? <WorkforceMobileNavigation open={isSidebarOpen} onOpen={() => setIsSidebarOpen((current) => !current)} /> : null}
+        {!isFloatingHeaderHidden ? <WorkforceMobileNavigation taskCount={taskCount} open={isSidebarOpen} onOpen={() => setIsSidebarOpen((current) => !current)} /> : null}
         {!isFloatingHeaderHidden ? (
           <div
             data-tauri-drag-region="deep"
@@ -4706,7 +4693,13 @@ export function MissionControlShell({
       <div className="mission-canvas-backdrop workforce-canvas-region absolute inset-0 z-0">
         <div aria-hidden="true" className="mission-canvas-pattern absolute inset-0 z-0" />
         <div className="absolute inset-0 z-10">
-          <MissionCanvasView
+          {shouldDeferOnboarding && !hasReceivedLiveSnapshot ? (
+            <div className="grid h-full place-content-center gap-2 text-center" role="status">
+              <span className="font-display text-xl font-semibold">{uiSnapshot.workspaces.find(workspace => workspace.id === activeWorkspaceId)?.name || "Mission Control"}</span>
+              <span className="text-sm text-muted-foreground">{connectionState === "retrying" ? "Reconnecting to OpenClaw…" : "Checking workspace and model access…"}</span>
+              {connectionState === "retrying" && <Button variant="secondary" onClick={() => void refresh()}>Check connection</Button>}
+            </div>
+          ) : shouldShowOnboarding && !hasActiveMissionWork ? null : <MissionCanvasView
             snapshot={uiSnapshot}
             surfaceTheme={surfaceTheme}
             pendingCreatedAgents={pendingCreatedAgents}
@@ -4845,7 +4838,7 @@ export function MissionControlShell({
               ? openAgentConnections(request.workspaceId, request.agentId)
               : openManagerSetup(request)}
             onCanvasNodePointerDownCapture={handleCanvasNodePointerDownCapture}
-          />
+          />}
         </div>
       </div>
       {showCanvasStart && !isFloatingHeaderHidden && !isInspectorOpen ? (
@@ -4918,7 +4911,7 @@ export function MissionControlShell({
 
       <div className="relative z-20 min-h-[100dvh] pointer-events-none lg:h-screen">
         {!isFloatingHeaderHidden && !isInspectorOpen ? (
-          <WorkforceMobileNavigation open={isSidebarOpen} onOpen={() => setIsSidebarOpen((current) => !current)} />
+          <WorkforceMobileNavigation taskCount={taskCount} open={isSidebarOpen} onOpen={() => setIsSidebarOpen((current) => !current)} />
         ) : null}
         {!isFloatingHeaderHidden && !isInspectorOpen ? (
           <div className="pointer-events-none fixed inset-x-0 top-[max(0.75rem,env(safe-area-inset-top))] z-[60] flex items-center justify-between gap-2 px-3 lg:hidden">
@@ -4999,6 +4992,7 @@ export function MissionControlShell({
           }}
         >
           <MissionSidebar
+            taskCount={taskCount}
             snapshot={uiSnapshot}
             surfaceTheme={surfaceTheme}
             activeWorkspaceId={activeWorkspaceId}
@@ -5051,32 +5045,10 @@ export function MissionControlShell({
           />
         </div>
 
-        {isSidebarOpen ? (
-          <button
-            type="button"
-            aria-label="Close navigation"
-            className="pointer-events-auto fixed inset-0 z-40 bg-black/62 backdrop-blur-[2px] lg:hidden"
-            onClick={() => setIsSidebarOpen(false)}
-          />
-        ) : null}
 
-        <div
-          className={cn(
-            "pointer-events-auto fixed inset-y-0 left-0 z-50 w-[min(88vw,320px)] overflow-hidden transition-transform duration-300 lg:hidden",
-            surfaceTheme === "light"
-              ? "bg-[#fbf7f3] shadow-[18px_0_60px_rgba(76,54,40,0.22)]"
-              : "bg-[#050a12] shadow-[18px_0_60px_rgba(0,0,0,0.42)]",
-            isSidebarOpen ? "translate-x-0" : "-translate-x-full"
-          )}
-          aria-hidden={!isSidebarOpen}
-          inert={!isSidebarOpen}
-          onClickCapture={(event) => {
-            if (isSidebarOpen && event.target instanceof Element && event.target.closest("a")) {
-              setIsSidebarOpen(false);
-            }
-          }}
-        >
+        <MobileNavigationDrawer open={isCompactViewport && isSidebarOpen} onOpenChange={setIsSidebarOpen}>
           <MissionSidebar
+            taskCount={taskCount}
             snapshot={uiSnapshot}
             surfaceTheme={surfaceTheme}
             activeWorkspaceId={activeWorkspaceId}
@@ -5125,7 +5097,7 @@ export function MissionControlShell({
               }
             }}
           />
-        </div>
+        </MobileNavigationDrawer>
 
         {isInspectorOpen ? (
           <button

@@ -1,13 +1,16 @@
 "use client";
 
 import {
+  applyNodeChanges,
   ReactFlow,
+  type OnNodesChange,
   type ReactFlowInstance,
   MarkerType,
   useEdgesState,
   useNodesState
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CalendarClock, Maximize2, Minus, Plus } from "lucide-react";
@@ -61,11 +64,36 @@ import type { ManagerSetupRequest } from "@/components/mission-control/workspace
 import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
 import type { AutomationCard } from "@/lib/agentos/operations/types";
 import { cn } from "@/lib/utils";
+import { layoutAttachedAutomations } from "@/components/mission-control/canvas.layout";
 
 const CanvasAutomationDetails = dynamic(() => import("@/components/operations/operations/operations-jobs-page-content")
   .then((module) => module.OperationsJobsPageContent), {
   loading: () => <p role="status" className="p-4 text-sm text-muted-foreground">Loading automation…</p>
 });
+
+function canvasDuration() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180;
+}
+
+function frameEmployee(
+  flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
+  container: HTMLDivElement | null,
+  id: string | undefined,
+  animate = false
+) {
+  if (!id || !container || !flow) return false;
+  const card = flow.getNode(id);
+  if (!card || card.dragging) return false;
+  const width = card.measured?.width ?? 272;
+  const zoom = Math.max(0.42, Math.min(1, (container.clientWidth - 48) / width,
+    (container.clientHeight - 284) / ((card.measured?.height ?? 460) + 92)));
+  void flow.setViewport({
+    x: (container.clientWidth - width * zoom) / 2 - card.position.x * zoom,
+    y: Math.min(136, container.clientHeight * 0.19) - card.position.y * zoom,
+    zoom
+  }, { duration: animate ? canvasDuration() : 0 });
+  return true;
+}
 
 function frameCompactWorkspace(
   flow: ReactFlowInstance<CanvasNode, CanvasEdge> | null,
@@ -250,6 +278,7 @@ export function MissionCanvas({
   const [backgroundActivityVisibility, setBackgroundActivityVisibility] = useState<Record<string, boolean>>({});
   const [workspaceTaskCardFiltersHydrated, setWorkspaceTaskCardFiltersHydrated] = useState(false);
   const [openWorkspaceMenu, setOpenWorkspaceMenu] = useState<WorkspaceMenuState | null>(null);
+  const [tablet, setTablet] = useState(false);
   const [compactManagerCanvas, setCompactManagerCanvas] = useState(false);
   const [canvasInitialized, setCanvasInitialized] = useState(false);
   const canvasScope = focusedAgentId
@@ -258,14 +287,22 @@ export function MissionCanvas({
       ? `workspace:${activeWorkspaceId}`
       : "all";
   const canvasMinZoom = compactManagerCanvas ? 0.2 : 0.42;
-  const canvasScopeKey = compactManagerCanvas ? `${canvasScope}:compact` : canvasScope;
+  const canvasScopeKey = compactManagerCanvas ? `${canvasScope}:compact` : tablet ? canvasScope + ":tablet" : canvasScope;
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 680px)");
-    function update() { setCompactManagerCanvas(query.matches); }
+    const medium = window.matchMedia("(min-width: 681px) and (max-width: 1100px)");
+    function update() {
+      setCompactManagerCanvas(query.matches);
+      setTablet(medium.matches);
+    }
     update();
     query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    medium.addEventListener("change", update);
+    return () => {
+      query.removeEventListener("change", update);
+      medium.removeEventListener("change", update);
+    };
   }, []);
 
   useEffect(() => {
@@ -374,9 +411,13 @@ export function MissionCanvas({
     compactManagerCanvas,
     secureBrowserAccounts,
     chromeStatus,
-    openAutomation
+    openAutomation,
+    tablet
   );
-  const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(initialGraph.nodes);
+  const [nodes, setNodes] = useNodesState<CanvasNode>(initialGraph.nodes);
+  const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
+    setNodes((current) => layoutAttachedAutomations(applyNodeChanges(changes, current)));
+  }, [setNodes]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
 
   useEffect(() => {
@@ -442,7 +483,8 @@ export function MissionCanvas({
       compactManagerCanvas,
       secureBrowserAccounts,
       chromeStatus,
-      openAutomation
+      openAutomation,
+      tablet
     );
     const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
     lastCanvasScopeKeyRef.current = canvasScopeKey;
@@ -453,7 +495,7 @@ export function MissionCanvas({
         return nextGraph.nodes;
       }
 
-      return mergeNodePositions(previousNodes, nextGraph.nodes);
+      return layoutAttachedAutomations(mergeNodePositions(previousNodes, nextGraph.nodes));
     });
     setEdges(nextGraph.edges);
   }, [
@@ -512,6 +554,7 @@ export function MissionCanvas({
     relativeTimeReferenceMs,
     onManagerSetup,
     compactManagerCanvas,
+    tablet,
     canvasScopeKey,
     setEdges,
     setNodes
@@ -651,6 +694,12 @@ export function MissionCanvas({
   const managerWorkspaceId = nodes.find((node) =>
     node.type === "workspace" && node.id === activeWorkspaceId && node.data.managerCanvas
   )?.id;
+  const roster = nodes.filter(node => node.type === "agent")
+    .filter(node => (!activeWorkspaceId || node.data.agent.workspaceId === activeWorkspaceId) && !node.data.pendingCreation);
+  const mobileEmployee = compactManagerCanvas && !focusedAgentId
+    ? roster.find(node => node.id === selectedNodeId) ?? roster[0] : undefined;
+  const mobileEmployeeId = !managerWorkspaceId ? mobileEmployee?.id : undefined;
+  const showEmployeeControls = mobileEmployee && !isComposerActive && !activeChatAgentId;
   const compactManagerWorkspaceId = compactManagerCanvas ? managerWorkspaceId : undefined;
 
   useEffect(() => {
@@ -684,7 +733,7 @@ export function MissionCanvas({
             targetNode.position.y + (targetNode.height ?? 220) / 2 + composerVerticalBiasPx / currentZoom,
             {
               zoom: currentZoom,
-              duration: 500
+              duration: canvasDuration()
             }
           );
           return;
@@ -693,15 +742,16 @@ export function MissionCanvas({
 
       if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId)) return;
       if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlow, containerRef.current, managerWorkspaceId)) return;
+      if (frameEmployee(reactFlow, containerRef.current, mobileEmployeeId)) return;
       reactFlow?.fitView({
         padding: focusedAgentId ? 0.2 : 0.14,
-        duration: 500,
+        duration: canvasDuration(),
         maxZoom: focusedAgentId ? 1.05 : 0.9
       });
     }, 0);
 
     return () => clearTimeout(timeoutId);
-  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerWorkspaceId, managerWorkspaceId]);
+  }, [focusedAgentId, composerTargetAgentId, isComposerActive, composerViewportResetNonce, canvasScopeKey, canvasInitialized, compactManagerWorkspaceId, managerWorkspaceId, mobileEmployeeId]);
 
   const createdAgentNode = nodes.find((node) =>
     node.id === recentCreatedAgentId && node.type === "agent" &&
@@ -732,7 +782,7 @@ export function MissionCanvas({
         createdAgentPosition.y + createdAgentHeight / 2,
         {
           zoom,
-          duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 440,
+          duration: canvasDuration(),
           interpolate: "linear"
         }
       );
@@ -813,7 +863,7 @@ export function MissionCanvas({
       centerY,
       {
         zoom: Math.max(reactFlowRef.current.getZoom(), 0.88),
-        duration: 650
+        duration: canvasDuration()
       }
     );
 
@@ -848,7 +898,8 @@ export function MissionCanvas({
         if (reveal?.scope === canvasScopeKey && performance.now() < reveal.until) return;
         if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container, compactManagerWorkspaceId)) return;
         if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlowRef.current, container, managerWorkspaceId)) return;
-        reactFlowRef.current?.fitView({ padding: 0.14, duration: 260, maxZoom: 0.9 });
+        if (frameEmployee(reactFlowRef.current, container, mobileEmployeeId)) return;
+        reactFlowRef.current?.fitView({ padding: 0.14, duration: canvasDuration(), maxZoom: 0.9 });
       }, 90);
     });
 
@@ -861,7 +912,7 @@ export function MissionCanvas({
         clearTimeout(fitTimeoutId);
       }
     };
-  }, [canvasScopeKey, compactManagerWorkspaceId, managerWorkspaceId]);
+  }, [canvasScopeKey, compactManagerWorkspaceId, managerWorkspaceId, mobileEmployeeId]);
 
   useEffect(() => {
     if (!hasHydratedPersistedNodePositionsRef.current) {
@@ -895,10 +946,10 @@ export function MissionCanvas({
 
     const nextZoom = Math.min(1.2, Math.max(canvasMinZoom, reactFlow.getZoom() + delta));
     setCanvasZoom(nextZoom);
-    void reactFlow.zoomTo(nextZoom, { duration: 180 });
+    void reactFlow.zoomTo(nextZoom, { duration: canvasDuration() });
   }, [canvasMinZoom, setCanvasZoom]);
 
-  const fitCanvasToView = useCallback(() => {
+  function fitCanvasToView() {
     const reactFlow = reactFlowRef.current;
 
     if (!reactFlow) {
@@ -909,16 +960,16 @@ export function MissionCanvas({
 
     void reactFlow.fitView({
       padding: focusedAgentId ? 0.2 : 0.14,
-      duration: 260,
+      duration: canvasDuration(),
       maxZoom: focusedAgentId ? 1.05 : 0.9
     });
-  }, [compactManagerWorkspaceId, focusedAgentId]);
+  }
 
   const zoomPercent = Math.round(canvasZoom * 100);
   const managerListNodes = nodes.filter((node) => node.type === "manager-action");
 
   return (
-    <div ref={containerRef} className={cn("relative h-full w-full", className)}>
+    <div ref={containerRef} className={cn("relative h-full w-full", mobileEmployeeId && "employee-focus", className)}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -986,7 +1037,7 @@ export function MissionCanvas({
       {managerListNodes.length > 0 ? (
         <details
           key={activeWorkspaceId ?? "manager-actions"}
-          className="absolute bottom-20 left-4 z-20 max-h-[55%] w-fit max-w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-border bg-card text-sm text-foreground shadow-lg lg:bottom-5 lg:left-auto lg:right-20"
+          className="absolute bottom-36 left-4 z-20 max-h-[55%] w-fit max-w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-border bg-card text-sm text-foreground shadow-lg lg:bottom-5 lg:left-auto lg:right-20"
         >
           <summary className="flex min-h-11 cursor-pointer items-center px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-violet-500">Workspace setup</summary>
           <ul className="min-w-[210px] border-t border-border p-1">
@@ -998,9 +1049,25 @@ export function MissionCanvas({
           </ul>
         </details>
       ) : null}
+      {showEmployeeControls && (
+        <section aria-label="Employee controls" className="absolute inset-x-3 bottom-2 z-20 mx-auto flex max-w-md items-center gap-1 rounded-2xl border bg-card p-1.5 text-sm text-card-foreground shadow-panel">
+          <select aria-label="Focus employee" value={mobileEmployee.id}
+            onChange={event => {
+              onSelectNode(event.target.value);
+              frameEmployee(reactFlowRef.current, containerRef.current, event.target.value, true);
+            }}
+            className="h-11 min-w-0 flex-1 truncate rounded-xl bg-muted px-2 font-medium">
+            {roster.map(node => <option key={node.id} value={node.id}>{node.data.agent.name || node.id}</option>)}
+          </select>
+          {onMessageAgent && <button className="h-11 rounded-xl px-2 hover:bg-muted" onClick={() => onMessageAgent(mobileEmployee.id)}>Chat</button>}
+          <Link className="inline-flex h-11 items-center rounded-xl px-2 hover:bg-muted" href={"/agents/" + encodeURIComponent(mobileEmployee.id)}>Profile</Link>
+          {onCreateTaskAgent && <button className="h-11 rounded-xl bg-primary px-3 font-medium text-primary-foreground" onClick={() => onCreateTaskAgent(mobileEmployee.id)}>Task</button>}
+        </section>
+      )}
       <div
         className={cn(
-          "nodrag nopan absolute bottom-5 z-20 flex items-center overflow-hidden rounded-xl border p-1 shadow-[0_12px_30px_rgba(0,0,0,0.20)] backdrop-blur-xl transition-[left] duration-500",
+          showEmployeeControls ? "bottom-[72px]" : "bottom-5",
+          "nodrag nopan absolute z-20 flex items-center overflow-hidden rounded-xl border p-1 shadow-[0_12px_30px_rgba(0,0,0,0.20)] backdrop-blur-xl transition-[left] duration-200 motion-reduce:transition-none max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11",
           sidebarOpen
             ? "left-4 lg:left-[308px]"
             : "left-4 lg:left-[72px]",
@@ -1013,7 +1080,7 @@ export function MissionCanvas({
           type="button"
           aria-label="Zoom out"
           title="Zoom out"
-          disabled={canvasZoom <= 0.42}
+          disabled={canvasZoom <= canvasMinZoom}
           onClick={() => adjustCanvasZoom(-0.1)}
           className={cn(
             "inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-35",

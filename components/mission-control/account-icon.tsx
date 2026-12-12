@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useMemo, useState } from "react";
-import * as simpleIcons from "simple-icons";
+import { simpleIconMap } from "./service-icons";
 import { KeyRound } from "lucide-react";
 import Image from "next/image";
 
@@ -11,13 +11,6 @@ import {
 } from "@/components/mission-control/account-icon.utils";
 import { cn } from "@/lib/utils";
 
-type SimpleIconData = {
-  title: string;
-  hex: string;
-  path: string;
-};
-
-const simpleIconMap = simpleIcons as Record<string, SimpleIconData | undefined>;
 const appLogoByIconKey: Record<string, string> = {
   siGmail: "/assets/app-logos/gmail.png",
   siGooglechrome: "/assets/app-logos/chrome.png"

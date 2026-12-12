@@ -95,12 +95,14 @@ export function ConnectProviderDialog({
   const [customModelId, setCustomModelId] = useState("");
 
   const selectedProvider = providers.find((provider) => provider.id === selectedProviderId) ?? null;
-  const selectableProviders = useMemo(
-    () => providers.filter((provider) => (provider.setupAvailable || provider.authMethods.length > 0 ||
-      provider.prepareOptions.length > 0 || provider.profiles.length > 0 || provider.customConnection) &&
-      `${provider.name} ${provider.id}`.toLowerCase().includes(providerSearch.trim().toLowerCase())),
-    [providers, providerSearch]
-  );
+  const { selectableProviders, unavailable } = useMemo(() => {
+    const matching = providers.filter(provider =>
+      (provider.name + " " + provider.id).toLowerCase().includes(providerSearch.trim().toLowerCase()));
+    const selectableProviders = matching.filter(provider => provider.customConnection || provider.profiles.length ||
+      provider.prepareOptions.length || provider.authMethods.some(method => method.kind !== "other"));
+    const unavailable = matching.filter(provider => !selectableProviders.includes(provider));
+    return { selectableProviders, unavailable };
+  }, [providers, providerSearch]);
 
   useEffect(() => {
     if (!open) {
@@ -426,6 +428,13 @@ export function ConnectProviderDialog({
               : null}
             <Input type="search" aria-label="Search providers" placeholder="Search providers" value={providerSearch} onChange={(event) => setProviderSearch(event.target.value)} className="min-h-11 text-base sm:text-sm" />
             <div className="grid gap-2 sm:grid-cols-2">{selectableProviders.map((provider) => <button key={provider.id} type="button" disabled={!canManageSecrets} onClick={() => setSelectedProviderId(provider.id)} className={cn("flex min-h-20 items-center gap-3 rounded-2xl border px-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-60", isLight ? "border-border bg-background hover:border-primary/50 hover:bg-primary/5" : "border-white/10 bg-white/[0.03] hover:border-violet-300/40 hover:bg-violet-400/10")}><ProviderLogo provider={provider.id} fallback className="size-10 rounded-xl" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{provider.name}</span><span className="mt-1 block text-xs text-muted-foreground">{provider.status === "connected" ? "Connected · manage account" : provider.authMethods.length || provider.prepareOptions.length ? "Choose a setup method" : "Setup unavailable"}</span></span><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" /></button>)}</div>
+            {unavailable.length > 0 && (
+              <details className="rounded-xl border p-3 text-sm">
+                <summary className="cursor-pointer py-2 font-medium">No connection method available ({unavailable.length})</summary>
+                <p className="py-2 text-muted-foreground">OpenClaw has not reported a supported sign-in method.</p>
+                <ul className="grid grid-cols-2 gap-2">{unavailable.map(provider => <li key={provider.id}>{provider.name}</li>)}</ul>
+              </details>
+            )}
             {selectableProviders.length === 0 ? <p className="rounded-2xl border border-dashed border-border p-5 text-sm text-muted-foreground">{providerSearch ? "No matching providers." : "OpenClaw has not reported any connection methods."}</p> : null}
             <button type="button" disabled={!canManageSecrets} onClick={() => setAdvanced(true)} className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-dashed border-border px-3 text-left text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"><Settings2 className="h-4 w-4" /><span className="flex-1"><span className="block font-medium text-foreground">Advanced: custom provider</span><span className="text-xs">Connect an OpenAI-compatible endpoint configured in OpenClaw.</span></span><ChevronRight className="h-4 w-4" /></button>
           </div>}

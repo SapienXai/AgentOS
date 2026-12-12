@@ -119,7 +119,7 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
   }
 
   const notices = data?.notices ?? [];
-  return <OperationsPageLayout main={<>
+  return <OperationsPageLayout reserveInspector main={<>
     {!groupId ? <PageHeader title="Automations" subtitle={workspace ? `Scheduled work in ${workspace.name}` : "Scheduled work across workspaces"} actions={<>
       <Button type="button" variant="secondary" className="min-h-11" disabled={loading} onClick={() => void load()}>
         <RefreshCw className={cn("mr-2 size-4", loading && "motion-safe:animate-spin")} aria-hidden="true" /> Refresh
@@ -135,6 +135,10 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
     {notices.map((notice) => <div key={notice.title} className="rounded-xl border border-[hsl(var(--status-warning)/0.25)] bg-[hsl(var(--status-warning)/0.08)] p-4 text-sm text-muted-foreground">
       <p className="font-medium text-foreground">{notice.title}</p><p className="mt-1">{notice.detail}</p>
     </div>)}
+    {!data && loading && !groupId && <div className="flex min-h-[72px] items-center gap-3 rounded-xl border bg-card px-4 text-sm text-muted-foreground">
+      <span aria-hidden className="size-10 rounded-lg bg-muted motion-safe:animate-pulse" />
+      Checking OpenClaw scheduler…
+    </div>}
     {available && !groupId ? <div className="flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3.5">
       <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><CalendarClock className="size-5" aria-hidden="true" /></span>
       <div className="min-w-0 flex-1">
@@ -188,7 +192,7 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
       <summary className="min-h-8 cursor-pointer text-sm font-medium text-foreground">Suggested work</summary>
       <div className="mt-3"><SuggestedWorkPanel nativeWork={snapshot.nativeWork} refresh={refresh} /></div>
     </details> : null}
-    {form ? <AutomationForm snapshot={snapshot} activeWorkspaceId={activeWorkspaceId} job={form === "new" ? null : form}
+    {form ? <AutomationForm schedulerDisabled={data?.scheduler.enabled === false} snapshot={snapshot} activeWorkspaceId={activeWorkspaceId} job={form === "new" ? null : form}
       onClose={() => setForm(null)} restoreFocus={() => {
         const trigger = formOpener.current;
         if (trigger?.isConnected) trigger.focus();
@@ -407,7 +411,8 @@ const frequencyOptions = [
 ] as const;
 type Frequency = typeof frequencyOptions[number][0];
 
-function AutomationForm({ snapshot, activeWorkspaceId, job, onClose, restoreFocus, onSaved }: {
+function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, onClose, restoreFocus, onSaved }: {
+  schedulerDisabled: boolean;
   snapshot: MissionControlSnapshot;
   activeWorkspaceId: string | null;
   job: OperationJob | null;
@@ -422,7 +427,7 @@ function AutomationForm({ snapshot, activeWorkspaceId, job, onClose, restoreFocu
   const [model, setModel] = useState(job?.model ?? "");
   const [description, setDescription] = useState(job?.description ?? "");
   const [thinking, setThinking] = useState(job?.thinking ?? "");
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(schedulerDisabled);
   const existing = job?.trigger;
   const preset = existing?.kind === "cron" ? existing.expression.match(/^(\d+) (\d+) \* \* (\*|1-5)$/) : null;
   const [frequency, setFrequency] = useState<Frequency>(() => {
@@ -535,9 +540,14 @@ function AutomationForm({ snapshot, activeWorkspaceId, job, onClose, restoreFocu
                 </select></Field> : null}
               </div>
             </details>
+            {!job && <p className="text-sm text-muted-foreground" role="status">
+              {schedulerDisabled && "The scheduler is off. "}
+              {paused ? "No runs until you resume this automation." : frequency === "at" && runAt
+                ? "Scheduled for " + runAt.replace("T", " ") + " local time." : "OpenClaw confirms the next run after saving."}
+            </p>}
             {!job ? <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium text-foreground">
               <input type="checkbox" checked={paused} onChange={(event) => setPaused(event.target.checked)} className="size-4 accent-primary" />
-              Create paused
+              Save paused
             </label> : null}
           </>
           {error ? <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</p> : null}
@@ -546,7 +556,7 @@ function AutomationForm({ snapshot, activeWorkspaceId, job, onClose, restoreFocu
           <Button type="button" variant="secondary" className="min-h-11" disabled={saving} onClick={onClose}>Cancel</Button>
           <Button type="submit" className="min-h-11" disabled={saving || (!job && !agents.length)}>
             {saving ? <Loader2 className="mr-2 size-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
-            {saving ? "Saving…" : job ? "Save changes" : "Create automation"}
+            {saving ? "Saving…" : job ? "Save changes" : paused ? "Save paused" : "Create automation"}
           </Button>
         </div>
       </form>

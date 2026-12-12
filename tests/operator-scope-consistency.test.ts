@@ -16,6 +16,7 @@ test("OperationsShell resolves persisted workspace selection before paint", () =
 test("Runtime Inbox empty state does not claim platform health", () => {
   const source = readFileSync(path.join(process.cwd(), "components/runtime/runtime-inbox.tsx"), "utf8");
 
-  assert.match(source, /Nothing needs your attention/);
+  assert.match(source, /No runtime alerts\. Check Tasks for pending decisions/);
+  assert.doesNotMatch(source, /Nothing needs your attention/);
   assert.doesNotMatch(source, /No runtime issues\. AgentOS and OpenClaw look healthy/);
 });

@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ChevronDown, CircleCheck, Clock3, ClipboardList, FileInput, Filter, FolderOpenDot, Layers3, MessageSquare, Plus, RefreshCw, Rows3, ShieldCheck, SlidersHorizontal, Sparkles, Users, X } from "lucide-react";
+import { Activity, ChevronDown, CircleCheck, Clock3, ClipboardList, Filter, FolderOpenDot, Layers3, MessageSquare, Plus, RefreshCw, Rows3, ShieldCheck, SlidersHorizontal, Sparkles, Users, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import { cn } from "@/lib/utils";
 import { buildTaskViews, formatBigNumber, summarizeTokens, taskStatusIcons, type TaskView } from "@/components/operations/operations-data";
-import { EmptyState, FilterChip, InspectorPanelFrame, KeyValue, MoreButton, OperationsPageLayout, PageHeader, ProgressBar, SearchToolbar, SectionCard, StatCard, StatGrid, StatusBadge, ToolbarButton, ViewToggle, pageSurface } from "@/components/operations/operations-ui";
+import { EmptyState, FilterChip, InspectorPanelFrame, KeyValue, MoreButton, OperationsPageLayout, useInspectorSelection, PageHeader, ProgressBar, SearchToolbar, SectionCard, StatCard, StatGrid, StatusBadge, ToolbarButton, ViewToggle, pageSurface } from "@/components/operations/operations-ui";
 import { canCancelTask, formatTaskFilterLabel, formatTaskSortLabel, MetricMini, MissionDispatchDialog, resolveTaskTone, sortTaskViews, UnsupportedPanel } from "@/components/operations/operations-shared";
 import { TaskHealthCard, type TaskAuditActivity } from "@/components/operations/task-health-card";
 import { NativeExecutionInspector } from "@/components/operations/tasks/native-execution-inspector";
@@ -38,6 +38,7 @@ type OperationTaskTab = {
 };
 
 export function TasksPageContent({
+  loadingSnapshot,
   snapshot,
   activeWorkspaceId,
   surfaceTheme,
@@ -45,6 +46,7 @@ export function TasksPageContent({
   attentionRefreshGeneration
 }: {
   snapshot: MissionControlSnapshot;
+  loadingSnapshot?: boolean;
   activeWorkspaceId: string | null;
   surfaceTheme: "dark" | "light";
   refresh: () => Promise<void>;
@@ -59,6 +61,7 @@ export function TasksPageContent({
   const [sort, setSort] = useState<"updated" | "title" | "status" | "agent">("updated");
   const [view, setView] = useState<"board" | "list">("board");
   const [selectedId, setSelectedId] = useState(tasks[0]?.id ?? "");
+  const mobileDetails = useInspectorSelection("Task details", setSelectedId);
   const [activeFollowUpByTaskId, setActiveFollowUpByTaskId] = useState<Record<string, SubmittedTaskFollowUp | null>>({});
   const [auditActivity, setAuditActivity] = useState<TaskAuditActivity | null>(null);
   const [dispatchOpen, setDispatchOpen] = useState(false);
@@ -197,32 +200,22 @@ export function TasksPageContent({
 
   return (
     <>
-      <OperationsPageLayout
+      <OperationsPageLayout reserveInspector mobileDetails={mobileDetails}
       main={
         <>
           <PageHeader
             surfaceTheme={surfaceTheme}
-            title="Tasks"
-            subtitle="Plan, monitor, and execute work across your agents. Track progress and manage approvals."
+            title="Task diagnostics"
+            subtitle="Inspect task health, runtime activity and historical failures."
             actions={
               <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-8 rounded-lg px-3 text-xs"
-                  disabled
-                  title="Task import requires a backend import contract."
-                >
-                  <FileInput className="mr-1.5 h-3.5 w-3.5" />
-                  Import Tasks
-                </Button>
                 <Button
                   size="sm"
                   className="h-8 rounded-lg px-3 text-xs"
                   onClick={() => setDispatchOpen(true)}
                 >
                   <Plus className="mr-1.5 h-3.5 w-3.5" />
-                  Create Task
+                  Assign task
                 </Button>
               </>
             }
@@ -235,21 +228,22 @@ export function TasksPageContent({
             <StatCard
               label="Historical Failures"
               value={String(taskHealth?.historical.issueCount ?? 0)}
-              detail={taskHealth?.audit.state === "clean" ? "Audit clean" : "Audit findings present"}
+              detail={taskHealth?.audit.state === "clean" ? "Audit clean" : taskHealth?.audit.state === "findings" ? "Audit findings present" : "Audit not verified"}
               icon={ShieldCheck}
-              tone={(taskHealth?.currentIssue.count ?? 0) > 0 ? "danger" : (taskHealth?.historical.issueCount ?? 0) > 0 ? "warning" : "success"}
+              tone={(taskHealth?.currentIssue.count ?? 0) > 0 ? "danger" : (taskHealth?.historical.issueCount ?? 0) > 0 ? "warning" : taskHealth?.audit.state === "clean" ? "success" : "muted"}
             />
             <StatCard label="Completed" value={String(statusCounts.completed)} detail="Completed task records" icon={CircleCheck} tone="purple" />
             <StatCard label="Runtime Tokens" value={formatBigNumber(tokenTotal)} detail={tokenTotal ? "From live task/runtime usage" : "No token usage reported"} icon={Sparkles} tone="purple" />
           </StatGrid>
 
           <TaskHealthCard
+            loadingSnapshot={loadingSnapshot}
             snapshot={snapshot}
             title="Task Health / Runtime Issues"
             showGroups
             onRefresh={refresh}
             onRunAudit={runTaskHealthAudit}
-            onOpenTask={setSelectedId}
+            onOpenTask={mobileDetails.inspect}
             auditActivity={auditActivity}
           />
 
@@ -279,8 +273,11 @@ export function TasksPageContent({
             ))}
           </div>
 
-          {filteredTasks.length === 0 ? (
-            <EmptyState title="No tasks match your filters" description="Clear search or switch filters to inspect the current AgentOS task snapshot." />
+          {loadingSnapshot && tasks.length === 0 ? (
+            <div role="status" className="min-h-40 rounded-xl border bg-card p-4 text-sm text-muted-foreground">Loading task activity…</div>
+          ) : filteredTasks.length === 0 ? (
+            <EmptyState title={tasks.length ? "No tasks match your filters" : "No task activity yet"}
+              description={tasks.length ? "Clear search or choose a different filter." : "Runtime records will appear here when work begins."} />
           ) : view === "board" ? (
             <div className="grid gap-3 xl:grid-cols-2 min-[1800px]:grid-cols-3">
               {(["queued", "running", "approval", "stalled", "completed", "cancelled"] as TaskView["status"][]).map((status) => (
@@ -289,7 +286,7 @@ export function TasksPageContent({
                   status={status}
                   tasks={filteredTasks.filter((task) => task.status === status)}
                   selectedId={selectedTask?.id}
-                  onSelect={setSelectedId}
+                  onSelect={mobileDetails.inspect}
                   onAbort={abortTask}
                   onFollowUpComplete={refresh}
                   onActiveFollowUpChange={(task, followUp) => {
@@ -307,7 +304,7 @@ export function TasksPageContent({
                     key={task.id}
                     task={task}
                     selected={task.id === selectedTask?.id}
-                    onSelect={() => setSelectedId(task.id)}
+                    onSelect={() => mobileDetails.inspect(task.id)}
                     onAbort={() => abortTask(task)}
                     onFollowUpComplete={refresh}
                     onActiveFollowUpChange={(followUp) => {
@@ -352,7 +349,7 @@ export function TasksPageContent({
         />
       ) : null}
     />
-      <MissionDispatchDialog
+      <MissionDispatchDialog snapshot={snapshot}
         open={dispatchOpen}
         agent={null}
         defaultWorkspaceId={activeWorkspaceId}
@@ -392,7 +389,7 @@ function TaskColumn({
           </h2>
           <span className="rounded-full bg-muted px-1.5 py-0.5 text-[0.62rem] text-muted-foreground">{tasks.length}</span>
         </div>
-        <button className="text-muted-foreground" type="button" disabled title="Use Create Task to submit a mission through the supported dispatch flow.">
+        <button className="text-muted-foreground" type="button" disabled title="Use Assign task to submit a mission through the supported dispatch flow.">
           <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -411,7 +408,7 @@ function TaskColumn({
         <button
           type="button"
           disabled
-          title="Inline column creation is disabled; use Create Task to submit a mission through the supported dispatch flow."
+          title="Inline column creation is disabled; use Assign task to submit a mission through the supported dispatch flow."
           className="rounded-[10px] border border-border bg-muted/35 px-3 py-2.5 text-xs text-muted-foreground"
         >
           <Plus className="mr-1.5 inline h-3.5 w-3.5" /> Add Task
@@ -510,14 +507,8 @@ function TaskCard({
   return (
     <div
       ref={cardRef}
-      role="button"
-      tabIndex={0}
-      onClick={onSelect}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelect();
-        }
+      onClick={(event) => {
+        if (!(event.target as Element).closest("button, a, textarea, input, select")) onSelect();
       }}
       className={cn(
         "relative origin-center transform-gpu overflow-hidden rounded-lg border bg-card p-2.5 text-left shadow-card transition-[transform,box-shadow,border-color,background-color] hover:border-primary/20 hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
@@ -541,9 +532,10 @@ function TaskCard({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary shadow-[0_0_18px_hsl(var(--primary)/0.08)]">
-                  <ClipboardList className="h-[18px] w-[18px]" />
-                </span>
+                <button type="button" aria-label={"Inspect " + task.title} aria-pressed={selected} onClick={onSelect}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary focus-visible:ring-2 focus-visible:ring-ring">
+                  <ClipboardList className="size-[18px]" />
+                </button>
                 <span className="min-w-0">
                   <span className="block truncate text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                     Task / <span className="text-emerald-700 dark:text-[hsl(var(--status-success-foreground))]">{task.agentName}</span>
@@ -561,9 +553,10 @@ function TaskCard({
           <button
             type="button"
             aria-expanded={titleExpanded}
-            className="group mt-3 flex w-full items-start gap-2 text-left"
+            className="group mt-3 flex min-h-8 w-full items-start gap-2 text-left"
             onClick={(event) => {
               event.stopPropagation();
+              onSelect();
               setTitleExpanded((current) => !current);
             }}
             onPointerDown={(event) => event.stopPropagation()}

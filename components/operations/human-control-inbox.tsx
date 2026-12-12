@@ -225,7 +225,7 @@ function AttentionRow({
           <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.summary}</p>
           {item.worker.id || item.evidence?.capabilityId || item.source.sessionKey ? <p className="mt-1 text-[0.68rem] text-muted-foreground">{item.worker.label ? `Worker ${item.worker.label}` : "Worker context unavailable"}{item.evidence?.capabilityId ? ` · Capability ${item.evidence.capabilityId}` : ""}{item.source.sessionKey ? ` · Session ${shortId(item.source.sessionKey)}` : ""}</p> : null}
           {item.mission?.title ? <p className="mt-1 text-[0.68rem] text-muted-foreground">Mission: {item.mission.title}</p> : null}
-          {item.createdAt ? <p className="mt-1 text-[0.65rem] text-muted-foreground/80">{formatAttentionTime(item.createdAt)}</p> : null}
+          {item.createdAt ? <p className="mt-1 text-xs text-muted-foreground">{formatAttentionTime(item.createdAt)}</p> : null}
         </div>
         {item.type === "runtime-issue" ? <AlertTriangle className="mt-1 h-4 w-4 shrink-0 text-[hsl(var(--status-warning-foreground))]" aria-hidden="true" /> : item.type === "approval" ? <ShieldAlert className="mt-1 h-4 w-4 shrink-0 text-[hsl(var(--status-warning-foreground))]" aria-hidden="true" /> : null}
       </div>

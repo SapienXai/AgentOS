@@ -297,7 +297,13 @@ function TraceStep({ step }: { step: ChannelRouteSimulationResult["trace"][numbe
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return <div><label className="text-xs font-medium text-foreground">{label}</label>{hint ? <p className="mt-1 text-[10px] leading-4 text-muted-foreground">{hint}</p> : null}<div className={hint ? "mt-1" : "mt-1.5"}>{children}</div></div>;
+  return (
+    <label className="block">
+      <span className="text-sm font-medium text-foreground">{label}</span>
+      {hint && <span className="mt-1 block text-xs leading-4 text-muted-foreground">{hint}</span>}
+      <span className="mt-1.5 block">{children}</span>
+    </label>
+  );
 }
 
 function Summary({ label, value }: { label: string; value: string }) {
@@ -314,4 +320,4 @@ function outcomePresentation(outcome: ChannelRouteSimulationResult["outcome"]) {
   }
 }
 
-const selectClassName = "h-9 w-full rounded-lg border border-input bg-background px-3 text-xs text-foreground shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15";
+const selectClassName = "h-11 sm:h-9 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm text-foreground shadow-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/15";

@@ -1,7 +1,8 @@
 "use client";
 
+import { taskAction } from "./task-action";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Ban, Bot, ChevronRight, Clock3, Download, FileText, Play, RefreshCw, ShieldAlert } from "lucide-react";
 
 import { EmptyState, KeyValue, PageHeader, SectionCard, StatusBadge } from "@/components/operations/operations-ui";
@@ -24,6 +25,8 @@ export function MissionDetailPage({
   refresh: () => Promise<void>;
 }) {
   const [mission, setMission] = useState(initial);
+  const action = taskAction(mission, true);
+  const taskActionPath = "/missions/" + encodeURIComponent(mission.id);
   const [loading, setLoading] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -190,7 +193,7 @@ export function MissionDetailPage({
           <div className="min-w-0">
             <p className="text-sm font-semibold text-foreground">{currentStateTitle(mission)}</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">{currentStateDetail(mission)}</p>
-            {mission.humanControlItems.length > 0 ? <Link href={`/human-control?missionId=${encodeURIComponent(mission.id)}`} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">Open Human Control <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></Link> : null}
+            {action.href !== taskActionPath ? <Link href={action.href} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">{action.label} <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" /></Link> : null}
           </div>
         </div>
       </section> : null}
@@ -225,7 +228,7 @@ export function MissionDetailPage({
 
         <div className="flex min-w-0 flex-col gap-3">
           <SectionCard title="Execution summary">
-            <div className="px-3 py-1"><KeyValue label="Started" value={formatDate(mission.startedAt)} /><KeyValue label="Duration" value={formatDuration(mission.durationMs)} /><KeyValue label="Worker" value={mission.primaryAgentName} /><KeyValue label="Runtime state" value={mission.connection === "reconnecting" ? "Reconnecting" : mission.stateLabel} /></div>
+            <div className="px-3 py-1"><KeyValue label="Started" value={<TaskDate value={mission.startedAt} />} /><KeyValue label="Duration" value={formatDuration(mission.durationMs)} /><KeyValue label="Worker" value={mission.primaryAgentName} /><KeyValue label="Runtime state" value={mission.connection === "reconnecting" ? "Reconnecting" : mission.stateLabel} /></div>
           </SectionCard>
           <details className="rounded-lg border border-border bg-card/45 p-3">
             <summary className="cursor-pointer list-none text-xs font-semibold text-foreground">Technical details</summary>
@@ -302,7 +305,7 @@ function MissionDeliverable({ mission, actionPending, onAccept }: {
           </ul>
         ) : null}
         {accepted ? (
-          <p className="text-sm text-muted-foreground" role="status">Accepted {formatDate(deliverable.review?.reviewedAt ?? null)}</p>
+          <p className="text-sm text-muted-foreground" role="status">Accepted <TaskDate value={deliverable.review?.reviewedAt ?? null} /></p>
         ) : canAccept ? (
           <Button type="button" size="sm" variant="secondary" disabled={actionPending} onClick={onAccept}>
             Accept result
@@ -320,7 +323,7 @@ function formatFileSize(bytes: number) {
 }
 
 function TimelineRow({ event }: { event: WorkforceTimelineEvent }) {
-  return <div className="flex gap-3 px-3 py-3"><span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", event.kind === "failed" || event.kind === "blocked" ? "bg-[hsl(var(--status-danger))]" : event.kind === "approval" ? "bg-[hsl(var(--status-warning))]" : event.kind === "completed" ? "bg-[hsl(var(--status-success))]" : "bg-primary")} aria-hidden="true" /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-xs font-semibold text-foreground">{event.title}</p><time dateTime={event.at} className="text-[0.65rem] text-muted-foreground">{formatDate(event.at)}</time></div>{event.detail ? <p className="mt-1 line-clamp-3 break-words text-xs leading-5 text-muted-foreground">{event.detail}</p> : null}{event.workerLabel ? <p className="mt-1 text-[0.65rem] text-muted-foreground">{event.workerLabel}</p> : null}</div></div>;
+  return <div className="flex gap-3 px-3 py-3"><span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", event.kind === "failed" || event.kind === "blocked" ? "bg-[hsl(var(--status-danger))]" : event.kind === "approval" ? "bg-[hsl(var(--status-warning))]" : event.kind === "completed" ? "bg-[hsl(var(--status-success))]" : "bg-primary")} aria-hidden="true" /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-xs font-semibold text-foreground">{event.title}</p><time dateTime={event.at} className="text-[0.65rem] text-muted-foreground"><TaskDate value={event.at} /></time></div>{event.detail ? <p className="mt-1 line-clamp-3 break-words text-xs leading-5 text-muted-foreground">{event.detail}</p> : null}{event.workerLabel ? <p className="mt-1 text-[0.65rem] text-muted-foreground">{event.workerLabel}</p> : null}</div></div>;
 }
 
 function currentStateTitle(mission: WorkforceMissionProjection) {
@@ -352,10 +355,14 @@ function stateTone(state: WorkforceMissionProjection["state"] | "idle") {
   return "info" as const;
 }
 
-function formatDate(value: string | null) {
+const noSubscription = () => () => {};
+function TaskDate({ value }: { value: string | null }) {
+  const client = useSyncExternalStore(noSubscription, () => true, () => false);
   if (!value) return "Not available";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Not available" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  if (Number.isNaN(date.getTime())) return "Not available";
+  if (!client) return date.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  return date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
 function formatDuration(value: number | null) {

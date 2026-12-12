@@ -52,7 +52,7 @@ test("PWA icon and Apple splash assets have their declared pixel dimensions", as
 test("root metadata exposes Apple standalone and splash configuration", async () => {
   const layout = await readText("app/layout.tsx");
 
-  assert.match(layout, /themeColor:\s*"#000000"/);
+  assert.match(layout, /name="theme-color" content=\{theme === "light" \? "#f8f6f2" : "#121317"\}/);
   assert.match(layout, /viewportFit:\s*"cover"/);
   assert.match(layout, /appleWebApp:\s*\{/);
   assert.match(layout, /statusBarStyle:\s*"black-translucent"/);

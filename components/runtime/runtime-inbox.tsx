@@ -322,7 +322,7 @@ export function RuntimeInboxPanel({
             <StatusIcon aria-hidden="true" className={cn("mt-0.5 h-4 w-4 shrink-0", hasBlocker ? "text-amber-500" : "text-muted-foreground", connecting && "motion-safe:animate-spin")} />
             <div className="min-w-0 text-xs leading-5 text-muted-foreground">
               <p className="font-medium text-current">
-                {hasBlocker ? operatorRuntime.stateLabel : connecting ? "Connecting to OpenClaw…" : "Nothing needs your attention."}
+                {hasBlocker ? operatorRuntime.stateLabel : connecting ? "Connecting to OpenClaw…" : "No runtime alerts. Check Tasks for pending decisions."}
               </p>
               {!hasBlocker && !connecting && operatorRuntime.freshness.stale && (
                 <p>Workspace data is taking longer to refresh. Showing the last received data.</p>

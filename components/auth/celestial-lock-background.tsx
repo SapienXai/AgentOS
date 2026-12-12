@@ -54,9 +54,14 @@ export function CelestialLockBackground() {
       return;
     }
 
-    void video.play().catch(() => {
-      // Autoplay may be unavailable in a browser profile; the poster remains a valid fallback.
-    });
+    const controller = new AbortController();
+    const start = () => {
+      controller.abort();
+      void video.play().catch(() => undefined);
+    };
+    window.addEventListener("pointerdown", start, { signal: controller.signal });
+    window.addEventListener("keydown", start, { signal: controller.signal });
+    return () => controller.abort();
   }, [reduceMotion]);
 
   return (
@@ -70,11 +75,10 @@ export function CelestialLockBackground() {
         className="lockscreen-splash-video absolute inset-0 h-full w-full object-cover"
         src="/assets/agentos-splash.mp4"
         poster="/assets/agentos-splash-poster.jpg"
-        autoPlay={reduceMotion !== true}
         muted
         loop
         playsInline
-        preload="auto"
+        preload="none"
         tabIndex={-1}
         data-lockscreen-splash-video
       />

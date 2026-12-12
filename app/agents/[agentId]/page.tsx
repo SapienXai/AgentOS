@@ -4,6 +4,8 @@ import { parseAgentDetailQueryState } from "@/components/operations/agents/agent
 import { EmployeeProfileRoute } from "@/components/operations/agents/agent-detail-page-content";
 import { getInitialControlPlaneSnapshot } from "@/lib/agentos/initial-snapshot";
 
+export const metadata = { title: "Employee profile · AgentOS" };
+
 export const dynamic = "force-dynamic";
 
 export default async function AgentDetailRoute({

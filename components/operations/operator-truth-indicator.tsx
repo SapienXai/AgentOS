@@ -14,19 +14,20 @@ export function OperatorTruthBadge({
   surfaceTheme?: "dark" | "light";
   compact?: boolean;
 }) {
+  const tone = projection.authority.mode === "unavailable" && projection.tone === "success" ? "muted" : projection.tone;
   return (
     <span
       title={`${projection.explanation} Authority: ${projection.authority.label}.`}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border font-semibold uppercase tracking-[0.16em]",
-        compact ? "px-2 py-1 text-[9px]" : "px-2.5 py-1.5 text-[10px]",
-        operatorToneClassName(projection.tone, surfaceTheme)
+        "inline-flex items-center gap-1.5 rounded-full border font-medium",
+        compact ? "px-2 py-1 text-xs" : "px-2.5 py-1.5 text-xs",
+        operatorToneClassName(tone, surfaceTheme)
       )}
     >
-      <span className={cn("h-1.5 w-1.5 rounded-full", operatorDotClassName(projection.tone))} />
-      {projection.stateLabel}
+      <span className={cn("h-1.5 w-1.5 rounded-full", operatorDotClassName(tone))} />
+      {projection.state === "ready" && projection.authority.mode === "unavailable" ? "Runtime reported ready" : projection.stateLabel}
       {projection.authority.mode !== "native-gateway" ? (
-        <span className="normal-case tracking-normal opacity-75">· {projection.authority.label}</span>
+        <span className="normal-case tracking-normal">· {projection.authority.mode === "unavailable" ? "Source unverified" : projection.authority.label}</span>
       ) : null}
     </span>
   );
@@ -45,7 +46,7 @@ export function OperatorScopeFreshness({
   return (
     <div
       className={cn(
-        "flex min-w-0 items-center gap-2 text-[10px] text-muted-foreground",
+        "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
         compact ? "max-w-[min(52vw,260px)]" : "max-w-full",
         className
       )}

@@ -1,19 +1,12 @@
 "use client";
 
-import * as simpleIcons from "simple-icons";
+import { simpleIconMap } from "./service-icons";
 import Image from "next/image";
 
 import { getSurfaceCatalogEntry } from "@/lib/openclaw/surface-catalog";
 import type { MissionControlSurfaceProvider } from "@/lib/agentos/contracts";
 import { cn } from "@/lib/utils";
 
-type SimpleIconData = {
-  title: string;
-  hex: string;
-  path: string;
-};
-
-const simpleIconMap = simpleIcons as Record<string, SimpleIconData | undefined>;
 
 export function SurfaceIcon({
   provider,

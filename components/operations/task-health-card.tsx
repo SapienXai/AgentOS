@@ -18,6 +18,7 @@ export type TaskAuditActivity = {
 };
 
 export function TaskHealthCard({
+  loadingSnapshot,
   snapshot,
   title = "Task Health",
   compact = false,
@@ -28,6 +29,7 @@ export function TaskHealthCard({
   auditActivity
 }: {
   snapshot: MissionControlSnapshot;
+  loadingSnapshot?: boolean;
   title?: string;
   compact?: boolean;
   showGroups?: boolean;
@@ -41,12 +43,18 @@ export function TaskHealthCard({
   if (!health) {
     return (
       <SectionCard title={title}>
-        <div className="p-3">
-          <TaskHealthNotice
+        <div className={cn("p-3", loadingSnapshot && showGroups && "min-h-[23rem]")}>
+          {loadingSnapshot && showGroups ? (
+            <div role="status" className="space-y-4 text-sm text-muted-foreground">
+              Checking task health…
+              <div aria-hidden className="h-20 rounded-xl bg-muted motion-safe:animate-pulse" />
+              <div aria-hidden className="h-32 rounded-xl bg-muted motion-safe:animate-pulse" />
+            </div>
+          ) : <TaskHealthNotice
             tone="muted"
             title="Task health unavailable"
             detail="OpenClaw did not report task health fields in this snapshot."
-          />
+          />}
         </div>
       </SectionCard>
     );
@@ -291,7 +299,7 @@ function TaskHealthNotice({ tone, title, detail }: { tone: StatusTone; title: st
         {tone === "success" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : <Clock3 className="mt-0.5 h-4 w-4 shrink-0" />}
         <div className="min-w-0">
           <p className="text-xs font-semibold">{title}</p>
-          <p className="mt-1 text-xs leading-5 opacity-80">{detail}</p>
+          <p className="mt-1 text-xs leading-5">{detail}</p>
         </div>
       </div>
     </div>
@@ -368,7 +376,7 @@ function resolveTaskHealthTitle(health: TaskHealthSummary) {
     return "Task audit has warnings";
   }
 
-  return "No active task issues";
+  return health.audit.state === "clean" ? "No active task issues" : "Task health not verified";
 }
 
 function resolveTaskHealthDetail(health: TaskHealthSummary) {
@@ -402,7 +410,7 @@ function resolveTaskHealthTone(health: TaskHealthSummary): StatusTone {
     return "warning";
   }
 
-  return "success";
+  return health.audit.state === "clean" ? "success" : "muted";
 }
 
 function metricToneClassName(tone: StatusTone) {

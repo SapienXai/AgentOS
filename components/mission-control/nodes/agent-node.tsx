@@ -248,9 +248,9 @@ function AnimatedAgentName({ label }: { label: string }) {
         initial="hidden"
         animate="visible"
         exit="exit"
-        aria-label={label}
         className="inline-block max-w-full whitespace-nowrap"
       >
+        <span className="sr-only">{label}</span>
         {Array.from(label).map((glyph, index) => (
           <motion.span
             key={`${label}:${index}:${glyph}`}
@@ -899,7 +899,7 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
           className="!z-30 !h-2.5 !w-2.5 !border-0 !bg-cyan-100/90 shadow-[0_0_16px_rgba(125,211,252,0.5)]"
         />
 
-        <div className="relative rounded-t-[12px]">
+        <div className="agent-drag-handle relative cursor-grab rounded-t-[12px] active:cursor-grabbing">
           <div
             className="agent-profile-media relative h-[144px] overflow-hidden rounded-t-[12px] border-b border-white/[0.12] bg-[linear-gradient(180deg,rgba(14,16,20,0.98),rgba(8,10,14,0.95))]"
             style={profileVisual.style as CSSProperties}
@@ -1438,7 +1438,7 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
             type="button"
             aria-expanded={drawerOpen}
             aria-controls={drawerPanelId}
-            className="nodrag nopan group flex h-9 w-full items-center gap-2 px-2.5 text-left transition-colors hover:bg-white/[0.04]"
+            className="nodrag nopan group flex h-11 w-full items-center gap-2 px-2.5 text-left transition-colors hover:bg-white/[0.04]"
             onClick={(event) => {
               event.stopPropagation();
               setDrawerOpen((current) => !current);

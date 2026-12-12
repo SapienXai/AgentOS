@@ -37,7 +37,7 @@ test("historical workspace notes are dismissible without hiding current Gateway 
   const status = page.getByRole("button", { name: "Team status", exact: true });
   const inbox = page.getByRole("dialog", { name: "Runtime Inbox" });
   await status.click();
-  await expect(inbox.getByText("Nothing needs your attention.")).toBeVisible();
+  await expect(inbox.getByText("No runtime alerts. Check Tasks for pending decisions.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Needs attention" })).toHaveCount(0);
 
   const history = inbox.getByText("Historical workspace notes", { exact: true });
@@ -54,7 +54,7 @@ test("historical workspace notes are dismissible without hiding current Gateway 
   await page.reload();
   await status.click();
   await expect(history).toHaveCount(0);
-  await expect(inbox.getByText("Nothing needs your attention.")).toBeVisible();
+  await expect(inbox.getByText("No runtime alerts. Check Tasks for pending decisions.")).toBeVisible();
 
   fixture.activeBlocker = true;
   await page.reload();

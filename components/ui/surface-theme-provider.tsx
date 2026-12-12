@@ -21,8 +21,8 @@ type SurfaceThemeContextValue = {
 
 const SurfaceThemeContext = createContext<SurfaceThemeContextValue | null>(null);
 
-export function SurfaceThemeProvider({ children }: { children: ReactNode }) {
-  const [themePreference, setPreference] = useState<ThemePreference>("system");
+export function SurfaceThemeProvider({ children, initialPreference = "system" }: { children: ReactNode; initialPreference?: ThemePreference }) {
+  const [themePreference, setPreference] = useState<ThemePreference>(initialPreference);
   const [systemTheme, setSystemTheme] = useState<SurfaceTheme | null>(null);
   const surfaceTheme = themePreference === "system" ? systemTheme ?? "dark" : themePreference;
 
@@ -55,7 +55,11 @@ export function SurfaceThemeProvider({ children }: { children: ReactNode }) {
     if (systemTheme === null) return;
 
     applySurfaceTheme(surfaceTheme);
-  }, [surfaceTheme, systemTheme]);
+    // Mirror just the non-sensitive color preference for the next server render.
+    const value = themePreference === "system" ? "" : themePreference;
+    document.cookie = themePreferenceStorageKey + "=" + value +
+      "; Path=/; SameSite=Lax; Max-Age=" + (value ? 31536000 : 0);
+  }, [surfaceTheme, systemTheme, themePreference]);
 
   const setThemePreference = useCallback((preference: ThemePreference) => {
     setPreference(preference);

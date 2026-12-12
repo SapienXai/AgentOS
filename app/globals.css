@@ -13,7 +13,8 @@
     --card-foreground: 224 30% 10%;
     --popover: 0 0% 100%;
     --popover-foreground: 224 30% 10%;
-    --primary: 345 100% 49%;
+    --primary: 345 95% 40%;
+    --interactive-ink: 345 92% 36%;
     --primary-foreground: 0 0% 100%;
     --secondary: 220 18% 94%;
     --secondary-foreground: 224 24% 18%;
@@ -25,7 +26,7 @@
     --destructive-foreground: 0 0% 100%;
     --border: 220 17% 88%;
     --input: 220 17% 88%;
-    --ring: 345 100% 49%;
+    --ring: var(--interactive-ink);
     --radius: 0.875rem;
     --chart-cyan: 194 76% 44%;
     --chart-blue: 221 72% 52%;
@@ -43,7 +44,7 @@
     --status-info: 345 100% 49%;
     --status-info-foreground: 345 92% 43%;
     --status-warning: 38 91% 48%;
-    --status-warning-foreground: 34 85% 34%;
+    --status-warning-foreground: 32 85% 27%;
     --status-danger: 0 74% 52%;
     --status-danger-foreground: 0 72% 44%;
     --status-muted: 220 10% 48%;
@@ -92,7 +93,8 @@
     --card-foreground: 215 24% 96%;
     --popover: 222 28% 10%;
     --popover-foreground: 215 24% 96%;
-    --primary: 345 100% 49%;
+    --primary: 345 95% 43%;
+    --interactive-ink: 345 92% 74%;
     --primary-foreground: 0 0% 100%;
     --secondary: 222 20% 15%;
     --secondary-foreground: 215 22% 94%;
@@ -104,7 +106,7 @@
     --destructive-foreground: 0 0% 98%;
     --border: 220 18% 19%;
     --input: 220 18% 19%;
-    --ring: 345 100% 49%;
+    --ring: var(--interactive-ink);
     --chart-cyan: 190 83% 55%;
     --chart-blue: 216 86% 63%;
     --chart-amber: 38 92% 60%;
@@ -506,7 +508,8 @@
   --card-foreground: 224 30% 10%;
   --popover: 0 0% 100%;
   --popover-foreground: 224 30% 10%;
-  --primary: 345 100% 49%;
+  --primary: 345 95% 40%;
+    --interactive-ink: 345 92% 36%;
   --primary-foreground: 0 0% 100%;
   --secondary: 220 18% 94%;
   --secondary-foreground: 224 24% 18%;
@@ -518,7 +521,7 @@
   --destructive-foreground: 0 0% 100%;
   --border: 220 17% 88%;
   --input: 220 17% 88%;
-  --ring: 345 100% 49%;
+  --ring: var(--interactive-ink);
   --chart-rose: 345 100% 49%;
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 16px 42px rgba(15, 23, 42, 0.08);
   --shadow-panel: 0 18px 54px rgba(15, 23, 42, 0.10);
@@ -531,7 +534,7 @@
   --status-info: 345 100% 49%;
   --status-info-foreground: 345 92% 43%;
   --status-warning: 38 91% 48%;
-  --status-warning-foreground: 34 85% 34%;
+  --status-warning-foreground: 32 85% 27%;
   --status-danger: 0 74% 52%;
   --status-danger-foreground: 0 72% 44%;
   --status-muted: 220 10% 48%;
@@ -2699,5 +2702,44 @@ html:not(.dark) .agent-node__birth-online-steps {
 
   .agent-node__birth-scan {
     display: none !important;
+  }
+}
+
+/* Brand text and focus rings need contrast independent of the logo. */
+.text-primary { color: hsl(var(--interactive-ink)); }
+
+@media (max-width: 640px) {
+  [role="dialog"] :where(footer, [data-dialog-footer]) button { min-block-size: 2.75rem; }
+  [role="dialog"] :is(input, select, textarea):not([type="checkbox"], [type="radio"]) { font-size: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mission-shell *, [role="dialog"] *, .workforce-main * {
+    transition-duration: 0s;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    scroll-behavior: auto;
+  }
+}
+
+/* Before client instrumentation resolves system preferences, keep server content legible. */
+@media (prefers-color-scheme: dark) {
+  :root:not([style*="color-scheme"]):not(.dark) {
+    color-scheme: dark;
+    --background: 222 36% 6%;
+    --foreground: 215 24% 94%;
+    --card: 222 28% 10%;
+    --card-foreground: 215 24% 96%;
+    --popover: 222 28% 10%;
+    --popover-foreground: 215 24% 96%;
+    --primary: 345 95% 43%;
+    --interactive-ink: 345 92% 74%;
+    --muted: 222 20% 15%;
+    --muted-foreground: 218 13% 66%;
+    --border: 220 18% 19%;
+    --input: 220 18% 19%;
+    --agentos-surface-base: 222 36% 6%;
+    --agentos-text-default: 215 24% 94%;
+    --agentos-text-muted: 218 13% 66%;
   }
 }

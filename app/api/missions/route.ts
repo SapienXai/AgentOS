@@ -30,7 +30,8 @@ export async function GET(request: Request) {
 
   try {
     const result = await getWorkforceMissionList(parsed.data);
-    return NextResponse.json(redactSecrets(result), { headers: { "Cache-Control": "no-store" } });
+    const payload = url.searchParams.get("summary") === "1" ? { summary: result.summary } : result;
+    return NextResponse.json(redactSecrets(payload), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json(
       { error: redactErrorMessage(error, "Missions are temporarily unavailable.") },

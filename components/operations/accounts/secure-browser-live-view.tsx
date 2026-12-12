@@ -281,7 +281,7 @@ export function SecureBrowserLiveView() {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h1 className="truncate text-sm font-semibold tracking-tight">Secure Browser</h1>
-              <ConnectionBadge status={connectionStatus} />
+              <ConnectionBadge status={error ? "error" : connectionStatus} />
             </div>
             <p className="hidden truncate text-[11px] text-[var(--live-muted)] sm:block">
               Passwords and verification codes stay inside this browser.
@@ -298,32 +298,35 @@ export function SecureBrowserLiveView() {
           </span>
         ) : null}
 
-        <Button
-          variant="ghost"
-          size="icon"
-          title="End session"
-          aria-label="End session"
-          className="h-9 w-9 shrink-0 text-slate-400 hover:bg-rose-400/10 hover:text-rose-200"
-          disabled={!session || Boolean(finishing)}
-          onClick={() => void finish(false)}
-        >
-          {finishing === "stop" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
-        </Button>
-        <Button
-          size="sm"
-          className="h-8 shrink-0 rounded-md border border-violet-300/20 bg-violet-400/14 px-2.5 text-[11px] font-semibold text-violet-50 shadow-sm shadow-violet-950/25 hover:bg-violet-400/22 hover:text-white sm:px-3"
-          disabled={!session || Boolean(finishing)}
-          onClick={() => void finish(true)}
-        >
-          {finishing === "confirm" ? (
-            <LoaderCircle className="h-3.5 w-3.5 animate-spin sm:mr-1.5" />
-          ) : (
-            <Check className="h-3.5 w-3.5 sm:mr-1.5" />
-          )}
-          <span className="hidden sm:inline">
-            {finishing === "confirm" ? "Saving..." : "I’m signed in"}
-          </span>
-        </Button>
+        {session && <>
+          <Button
+            variant="ghost"
+            size="icon"
+            title="End session"
+            aria-label="End session"
+            className="h-11 w-11 sm:h-9 sm:w-9 shrink-0 text-slate-400 hover:bg-rose-400/10 hover:text-rose-200"
+            disabled={Boolean(finishing)}
+            onClick={() => void finish(false)}
+          >
+            {finishing === "stop" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
+          </Button>
+          <Button
+            size="sm"
+            className="h-11 min-w-11 sm:h-8 shrink-0 rounded-md border border-violet-300/20 bg-violet-400/14 px-2.5 text-[11px] font-semibold text-violet-50 shadow-sm shadow-violet-950/25 hover:bg-violet-400/22 hover:text-white sm:px-3"
+            disabled={Boolean(finishing)}
+            aria-label={finishing === "confirm" ? "Saving…" : "I’m signed in"}
+            onClick={() => void finish(true)}
+          >
+            {finishing === "confirm" ? (
+              <LoaderCircle className="h-3.5 w-3.5 animate-spin sm:mr-1.5" />
+            ) : (
+              <Check className="h-3.5 w-3.5 sm:mr-1.5" />
+            )}
+            <span className="hidden sm:inline">
+              {finishing === "confirm" ? "Saving..." : "I’m signed in"}
+            </span>
+          </Button>
+        </>}
       </header>
 
       <section ref={viewportRef} className="relative min-h-0 flex-1 overflow-hidden bg-[#05070c]">
@@ -351,6 +354,7 @@ export function SecureBrowserLiveView() {
               ) : null}
               <ShieldAlert className="mx-auto h-7 w-7 text-rose-300" />
               <p className="mt-3 text-sm font-medium">Live View is unavailable</p>
+              <a className="inline-flex min-h-11 items-center underline" href="/knowledge?section=accounts">Return to Accounts</a>
               <p className="mt-2 text-xs leading-5 text-rose-100/70">{error}</p>
             </div>
           </div>

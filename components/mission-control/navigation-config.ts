@@ -2,6 +2,7 @@ import {
   BookOpen,
   CalendarClock,
   Gauge,
+  ListChecks,
   Settings2,
   Users,
   type LucideIcon
@@ -27,7 +28,8 @@ export const navigationSections = [
 
 export const navigationItems: readonly NavigationItem[] = [
   { id: "mission-control", label: "Mission Control", mobileLabel: "Canvas", href: "/", aliases: ["/mission-control", "/dashboard"], icon: Gauge, section: "operate" },
-  { id: "agents", label: "Team", mobileLabel: "Team", href: "/team", aliases: ["/agents"], icon: Users, section: "operate" },
+  { id: "missions", label: "Tasks", mobileLabel: "Tasks", href: "/missions", aliases: ["/human-control", "/tasks"], icon: ListChecks, section: "operate" },
+  { id: "agents", label: "Team", mobileLabel: "Team", href: "/team", aliases: ["/agents", "/chat"], icon: Users, section: "operate" },
   { id: "files", label: "Resources", mobileLabel: "Resources", href: "/knowledge", aliases: ["/files", "/integrations", "/accounts", "/channels"], icon: BookOpen, section: "operate" },
   { id: "automations", label: "Automations", href: "/operations", icon: CalendarClock, section: "operate" },
   { id: "settings", label: "Settings", href: "/settings", aliases: ["/models", "/updates", "/operator-access"], icon: Settings2, section: "system" }

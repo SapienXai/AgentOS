@@ -341,7 +341,7 @@ export function DashboardPageContent({
         </div>
       </div>
 
-      <MissionDispatchDialog
+      <MissionDispatchDialog snapshot={snapshot}
         open={dispatchOpen}
         agent={null}
         defaultWorkspaceId={activeWorkspaceId}

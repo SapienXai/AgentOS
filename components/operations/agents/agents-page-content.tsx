@@ -113,6 +113,8 @@ export function AgentsPageContent({
     const matchesFilter = filter === "all" || agent.status === filter;
     return matchesSearch && matchesFilter;
   }).sort((left, right) => sortAgentViews(left, right, sort));
+  const sharedSetup = agents.length > 1 && agents.every(agent =>
+    resolveEmployeeWorkReadiness(snapshot, agent.source?.modelId).label === "Connect a model");
   const selectedAgent = filteredAgents.find((agent) => agent.id === selectedId) ?? null;
   const chatAgent = chatAgentId ? rootSnapshot.agents.find((agent) => agent.id === chatAgentId) ?? null : null;
   const runningCount = agents.filter((agent) => agent.status === "running").length;
@@ -243,12 +245,17 @@ export function AgentsPageContent({
             ))}
           </div>
 
+          {sharedSetup && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2 text-sm">
+            <p>Connect a model so your team can start work.</p>
+            <Link href={modelsHref("all")} className="inline-flex min-h-11 items-center font-medium text-primary hover:underline">Connect model</Link>
+          </div>}
           {filteredAgents.length > 0 ? (
             <div className={cn(view === "grid" ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-3" : "workforce-panel divide-y divide-border/75 overflow-hidden")}>
               {filteredAgents.map((agent) => (
                 <AgentCard
                   key={agent.id}
                   agent={agent}
+                  sharedSetup={sharedSetup}
                   currentWork={activeWork.get(agent.id)}
                   recentResult={recentResults.get(agent.id)}
                   readiness={resolveEmployeeWorkReadiness(snapshot, agent.source?.modelId)}
@@ -341,7 +348,7 @@ export function AgentsPageContent({
         onRefresh={refresh}
         surfaceTheme={surfaceTheme}
       />
-      <MissionDispatchDialog
+      <MissionDispatchDialog snapshot={snapshot}
         open={Boolean(dispatchAgent)}
         agent={dispatchAgent}
         onOpenChange={(open) => setDispatchAgent(open ? dispatchAgent : null)}
@@ -353,6 +360,7 @@ export function AgentsPageContent({
 
 function AgentCard({
   agent,
+  sharedSetup,
   currentWork,
   recentResult,
   readiness,
@@ -366,6 +374,7 @@ function AgentCard({
   onManageProfile
 }: {
   agent: AgentView;
+  sharedSetup: boolean;
   currentWork: ActiveWork | undefined;
   recentResult: RecentResult | undefined;
   readiness: ReturnType<typeof resolveEmployeeWorkReadiness>;
@@ -378,13 +387,13 @@ function AgentCard({
   onChangeModel: () => void;
   onManageProfile: () => void;
 }) {
-  const role = agent.source?.workerProfile?.employment.role || agent.policyLabel;
+  const role = agent.source?.workerProfile?.employment.role || (agent.policyLabel === "Worker" ? "Employee" : agent.policyLabel);
   const chatHref = `/chat?employee=${encodeURIComponent(agent.id)}`;
 
   const activity = currentWork
     ? `${currentWork.status === "running" ? "Working on" : "Queued"}: ${currentWork.title}`
     : agent.status === "running" ? "Active session"
-      : agent.status === "needs-approval" ? "Needs your review" : readiness.label;
+      : agent.status === "needs-approval" ? "Needs your review" : sharedSetup ? "Waiting for setup" : readiness.label;
 
   return (
     <article className={cn("workforce-person min-w-0", selected && "workforce-person--selected", list ? "workforce-person--list" : "workforce-directory-card")}>
@@ -400,12 +409,12 @@ function AgentCard({
         </div>
       </div>
       <div className="workforce-person-work min-w-0">
-        {agent.purpose !== role ? <p className="line-clamp-2 text-sm leading-6 text-foreground">{agent.purpose}</p> : null}
+        {!currentWork && !recentResult && !sharedSetup && agent.purpose !== role ? <p className="line-clamp-2 text-sm leading-6 text-foreground">{agent.purpose}</p> : null}
         <p className="flex items-start gap-2 text-sm leading-5 text-muted-foreground">
           <span aria-hidden="true" className={cn("mt-[0.42rem] size-2 shrink-0 rounded-full bg-muted-foreground/45", (agent.status === "running" || currentWork?.status === "running") && "bg-[hsl(var(--status-success))]")} />
           {activity}
         </p>
-        {!currentWork && readiness.label === "Connect a model" ? (
+        {!currentWork && !sharedSetup && readiness.label === "Connect a model" ? (
           <button type="button" onClick={onChangeModel} className="min-h-9 text-sm font-medium text-primary hover:underline">
             Set up model
           </button>

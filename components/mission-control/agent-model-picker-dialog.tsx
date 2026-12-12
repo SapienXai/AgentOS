@@ -826,7 +826,7 @@ export function AgentModelPickerDialog({
                 type="button"
                 variant="secondary"
                 className={cn(
-                  "hidden h-[34px] shrink-0 rounded-[11px] px-[14px] text-[0.76rem] sm:flex",
+                  "hidden h-11 sm:h-[34px] shrink-0 rounded-[11px] px-[14px] text-[0.76rem] sm:flex",
                   isLight
                     ? "border-border bg-card text-foreground hover:border-primary/25 hover:bg-accent"
                     : "border-white/10 bg-white/[0.04] text-white hover:border-violet-300/30 hover:bg-violet-400/10"
@@ -839,7 +839,7 @@ export function AgentModelPickerDialog({
               <Button
                 type="button"
                 variant="secondary"
-                className="h-[34px] shrink-0 rounded-[11px] px-[18px] text-[0.76rem] max-sm:flex-1"
+                className="h-11 sm:h-[34px] shrink-0 rounded-[11px] px-[18px] text-[0.76rem] max-sm:flex-1"
                 disabled={saving}
                 onClick={() => onOpenChange(false)}
               >
@@ -848,7 +848,7 @@ export function AgentModelPickerDialog({
               <Button
                 type="button"
                 className={cn(
-                  "h-[34px] shrink-0 rounded-[11px] px-[18px] text-[0.76rem] font-semibold shadow-[0_18px_45px_rgba(124,58,237,0.35)] max-sm:flex-1",
+                  "h-11 sm:h-[34px] shrink-0 rounded-[11px] px-[18px] text-[0.76rem] font-semibold shadow-[0_18px_45px_rgba(124,58,237,0.35)] max-sm:flex-1",
                   isLight
                     ? "bg-primary text-primary-foreground hover:bg-primary/90"
                     : "bg-[linear-gradient(135deg,#8b5cf6,#6d28d9)]"

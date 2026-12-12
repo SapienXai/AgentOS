@@ -6,6 +6,8 @@ import { getWorkforceMissionDetail } from "@/lib/agentos/application/workforce-s
 import { getInitialControlPlaneSnapshot } from "@/lib/agentos/initial-snapshot";
 import { resolveAgentOsActorContext } from "@/lib/security/agentos-actor";
 
+export const metadata = { title: "Task details · AgentOS" };
+
 export const dynamic = "force-dynamic";
 
 export default async function MissionDetailRoute({ params }: { params: Promise<{ missionId: string }> }) {

@@ -1,6 +1,7 @@
-import { RouteSimulatorPageContent } from "@/components/operations/channels/route-simulator-page-content";
-import { OperationsShell } from "@/components/operations/operations-shell";
+import { ChannelSimulator } from "@/components/operations/channels/channel-simulator";
 import { getInitialControlPlaneSnapshot } from "@/lib/agentos/initial-snapshot";
+
+export const metadata = { title: "Route simulator · AgentOS" };
 
 export const dynamic = "force-dynamic";
 
@@ -16,19 +17,15 @@ export default async function ChannelSimulatorPage({
   };
 
   return (
-    <OperationsShell initialSnapshot={snapshot}>
-      {(context) => (
-        <RouteSimulatorPageContent
-          rootSnapshot={context.rootSnapshot}
-          initialQuery={{
-            provider: read("provider"),
-            account: read("account"),
-            group: read("group"),
-            topic: read("topic"),
-            expectedAgentId: read("expectedAgentId")
-          }}
-        />
-      )}
-    </OperationsShell>
+    <ChannelSimulator
+      initialSnapshot={snapshot}
+      initialQuery={{
+        provider: read("provider"),
+        account: read("account"),
+        group: read("group"),
+        topic: read("topic"),
+        expectedAgentId: read("expectedAgentId")
+      }}
+    />
   );
 }

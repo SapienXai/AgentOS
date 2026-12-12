@@ -122,6 +122,7 @@ type SidebarSection = NavigationSectionId;
 type SidebarItem = NavigationItem & { badge?: number };
 
 type MissionSidebarProps = {
+  taskCount?: number;
   snapshot: MissionControlSnapshot;
   surfaceTheme: "dark" | "light";
   activeWorkspaceId: string | null;
@@ -234,7 +235,8 @@ export function MissionSidebar({
   onAgentCreationPending,
   onAgentCreatedVisible,
   onAgentActionModalOpenChange,
-  onAgentActionRequestDismiss
+  onAgentActionRequestDismiss,
+  taskCount
 }: MissionSidebarProps) {
   void onToggleTheme;
   const pathname = usePathname();
@@ -561,6 +563,7 @@ export function MissionSidebar({
       />
       {collapsed ? (
         <CollapsedSidebar
+          taskCount={taskCount}
           pathname={currentPathname}
           surfaceTheme={surfaceTheme}
           workspaceLabel={activeWorkspaceId === null ? "All workspaces" : activeWorkspace?.name || "No workspace"}
@@ -633,6 +636,7 @@ export function MissionSidebar({
               <div className="flex min-h-full flex-col gap-5">
                 {sidebarSections.map((section) => (
                   <SidebarSectionGroup
+                    taskCount={taskCount}
                     key={section.id}
           pathname={currentPathname}
                     section={section}
@@ -1159,7 +1163,7 @@ function SidebarBrand({
           onClick={onToggleCollapsed}
           aria-label={pinned ? "Close sidebar" : "Keep sidebar open"}
           aria-pressed={pinned}
-          className="inline-flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground outline-none transition-[color,transform] hover:scale-105 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="hidden h-10 w-10 shrink-0 items-center justify-center text-muted-foreground outline-none lg:inline-flex transition-[color,transform] hover:scale-105 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           <SidebarPanelToggleIcon filled={pinned} />
         </button>
@@ -2341,6 +2345,7 @@ function collectWorkspaceDeleteFiles(workspace: MissionControlSnapshot["workspac
 }
 
 function SidebarSectionGroup({
+  taskCount,
   pathname,
   section,
   updateNotice
@@ -2348,6 +2353,7 @@ function SidebarSectionGroup({
   pathname: string;
   section: { id: SidebarSection; label: string };
   updateNotice: boolean;
+  taskCount?: number;
 }) {
   return (
     <section className={cn("flex flex-col gap-2", section.id === "system" && "mt-auto border-t border-border pt-3")}>
@@ -2360,7 +2366,7 @@ function SidebarSectionGroup({
         {sidebarItems
           .filter((item) => item.section === section.id)
           .map((item) => {
-            const displayedItem = item.id === "settings" && updateNotice ? { ...item, badge: 1 } : item;
+            const displayedItem = item.id === "missions" && taskCount ? { ...item, badge: taskCount } : item.id === "settings" && updateNotice ? { ...item, badge: 1 } : item;
 
             return (
             <SidebarNavItem
@@ -2664,6 +2670,7 @@ function SidebarUserMenuAction({
 }
 
 function CollapsedSidebar({
+  taskCount,
     pathname,
   surfaceTheme,
   workspaceLabel,
@@ -2687,6 +2694,7 @@ function CollapsedSidebar({
   workspaceDetail: string;
   snapshot: MissionControlSnapshot;
   updateNotice: boolean;
+  taskCount?: number;
   activeWorkspaceId: string | null;
   pendingCreatedAgents?: PendingAgentProjection[];
   onRefresh: () => Promise<void>;
@@ -2754,7 +2762,7 @@ function CollapsedSidebar({
             {collapsedSidebarItemsWithUpdates
               .filter((item) => item.section === section.id)
               .map((item) => {
-                const displayedItem = item.id === "settings" && updateNotice ? { ...item, badge: 1 } : item;
+                const displayedItem = item.id === "missions" && taskCount ? { ...item, badge: taskCount } : item.id === "settings" && updateNotice ? { ...item, badge: 1 } : item;
                 const active = isNavigationItemActive(item, pathname);
                 const Icon = displayedItem.icon;
 

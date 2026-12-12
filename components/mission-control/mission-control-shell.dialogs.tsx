@@ -282,8 +282,8 @@ export function MissionControlShellDialogs({
       {isInspectorOpen ? null : (
         <div
           className={cn(
-            "pointer-events-auto absolute bottom-3 right-[74px] z-30 text-[11px] tracking-[0.04em] lg:bottom-4",
-            surfaceTheme === "light" ? "text-[#8f7664]" : "text-slate-500"
+            "pointer-events-auto absolute bottom-3 right-[74px] max-lg:hidden z-30 text-[11px] tracking-[0.04em] lg:bottom-4",
+            surfaceTheme === "light" ? "text-[#705849]" : "text-slate-400"
           )}
         >
           Built on{" "}

@@ -73,6 +73,7 @@ export type AgentAccountBadge = {
 };
 
 export type AgentNodeData = Record<string, unknown> & {
+  defaultPosition?: { x: number; y: number };
   agent: AgentRecord;
   surfaceTheme?: "light" | "dark";
   modelLabel: string;
@@ -146,6 +147,7 @@ export type RuntimeNodeData = Record<string, unknown> & {
 };
 
 export type TaskNodeData = Record<string, unknown> & {
+  defaultPosition?: { x: number; y: number };
   task: WorkItemRecord;
   employee?: import("@/lib/agentos/contracts").AgentRecord;
   surfaceTheme?: "dark" | "light";
@@ -208,7 +210,8 @@ export type ManagerActionNodeData = Record<string, unknown> & ManagerSetupReques
 type ManagerActionCanvasNode = Node<ManagerActionNodeData, "manager-action">;
 export type AutomationNodeData = Record<string, unknown> & {
   automation: AutomationCard;
-  targetOnRight: boolean;
+  targetSide: "right" | "left" | "top";
+  attachment?: { index: number; defaultPosition: PersistedNodePosition };
   onOpen: (automation: AutomationCard) => void;
 };
 type AutomationCanvasNode = Node<AutomationNodeData, "automation">;

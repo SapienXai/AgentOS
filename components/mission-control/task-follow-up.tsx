@@ -131,7 +131,7 @@ export function TaskMetricRow({
                       ? "bg-emerald-300/[0.12] text-emerald-100"
                       : "bg-white/[0.06] text-slate-200"
                     : metric.highlighted
-                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-300/12 dark:text-emerald-100"
+                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-300/[0.12] dark:text-emerald-100"
                       : "bg-muted text-foreground dark:bg-white/[0.06] dark:text-slate-200"
                 )}
               >

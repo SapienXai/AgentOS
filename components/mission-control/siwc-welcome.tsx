@@ -35,6 +35,7 @@ type Props = {
   systemReady: boolean;
   onPrepare: () => void | Promise<void>;
   onStart: () => void;
+  onSkip?: () => void;
   onAlternative: () => void;
   onEnter: () => void;
   onCreateWorkspace?: () => void;
@@ -46,7 +47,7 @@ function active(state: SiwcOnboardingState | null) {
     state?.phase === "verifying" || state?.phase === "restarting" || state?.phase === "authorize" || state?.phase === "choose-account";
 }
 
-export function SiwcWelcome({ systemReady, onPrepare, onStart, onAlternative, onEnter, onCreateWorkspace, onBack }: Props) {
+export function SiwcWelcome({ systemReady, onPrepare, onStart, onSkip, onAlternative, onEnter, onCreateWorkspace, onBack }: Props) {
   const modelFieldId = useId();
   const reasoningFieldId = useId();
   const [state, setState] = useState<SiwcOnboardingState | null>(null);
@@ -474,6 +475,9 @@ export function SiwcWelcome({ systemReady, onPrepare, onStart, onAlternative, on
             <ArrowLeft aria-hidden className="mr-1.5 size-4" /> Setup details
           </Button>
           <Button variant="ghost" className="min-h-11 px-2" onClick={onAlternative}>Other AI providers</Button>
+          {onSkip && <Button variant="ghost" className="min-h-11 w-full text-muted-foreground" onClick={onSkip}>
+            Continue without a model
+          </Button>}
         </div>
       )}
     </div>

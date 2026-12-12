@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 
+import { parseThemePreference, themePreferenceStorageKey } from "@/lib/agentos/ui/surface-theme";
+import { WorkspaceSessionProvider } from "@/components/workforce/task-drafts";
+import { WorkspaceVitals } from "@/components/ui/workspace-vitals";
 import { Toaster } from "@/components/ui/sonner";
 import { SurfaceThemeProvider } from "@/components/ui/surface-theme-provider";
 import { InstanceProtectionProvider } from "@/components/auth/instance-protection-provider";
@@ -19,7 +22,6 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.VERCEL_URL;
 const metadataBase = new URL(siteUrl ? (siteUrl.startsWith("http") ? siteUrl : `https://${siteUrl}`) : "http://localhost:3000");
 
 export const viewport: Viewport = {
-  themeColor: "#000000",
   viewportFit: "cover"
 };
 
@@ -104,20 +106,24 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const cookieStore = await cookies();
+  const theme = parseThemePreference(cookieStore.get(themePreferenceStorageKey)?.value ?? null);
   const initialProtectionStatus = await getInstanceProtectionStatus(
     cookieStore.get(INSTANCE_PROTECTION_COOKIE)?.value ?? null
   );
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={theme === "dark" ? "dark" : undefined}
+      style={theme === "system" ? undefined : { colorScheme: theme }} suppressHydrationWarning>
       <head>
         <meta name="color-scheme" content="light dark" />
+        <meta name="theme-color" content={theme === "light" ? "#f8f6f2" : "#121317"} suppressHydrationWarning />
       </head>
       <body>
-        <SurfaceThemeProvider>
+        <SurfaceThemeProvider initialPreference={theme}>
           <InstanceProtectionProvider initialStatus={initialProtectionStatus}>
             <AgentChatSoundProvider>
-              {children}
+              <WorkspaceSessionProvider>{children}</WorkspaceSessionProvider>
+              <WorkspaceVitals />
               <PwaServiceWorkerRegistration />
               <Toaster richColors closeButton />
             </AgentChatSoundProvider>

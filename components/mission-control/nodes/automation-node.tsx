@@ -15,7 +15,7 @@ const labels = {
 } as const;
 
 export function AutomationNode({ id, data, dragging }: NodeProps<Node<AutomationNodeData, "automation">>) {
-  const { automation, onOpen, targetOnRight } = data;
+  const { automation, onOpen, targetSide } = data;
   const root = useRef<HTMLDivElement>(null);
   const { bindings, instructionsId, announcement } = useCanvasCardDrag(id, automation.name, root);
   const running = automation.status === "running";
@@ -23,8 +23,9 @@ export function AutomationNode({ id, data, dragging }: NodeProps<Node<Automation
 
   return <div ref={root} {...bindings} data-canvas-dragging={dragging}
     className="nopan relative touch-none select-none rounded-2xl border border-violet-500/40 bg-card text-card-foreground shadow-md data-[canvas-dragging=true]:[&_*]:cursor-grabbing">
-    <Handle id={targetOnRight ? "target-right" : "target-left"} type="target"
-      position={targetOnRight ? Position.Right : Position.Left} className="!pointer-events-none !opacity-0" />
+    <Handle id={`target-${targetSide}`} type="target"
+      position={{ right: Position.Right, left: Position.Left, top: Position.Top }[targetSide]}
+      className="!pointer-events-none !opacity-0" />
     <span id={instructionsId} className="sr-only">Hold and drag, or use the arrow keys to move this card.</span>
     <span role="status" className="sr-only">{announcement}</span>
     <button type="button" data-canvas-card-action aria-label={`Open automation ${automation.name}`}

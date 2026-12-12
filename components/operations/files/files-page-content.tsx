@@ -18,7 +18,7 @@ import type { WorkspaceManagedFile, WorkspaceManagedFileListResponse, WorkspaceM
 import { knowledgeFormatFromPath } from "@/lib/agentos/domains/knowledge-import-formats";
 import { cn } from "@/lib/utils";
 import { buildFileViews, fileCollectionIcons, formatBytes, type FileView } from "@/components/operations/operations-data";
-import { EmptyState, EntityIcon, InspectorPanelFrame, KeyValue, MiniBadge, MoreButton, OperationsPageLayout, PageHeader, ProgressBar, SearchToolbar, SectionCard, StatCard, StatGrid, ToolbarButton, ViewToggle } from "@/components/operations/operations-ui";
+import { EmptyState, EntityIcon, InspectorPanelFrame, KeyValue, MiniBadge, MoreButton, OperationsPageLayout, useInspectorSelection, PageHeader, ProgressBar, SearchToolbar, SectionCard, StatCard, StatGrid, ToolbarButton, ViewToggle } from "@/components/operations/operations-ui";
 import { formatFileSortLabel, readClientError, sortFileViews } from "@/components/operations/operations-shared";
 
 export function FilesPageContent({
@@ -50,6 +50,7 @@ export function FilesPageContent({
   const [sort, setSort] = useState<"name" | "path" | "size" | "collection">("path");
   const [view, setView] = useState<"grid" | "list">("list");
   const [selectedFileId, setSelectedFileId] = useState("");
+  const mobileDetails = useInspectorSelection("File details", setSelectedFileId);
   const [previewFile, setPreviewFile] = useState<FileView | null>(null);
   const [workspaceFilesOpen, setWorkspaceFilesOpen] = useState(false);
   const [fileReloadKey, setFileReloadKey] = useState(0);
@@ -89,9 +90,9 @@ export function FilesPageContent({
       );
 
       if (!controller.signal.aborted) {
-        setFilesByWorkspace(
-          Object.fromEntries(entries.map((entry) => [entry.workspaceId, entry.files]))
-        );
+        setFilesByWorkspace(previous => Object.fromEntries(entries.map(entry => [
+          entry.workspaceId, entry.error ? previous[entry.workspaceId] ?? [] : entry.files
+        ])));
         const errors = entries.map((entry) => entry.error).filter((error): error is string => Boolean(error));
         if (errors.length > 0) {
           setFileError(errors.join(" "));
@@ -105,7 +106,7 @@ export function FilesPageContent({
     };
   }, [fileReloadKey, workspaceList]);
 
-  const fileViews = useMemo(
+  const entries = useMemo(
     () =>
       visibleWorkspaces.flatMap((workspace) =>
         buildFileViews(
@@ -117,6 +118,8 @@ export function FilesPageContent({
     [filesByWorkspace, snapshot.agents, visibleWorkspaces]
   );
 
+  const fileViews = entries.filter(file => file.source?.exists);
+  const missing = entries.filter(file => !file.source?.exists);
   const filteredFiles = fileViews.filter((file) => {
     const query = search.trim().toLowerCase();
     const matchesSearch =
@@ -169,7 +172,7 @@ export function FilesPageContent({
             </div> : null}
           </CompanyKnowledge>
         </div>
-      ) : <OperationsPageLayout
+      ) : <OperationsPageLayout reserveInspector mobileDetails={mobileDetails}
       main={
         <>
           <PageHeader
@@ -212,6 +215,12 @@ export function FilesPageContent({
             }
           />
 
+          {missing.length > 0 && <details className="rounded-xl border px-4 text-sm">
+            <summary className="cursor-pointer py-3">{entries.length} expected paths · {missing.length} not created</summary>
+            <ul className="space-y-1 break-all pb-4 text-muted-foreground">
+              {missing.map(file => <li key={file.id}>{file.workspaceName} · {file.path}</li>)}
+            </ul>
+          </details>}
           <StatGrid columns={5}>
             <StatCard label="Total Files" value={String(fileViews.length)} detail={isLoadingFiles ? "Loading workspace files" : `${filteredFiles.length} visible`} icon={FileText} tone="info" />
             <StatCard label="Core Files" value={String(coreCount)} detail={`${Math.round((coreCount / Math.max(1, fileViews.length)) * 100)}% of total`} icon={FilePlus2} tone="success" />
@@ -274,11 +283,11 @@ export function FilesPageContent({
               ) : filteredFiles.length === 0 ? (
                 <EmptyState title="No files found" description={fileViews.length === 0 ? "No managed workspace files were returned by the current workspace file API." : "Clear search or collection filters to inspect another file set."} />
               ) : view === "list" ? (
-                <FilesTable files={filteredFiles} selectedId={selectedFile?.id} onSelect={setSelectedFileId} onPreview={setPreviewFile} onReveal={revealFile} />
+                <FilesTable files={filteredFiles} selectedId={selectedFile?.id} onSelect={mobileDetails.inspect} onPreview={setPreviewFile} onReveal={revealFile} />
               ) : (
                 <div className="grid min-w-0 gap-2.5 p-3 lg:grid-cols-2 2xl:grid-cols-3">
                   {filteredFiles.map((file) => (
-                    <button key={file.id} type="button" onClick={() => setSelectedFileId(file.id)} className={cn("min-w-0 rounded-[10px] border p-3 text-left hover:bg-muted/60", file.id === selectedFile?.id ? "border-primary/60 bg-primary/10" : "border-border bg-card")}>
+                    <button key={file.id} type="button" onClick={() => mobileDetails.inspect(file.id)} className={cn("min-w-0 rounded-[10px] border p-3 text-left hover:bg-muted/60", file.id === selectedFile?.id ? "border-primary/60 bg-primary/10" : "border-border bg-card")}>
                       <div className="flex items-start gap-2.5">
                         <EntityIcon icon={file.icon} label={file.name} tone={file.iconTone} />
                         <span className="min-w-0 flex-1">

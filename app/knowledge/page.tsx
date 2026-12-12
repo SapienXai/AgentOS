@@ -1,6 +1,8 @@
 import { OperationsPage } from "@/components/operations/operations-page";
 import { getInitialControlPlaneSnapshot } from "@/lib/agentos/initial-snapshot";
 
+export const metadata = { title: "Resources · AgentOS" };
+
 export const dynamic = "force-dynamic";
 
 export default async function KnowledgePage({ searchParams }: { searchParams: Promise<{ workspaceId?: string | string[]; section?: string }> }) {

@@ -8,10 +8,33 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { broadcastAuthChange, useInstanceProtection } from "@/components/auth/instance-protection-provider";
 import { CelestialLockBackground } from "@/components/auth/celestial-lock-background";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PikoLoader } from "@/components/ui/piko-loader";
+
+function LoginPortrait(props: React.ComponentProps<"video">) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const video = ref.current;
+    function sync() {
+      if (!video) return;
+      if (media.matches || document.hidden || !video.getClientRects().length) video.pause();
+      else void video.play().catch(() => undefined);
+    }
+    const observer = new ResizeObserver(sync);
+    if (video) observer.observe(video);
+    media.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      observer.disconnect();
+      media.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+  return <video {...props} ref={ref} muted loop playsInline preload="metadata" />;
+}
 
 const HEADER_TAGLINES = [
   "AI Workforce OS",
@@ -98,7 +121,7 @@ export function ProtectedLogin() {
 
       <header className="relative z-10 mx-auto flex w-full max-w-[1180px] items-center justify-between px-6 py-5 sm:px-8">
         <div className="flex items-center gap-3">
-          <video src="/assets/logo.webm" autoPlay muted loop playsInline preload="auto" aria-label="AgentOS" className="h-11 w-11 shrink-0 object-contain" />
+          <LoginPortrait src="/assets/logo.webm" aria-label="AgentOS" className="h-11 w-11 shrink-0 object-contain" />
           <div className="text-white [text-shadow:0_1px_18px_rgba(2,6,23,.38)]">
             <p className="font-display text-sm font-semibold tracking-[-0.02em]">AgentOS</p>
             <AnimatedHeaderTagline />
@@ -106,28 +129,24 @@ export function ProtectedLogin() {
         </div>
         <div className="hidden items-center gap-2 rounded-full border border-white/20 bg-slate-950/25 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/80 shadow-sm backdrop-blur-xl sm:flex">
           <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-40" /><span className="relative inline-flex h-2 w-2 rounded-full bg-primary" /></span>
-          Instance locked
+          {status.locked ? "Session locked" : "Protected instance"}
         </div>
       </header>
 
       <div className="relative z-10 mx-auto grid min-h-[calc(100vh-80px)] w-full max-w-[1180px] items-center gap-12 px-6 pb-10 sm:px-8 lg:grid-cols-[minmax(0,480px)_1fr] lg:gap-20 lg:pb-8">
-        <motion.section initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} className="-mt-4 w-full lg:mt-0" aria-labelledby="protected-title">
+        <motion.section initial={false} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }} className="-mt-4 w-full lg:mt-0" aria-labelledby="protected-title">
           <div className="mb-6 -translate-y-4 text-center text-white lg:mb-6 lg:translate-y-0">
-            <h1 id="protected-title" className="whitespace-nowrap font-sans text-[clamp(1.75rem,7.5vw,1.95rem)] font-semibold leading-[1.05] tracking-[-0.03em] [text-shadow:0_3px_18px_rgba(0,0,0,.55)] sm:text-[2rem] lg:text-[2.15rem]">AgentOS is Locked</h1>
-            <p className="mt-2 whitespace-nowrap text-[13px] font-normal leading-5 text-white/60 sm:text-sm">{status.locked ? "Re-authenticate the current account to continue." : "Authenticate to unlock this instance."}</p>
+            <h1 id="protected-title" className="whitespace-nowrap font-sans text-[clamp(1.75rem,7.5vw,1.95rem)] font-semibold leading-[1.05] tracking-[-0.03em] [text-shadow:0_3px_18px_rgba(0,0,0,.55)] sm:text-[2rem] lg:text-[2.15rem]">{status.locked ? "Unlock AgentOS" : "Sign in to AgentOS"}</h1>
+            {status.locked && <p className="mt-2 text-sm leading-5 text-white">Use the account that locked this session.</p>}
           </div>
 
           <Card className="lock-glass-card relative mt-12 rounded-[26px] p-5 pt-16 text-card-foreground lg:mt-0 lg:pt-5">
             <div className="absolute left-1/2 top-[-1px] z-10 h-[116px] w-[116px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-br from-white/90 via-primary/45 to-sky-400/40 p-0.5 shadow-[0_0_22px_hsl(var(--primary)/0.28),0_20px_46px_hsl(var(--foreground)/0.20)] dark:from-white/30 dark:via-primary/50 dark:to-sky-400/35 lg:hidden">
               <div className="relative h-full w-full overflow-hidden rounded-full border border-white/70 bg-background shadow-[inset_0_0_18px_hsl(var(--foreground)/0.16)] dark:border-white/25">
-                <video src="/assets/agentProfiles/piko.webm" autoPlay muted loop playsInline preload="auto" aria-label="Piko agent profile" className="h-full w-full object-cover" />
+                <LoginPortrait src="/assets/agentProfiles/piko.webm" aria-label="Piko agent profile" className="h-full w-full object-cover" />
                 <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_34%_24%,rgba(255,255,255,0.22),transparent_30%),linear-gradient(to_bottom,transparent_62%,hsl(var(--foreground)/0.12))]" />
               </div>
             </div>
-            <CardHeader className="lock-glass-divider mb-4 flex-row items-center justify-between gap-4 border-b p-0 pb-3">
-              <div><p className="font-sans text-[15px] font-medium leading-5 tracking-[-0.02em]">{status.locked ? "Unlock this session" : "Operator access"}</p><p className="mt-1 text-xs leading-4 text-muted-foreground">{status.locked ? "Only the account that locked AgentOS can unlock it." : "Authenticate to unlock this session."}</p></div>
-              <span className="lock-glass-control flex size-9 items-center justify-center rounded-xl border text-muted-foreground"><KeyRound className="size-4" /></span>
-            </CardHeader>
 
             <CardContent className="p-0">
               <form className="flex flex-col gap-3.5" onSubmit={submit}>
@@ -204,7 +223,7 @@ function VaultVisual() {
 
         <div className="relative z-10 h-[196px] w-[196px] rounded-full bg-gradient-to-br from-white/80 via-primary/35 to-sky-400/35 p-0.5 shadow-[0_0_20px_hsl(var(--primary)/0.20),0_26px_76px_hsl(var(--foreground)/0.16)] dark:from-white/30 dark:via-primary/45 dark:to-sky-400/30">
           <div className="relative h-full w-full overflow-hidden rounded-full border border-white/70 bg-background shadow-[inset_0_0_28px_hsl(var(--foreground)/0.18)] dark:border-white/25">
-            <video src="/assets/agentProfiles/piko.webm" autoPlay muted loop playsInline preload="auto" aria-label="Piko agent profile" className="h-full w-full object-cover" />
+            <LoginPortrait src="/assets/agentProfiles/piko.webm" aria-label="Piko agent profile" className="h-full w-full object-cover" />
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-full bg-[radial-gradient(circle_at_34%_24%,rgba(255,255,255,0.22),transparent_28%),linear-gradient(to_bottom,transparent_62%,hsl(var(--foreground)/0.12))] shadow-[inset_0_0_20px_rgba(255,255,255,0.18)]" />
           </div>
         </div>

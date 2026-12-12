@@ -447,7 +447,7 @@ test("buildCanvasGraph renders pending workspace agents before the workspace sna
   assert.equal(agentNode?.data.pendingCreation, true);
 });
 
-test("buildCanvasGraph keeps a fixed workspace and stacks idle agents with visible banner offsets", () => {
+test("buildCanvasGraph expands the workspace without overlapping idle employees or tasks", () => {
   const buildGraphForAgentCount = (agentCount: number) => {
     const agents = Array.from({ length: agentCount }, (_, index) => ({
       id: `agent-${index + 1}`,
@@ -553,26 +553,20 @@ test("buildCanvasGraph keeps a fixed workspace and stacks idle agents with visib
     );
   };
 
-  const oneAgentGraph = buildGraphForAgentCount(1);
-  const threeAgentGraph = buildGraphForAgentCount(3);
-  const tenAgentGraph = buildGraphForAgentCount(10);
-  const workspaceWithOneAgent = oneAgentGraph.nodes.find((node) => node.id === "workspace-1");
-  const workspaceWithThreeAgents = threeAgentGraph.nodes.find((node) => node.id === "workspace-1");
-  const workspaceWithTenAgents = tenAgentGraph.nodes.find((node) => node.id === "workspace-1");
-  const firstAgentNode = threeAgentGraph.nodes.find((node) => node.id === "agent-1");
-  const secondAgentNode = threeAgentGraph.nodes.find((node) => node.id === "agent-2");
-  const thirdAgentNode = threeAgentGraph.nodes.find((node) => node.id === "agent-3");
-
-  assert.equal(workspaceWithOneAgent?.style?.width, 1200);
-  assert.equal(workspaceWithOneAgent?.style?.height, 900);
-  assert.equal(workspaceWithOneAgent?.style?.cursor, "default");
-  assert.equal(workspaceWithThreeAgents?.style?.width, 1200);
-  assert.equal(workspaceWithThreeAgents?.style?.height, 900);
-  assert.equal(workspaceWithTenAgents?.style?.width, 1200);
-  assert.equal(workspaceWithTenAgents?.style?.height, 900);
-  assert.ok((secondAgentNode?.position.y ?? 0) > (firstAgentNode?.position.y ?? 0));
-  assert.ok((thirdAgentNode?.position.y ?? 0) > (secondAgentNode?.position.y ?? 0));
-  assert.equal((secondAgentNode?.position.y ?? 0) - (firstAgentNode?.position.y ?? 0), 124);
-  assert.ok((secondAgentNode?.position.x ?? 0) > (firstAgentNode?.position.x ?? 0));
-  assert.ok((thirdAgentNode?.position.x ?? 0) > (secondAgentNode?.position.x ?? 0));
+  for (const size of [1, 3, 4, 12, 30]) {
+    const { nodes } = buildGraphForAgentCount(size);
+    const workspace = nodes.find(node => node.id === "workspace-1");
+    const employees = nodes.filter(node => node.type === "agent");
+    assert.equal(workspace?.style?.width, size >= 4 ? 1592 : 1200);
+    assert.equal(employees.length, size);
+    for (const card of employees) {
+      assert.ok(card.position.x + 272 <= Number(workspace?.style?.width) + (workspace?.position.x ?? 0));
+      assert.ok(card.position.y + 460 <= Number(workspace?.style?.height) + (workspace?.position.y ?? 0));
+      for (const other of nodes) {
+        if (other.id === card.id || (other.type !== "agent" && other.type !== "task")) continue;
+        assert.ok(Math.abs(card.position.x - other.position.x) >= 272 ||
+          Math.abs(card.position.y - other.position.y) >= 460, "Employee cards must have independent hit areas");
+      }
+    }
+  }
 });

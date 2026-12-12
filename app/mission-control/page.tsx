@@ -1,6 +1,8 @@
 import { MissionControlShell } from "@/components/mission-control/mission-control-shell";
 import { getInitialControlPlaneSnapshot } from "@/lib/agentos/initial-snapshot";
 
+export const metadata = { title: "Mission Control · AgentOS" };
+
 export const dynamic = "force-dynamic";
 
 export default async function MissionControlPage() {

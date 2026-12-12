@@ -21,7 +21,7 @@
 
 .workforce-heading {
   text-wrap: balance;
-  font-size: clamp(1.65rem, 2.7vw, 2.35rem);
+  font-size: clamp(1.75rem, 2.7vw, 2rem);
   line-height: 1.12;
   letter-spacing: -0.045em;
 }
@@ -63,28 +63,30 @@
   --workforce-line: hsl(226 11% 21%);
   --workforce-radius: 1rem;
 }
-.workforce-main.mission-shell--light,
-.workforce-setup[data-theme="light"],
-.workforce-setup[data-theme="light"] .workforce-setup-card,
-.workforce-setup-card.agentos-light-modal {
+:root:not(.dark)[style*="color-scheme"] :is(.workforce-main, .workforce-setup, .workforce-setup-card) {
   --workforce-paper: hsl(42 27% 96%);
   --workforce-panel: hsl(43 38% 99%);
   --workforce-inset: hsl(38 22% 91%);
   --workforce-line: hsl(38 15% 84%);
 }
+@media (prefers-color-scheme: light) {
+:root:not(.dark) :is(.workforce-main, .workforce-setup, .workforce-setup-card) {
+  --workforce-paper: hsl(42 27% 96%);
+  --workforce-panel: hsl(43 38% 99%);
+  --workforce-inset: hsl(38 22% 91%);
+  --workforce-line: hsl(38 15% 84%);
+}
+}
 
 .workforce-main { background: var(--workforce-paper); }
-.workforce-main .workforce-heading {
-  font-size: clamp(1.95rem, 3.05vw, 3.1rem);
-  letter-spacing: -0.055em;
-}
+
 
 .workforce-person {
   container: employee / inline-size;
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  padding: 1.125rem;
+  padding: 1rem;
   border: 1px solid var(--workforce-line);
   border-radius: var(--workforce-radius);
   background: var(--workforce-panel);
@@ -199,16 +201,13 @@
 }
 
 @media (max-width: 639px) {
-  .workforce-main .workforce-heading { font-size: 2rem; }
+
   .workforce-main .workforce-content > div { gap: 1.25rem; }
   .workforce-setup-step { scroll-padding-block: 1rem; }
 }
 
 /* Product chrome and content only. Mission Control keeps its own styling. */
-.workforce-main .workforce-heading {
-  font-size: clamp(1.75rem, 2.75vw, 2.65rem);
-  letter-spacing: -.048em;
-}
+
 .workforce-main .workforce-person {
   gap: .9rem;
   padding: 1rem;
@@ -284,9 +283,9 @@
 .workforce-main .workforce-directory-card {
   align-content: start;
   gap: 1rem;
-  padding: 1.125rem;
+  padding: 1rem;
 }
-.workforce-directory-card .workforce-person-work { min-block-size: 4.25rem; }
+.workforce-directory-card .workforce-person-work { min-block-size: 1.5rem; }
 .workforce-app-tile { min-block-size: 13rem; }
 .workforce-app-tile > div:last-child { margin-top: auto; }
 
@@ -295,3 +294,28 @@
   .workforce-hire-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .workforce-hire-fields > :last-child { grid-column: 1 / -1; }
 }
+
+/* The floating mobile header already names the active workspace. */
+.employee-focus .workspace-node > :first-child {
+  justify-content: center;
+  padding-top: 3.5rem;
+}
+.employee-focus .workspace-node > :first-child > :first-child,
+.employee-focus .workspace-node__health { display: none; }
+.employee-focus .workspace-node > :first-child > :last-child {
+  max-width: 100%;
+  justify-content: center;
+}
+@media (max-width: 360px) {
+  .employee-focus .workspace-node__chip-label { letter-spacing: normal; }
+}
+
+.mobile-inspector aside {
+  display: block;
+  position: static;
+  min-height: 0;
+  max-height: none;
+  border: 0;
+}
+.mobile-inspector aside > div:has(> h2:only-child) { display: none; }
+.mobile-inspector aside > .overflow-y-auto { overflow-y: visible; height: auto; padding-inline: 0; }

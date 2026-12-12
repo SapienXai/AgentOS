@@ -75,6 +75,7 @@ export function OperationsPage({
         if (page === "tasks") {
           return (
             <TasksPageContent
+              loadingSnapshot={context.loadingSnapshot}
               snapshot={context.snapshot}
               activeWorkspaceId={context.activeWorkspaceId}
               surfaceTheme={context.surfaceTheme}

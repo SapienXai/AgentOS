@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useCallback, useEffect, useState, type SetStateAction } from "react";
+import { createContext, useContext, startTransition, useCallback, useEffect, useState, type SetStateAction } from "react";
 
 import type { ControlPlaneSnapshot } from "@/lib/agentos/contracts";
 import { applyDashboardSnapshotDelta, type DashboardSnapshotDelta } from "@/lib/agentos/dashboard-snapshot-delta";
@@ -79,7 +79,86 @@ export function isNewerSnapshot(nextSnapshot: ControlPlaneSnapshot, currentSnaps
   return nextGeneratedAt >= currentGeneratedAt;
 }
 
+// One stream per authenticated layout. Only the server's data is replayed,
+// never an individual page's optimistic edits. The API streams all workspaces.
+type StreamListener = {
+  snapshot: (value: ControlPlaneSnapshot) => void;
+  status: (event: MessageEvent) => void;
+  attention: (event: MessageEvent) => void;
+  connection: (state: ConnectionState) => void;
+};
+
+export function createDashboardStream() {
+  let source: EventSource | undefined;
+  let streamSnapshot: ControlPlaneSnapshot | undefined;
+  let lastStatus: MessageEvent | undefined;
+  let connection: ConnectionState = "connecting";
+  const listeners = new Set<StreamListener>();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  function close() {
+    clearTimeout(timeout);
+    source?.close();
+    source = undefined;
+    streamSnapshot = undefined;
+    lastStatus = undefined;
+    connection = "connecting";
+  }
+
+  function receiveSnapshot(value: ControlPlaneSnapshot) {
+    streamSnapshot = value;
+    connection = "live";
+    listeners.forEach(listener => listener.snapshot(value));
+  }
+
+  function connect() {
+    source = new EventSource("/api/stream?delta=1");
+    source.addEventListener("snapshot", (event) => {
+      receiveSnapshot(JSON.parse(event.data) as ControlPlaneSnapshot);
+    });
+
+    source.addEventListener("snapshot-delta", (event) => {
+      if (!streamSnapshot) return;
+      const next = applyDashboardSnapshotDelta(streamSnapshot, JSON.parse(event.data) as DashboardSnapshotDelta);
+      if (next) receiveSnapshot(next);
+    });
+
+    source.addEventListener("attention", event => listeners.forEach(listener => listener.attention(event)));
+    source.addEventListener("system-status", event => {
+      lastStatus = event;
+      listeners.forEach(listener => listener.status(event));
+    });
+    source.addEventListener("ready", () => {
+      connection = "live";
+      listeners.forEach(listener => listener.connection(connection));
+    });
+    source.onerror = () => {
+      connection = "retrying";
+      listeners.forEach(listener => listener.connection(connection));
+    };
+  }
+
+  function subscribe(listener: StreamListener) {
+    clearTimeout(timeout);
+    listeners.add(listener);
+    if (!source) connect();
+    if (streamSnapshot) listener.snapshot(streamSnapshot);
+    if (lastStatus) listener.status(lastStatus);
+    listener.connection(connection);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) timeout = setTimeout(close, 1500);
+    };
+  }
+
+  return { subscribe, close };
+}
+
+export const DashboardStreamContext = createContext<ReturnType<typeof createDashboardStream> | null>(null);
+
 export function useMissionControlData(initialSnapshot: ControlPlaneSnapshot) {
+  const stream = useContext(DashboardStreamContext);
+  if (!stream) throw new Error("Missing dashboard stream provider");
   const [snapshot, setSnapshot] = useState(() =>
     preserveMissionControlSnapshotCollections(initialSnapshot, initialSnapshot)
   );
@@ -112,11 +191,7 @@ export function useMissionControlData(initialSnapshot: ControlPlaneSnapshot) {
   const [cliInstalled, setCliInstalled] = useState<boolean | null>(null);
 
   useEffect(() => {
-    const source = new EventSource("/api/stream?delta=1");
-    let streamSnapshot: ControlPlaneSnapshot | undefined;
-
     const receiveSnapshot = (nextSnapshot: ControlPlaneSnapshot) => {
-      streamSnapshot = nextSnapshot;
       startTransition(() => {
         setSafeSnapshot((currentSnapshot) =>
           isNewerSnapshot(nextSnapshot, currentSnapshot) ? nextSnapshot : currentSnapshot
@@ -126,26 +201,16 @@ export function useMissionControlData(initialSnapshot: ControlPlaneSnapshot) {
       });
     };
 
-    source.addEventListener("snapshot", (event) => {
-      receiveSnapshot(JSON.parse(event.data) as ControlPlaneSnapshot);
-    });
-
-    source.addEventListener("snapshot-delta", (event) => {
-      if (!streamSnapshot) return;
-      const next = applyDashboardSnapshotDelta(streamSnapshot, JSON.parse(event.data) as DashboardSnapshotDelta);
-      if (next) receiveSnapshot(next);
-    });
-
-    source.addEventListener("attention", (event) => {
+    const attention = (event: MessageEvent) => {
       const payload = JSON.parse(event.data) as { revision?: number };
       setAttentionRefreshGeneration((current) =>
         typeof payload.revision === "number" && Number.isFinite(payload.revision)
           ? Math.max(current, payload.revision)
           : current + 1
       );
-    });
+    };
 
-    source.addEventListener("system-status", (event) => {
+    const status = (event: MessageEvent) => {
       const status = JSON.parse(event.data) as {
         gatewayReachable?: boolean;
         gatewayReady?: boolean;
@@ -171,20 +236,13 @@ export function useMissionControlData(initialSnapshot: ControlPlaneSnapshot) {
             : { checked: true, defaultModelId, modelIds }
         ));
       }
-    });
-
-    source.addEventListener("ready", () => {
-      setConnectionState("live");
-    });
-
-    source.onerror = () => {
-      setConnectionState("retrying");
     };
 
-    return () => {
-      source.close();
-    };
-  }, [setSafeSnapshot]);
+    return stream.subscribe({
+      snapshot: receiveSnapshot, attention, status,
+      connection: value => startTransition(() => setConnectionState(value))
+    });
+  }, [setSafeSnapshot, stream]);
 
   const refreshSnapshot = useCallback(async (options: { force?: boolean; signal?: AbortSignal } = {}) => {
     const url = options.force ? "/api/snapshot?force=true" : "/api/snapshot";

@@ -491,6 +491,7 @@ export function OpenClawOnboarding({
                   </div>
                 ) : showSiwc && onStartSiwc && onEnterAfterSiwc ? (
                   <SiwcWelcome
+                    onSkip={onboardingSystemReady ? onSkipSetup : undefined}
                     systemReady={onboardingSystemReady}
                     onPrepare={onRunSystemSetup}
                     onStart={onStartSiwc}

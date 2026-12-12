@@ -28,18 +28,10 @@ export function SettingsNavigation({
 
   return (
     <nav aria-label="Settings sections" className="min-w-0">
-      <div className="grid grid-cols-2 gap-1 border-b border-border pb-3 sm:grid-cols-3 lg:hidden">
-        {sections.map((section) => (
-          <SettingsNavigationLink
-            key={section.id}
-            section={section}
-            active={activeSection === section.id}
-            onSelect={onSelect}
-            surfaceTheme={surfaceTheme}
-            compact
-          />
-        ))}
-      </div>
+      <select aria-label="Settings section" className="h-11 w-full min-w-0 rounded-xl border bg-card px-3 text-base font-medium lg:hidden"
+        value={activeSection} onChange={event => onSelect(event.target.value as SettingsArea)}>
+        {sections.map(section => <option value={section.id} key={section.id}>{section.label}</option>)}
+      </select>
 
       <div className={cn(
         "hidden space-y-0.5 lg:block",

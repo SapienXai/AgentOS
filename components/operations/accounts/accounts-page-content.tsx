@@ -587,18 +587,28 @@ export function AccountsPageContent({
             >
               <div className="flex flex-wrap items-center gap-2">
                 <MiniBadge>Workspace: {activeWorkspace?.name ?? "All workspaces"}</MiniBadge>
-                <MiniBadge>{activeWorkspace?.path ?? activeWorkspace?.slug ?? "Read-only overview"}</MiniBadge>
-                <MiniBadge>Source: OpenClaw profiles + AgentOS login targets</MiniBadge>
+                <MiniBadge>{error ? "Browser unavailable" : loading ? "Checking browser" : "Browser connected"}</MiniBadge>
               </div>
             </PageHeader>
 
-            <StatGrid columns={5}>
+            {!activeWorkspaceId || error || (!targetsLoading && !loginTargets.length) ? (
+              <p role="status" className="text-sm">
+                {!activeWorkspaceId ? "Select a workspace to connect an app." : error
+                  ? "OpenClaw could not check browser profiles. Check the runtime before connecting."
+                  : "Connect an app, then choose which employees can use it."}
+              </p>
+            ) : null}
+            <details className="rounded-xl border px-4">
+              <summary className="cursor-pointer py-3 text-sm font-medium">Browser profiles and access details</summary>
+              <p className="mb-3 break-all text-xs text-muted-foreground">{activeWorkspace?.path ?? activeWorkspace?.slug ?? "All workspaces"}</p>
+              <StatGrid columns={5}>
               <StatCard label="Profiles" value={loading ? "-" : String(usableProfiles.length)} detail={`${managedCount} managed, ${existingSessionCount} attached, ${extensionCount} extension`} icon={Chrome} tone="info" />
               <StatCard label="Login Targets" value={targetsLoading ? "-" : String(loginTargets.length)} detail="Created through Connect Account" icon={KeyRound} tone={loginTargets.length > 0 ? "success" : "muted"} />
               <StatCard label="Running" value={loading ? "-" : String(runningCount)} detail={`${tabCount} open browser tabs`} icon={Fingerprint} tone={runningCount > 0 ? "success" : "muted"} />
               <StatCard label="Runnable Access" value={accessRulesLoading ? "-" : String(runnableAccessRuleCount)} detail={`${browserAgentCount} browser-capable agents · ${approvalBlockedAccessRuleCount} approval-blocked`} icon={UserCog} tone={runnableAccessRuleCount > 0 ? "success" : "muted"} />
-              <StatCard label="Gateway State" value={error ? "Blocked" : loading ? "Checking" : "Ready"} detail={error ? "OpenClaw browser unavailable" : "Real browser profile API"} icon={Gauge} tone={error ? "warning" : "success"} />
-            </StatGrid>
+              <StatCard label="Gateway State" value={error ? "Blocked" : loading ? "Checking" : "Ready"} detail={error ? "OpenClaw browser unavailable" : "Real browser profile API"} icon={Gauge} tone={error ? "warning" : loading ? "muted" : "success"} />
+              </StatGrid>
+            </details>
 
             <div className="rounded-lg border border-border bg-muted/50 px-3 py-2.5 text-xs leading-5 text-foreground">
               {deployment.browserAutomation === "server-headless"

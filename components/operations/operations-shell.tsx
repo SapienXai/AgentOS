@@ -1,5 +1,9 @@
 "use client";
 
+import { useTaskCount } from "@/hooks/use-task-count";
+
+import { MobileNavigationDrawer } from "@/components/mission-control/mobile-navigation-drawer";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Menu } from "lucide-react";
 
@@ -43,6 +47,7 @@ export type OperationsShellContext = {
   activeWorkspaceId: string | null;
   workspaceSelectionReady: boolean;
   connectionState: "connecting" | "live" | "retrying";
+  loadingSnapshot: boolean;
   attentionRefreshGeneration: number;
   surfaceTheme: "dark" | "light";
   pendingAgentNames: readonly Pick<PendingAgentProjection, "workspaceId" | "name">[];
@@ -121,6 +126,7 @@ export function OperationsShell({
       ? preferredWorkspaceId
       : resolveDefaultWorkspaceId(initialSnapshot)
   );
+  const taskCount = useTaskCount(snapshot, activeWorkspaceId, attentionRefreshGeneration);
   const [sidebarExpandedState, setSidebarExpanded] = useState(false);
   const { isSidebarPinned, setIsSidebarPinned } = useSidebarPinning(true);
   const sidebarExpanded = isSidebarPinned || sidebarExpandedState;
@@ -180,27 +186,6 @@ export function OperationsShell({
     setIsSidebarPinned(nextPinned);
     setSidebarExpanded(nextPinned);
   }, [isSidebarPinned, setIsSidebarPinned]);
-
-  useEffect(() => {
-    if (!mobileSidebarOpen) {
-      return;
-    }
-
-    const previousOverflow = document.body.style.overflow;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setMobileSidebarOpen(false);
-      }
-    };
-
-    document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [mobileSidebarOpen]);
 
   useIsomorphicLayoutEffect(() => {
     const workspaceRoot = snapshot.diagnostics.workspaceRoot;
@@ -394,6 +379,7 @@ export function OperationsShell({
         }}
       >
         <MissionSidebar
+          taskCount={taskCount}
           snapshot={snapshot}
           surfaceTheme={surfaceTheme}
           onToggleTheme={toggleSurfaceTheme}
@@ -436,29 +422,10 @@ export function OperationsShell({
         />
       </div>
 
-      {mobileSidebarOpen ? (
-        <button
-          type="button"
-          aria-label="Close navigation"
-          className="fixed inset-0 z-40 bg-black/62 backdrop-blur-[2px] lg:hidden"
-          onClick={() => setMobileSidebarOpen(false)}
-        />
-      ) : null}
 
-      <div
-        className={cn(
-          "pointer-events-auto fixed left-0 top-0 z-50 h-[100dvh] w-[min(86vw,292px)] overflow-hidden mission-ease-smooth bg-[#050a12] transition-[transform,box-shadow] duration-300 motion-reduce:transition-none [&_button]:min-h-11 lg:hidden",
-          mobileSidebarOpen ? "translate-x-0 shadow-[18px_0_60px_rgba(0,0,0,0.42)]" : "-translate-x-full"
-        )}
-        aria-hidden={!mobileSidebarOpen}
-        inert={!mobileSidebarOpen}
-        onClickCapture={(event) => {
-          if (mobileSidebarOpen && event.target instanceof Element && event.target.closest("a")) {
-            setMobileSidebarOpen(false);
-          }
-        }}
-      >
+      <MobileNavigationDrawer open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
         <MissionSidebar
+          taskCount={taskCount}
           snapshot={snapshot}
           surfaceTheme={surfaceTheme}
           onToggleTheme={toggleSurfaceTheme}
@@ -498,9 +465,9 @@ export function OperationsShell({
           onAgentCreationPending={handleAgentCreationPending}
           onAgentCreatedVisible={handleCreatedAgentVisible}
         />
-      </div>
+      </MobileNavigationDrawer>
 
-      <WorkforceMobileNavigation open={mobileSidebarOpen} onOpen={() => setMobileSidebarOpen((current) => !current)} />
+      <WorkforceMobileNavigation taskCount={taskCount} open={mobileSidebarOpen} onOpen={() => setMobileSidebarOpen((current) => !current)} />
 
       <main
         className={cn(
@@ -552,6 +519,8 @@ export function OperationsShell({
           </div>
           {children({
             snapshot: scopedSnapshot,
+            // The SSE ready event confirms transport only. Hold the skeleton until actual data arrives.
+            loadingSnapshot: !hasReceivedLiveSnapshot && connectionState !== "retrying",
             rootSnapshot: uiSnapshot,
             activeWorkspace,
             activeWorkspaceId,

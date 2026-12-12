@@ -1532,7 +1532,10 @@ test("mobile light sidebar uses an opaque surface and hides its launcher while o
 
   assert.match(shellSource, /!isSidebarOpen \? \(/);
   assert.match(shellSource, /aria-label="Open navigation"/);
-  assert.match(shellSource, /surfaceTheme === "light"[\s\S]*bg-\[#fbf7f3\] shadow-\[18px_0_60px_rgba\(76,54,40,0\.22\)\]/);
+  const drawer = readFileSync(path.join(rootDir, "components/mission-control/mobile-navigation-drawer.tsx"), "utf8");
+  assert.match(shellSource, /<MobileNavigationDrawer/);
+  assert.match(drawer, /Dialog\.Content[\s\S]*bg-card/);
+  assert.match(drawer, /onCloseAutoFocus/);
   assert.match(sidebarSource, /surfaceTheme === "light" \? "bg-\[#fbf7f3\] lg:bg-card" : "bg-card"/);
 });
 

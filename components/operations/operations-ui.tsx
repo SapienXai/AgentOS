@@ -1,6 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSurfaceTheme } from "@/components/ui/surface-theme-provider";
+import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
 import type { LucideIcon } from "lucide-react";
 import {
   ChevronDown,
@@ -249,11 +251,48 @@ export function SearchToolbar({
   );
 }
 
-export function OperationsPageLayout({ main, inspector }: { main: ReactNode; inspector: ReactNode }) {
+export function useInspectorSelection(title: string, select: (id: string) => void) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const desktop = window.matchMedia("(min-width: 1280px)");
+    const dismiss = () => { if (desktop.matches) setOpen(false); };
+    desktop.addEventListener("change", dismiss);
+    return () => desktop.removeEventListener("change", dismiss);
+  }, [open]);
+  return {
+    title, open, setOpen, trigger,
+    inspect(id: string) {
+      select(id);
+      if (window.matchMedia("(min-width: 1280px)").matches) return;
+      trigger.current = document.activeElement as HTMLElement | null;
+      setOpen(true);
+    }
+  };
+}
+
+export function OperationsPageLayout({ main, inspector, reserveInspector = false, mobileDetails }: {
+  main: ReactNode;
+  inspector: ReactNode;
+  reserveInspector?: boolean;
+  mobileDetails?: ReturnType<typeof useInspectorSelection>;
+}) {
+  const { surfaceTheme } = useSurfaceTheme();
   return (
-    <div className={cn("grid gap-3", inspector ? "xl:grid-cols-[minmax(0,1fr)_320px]" : "xl:grid-cols-1")}>
+    <div className={cn("grid gap-3", inspector || reserveInspector ? "xl:grid-cols-[minmax(0,1fr)_320px]" : "xl:grid-cols-1")}>
       <div className="flex min-w-0 flex-col gap-3">{main}</div>
-      {inspector}
+      {mobileDetails?.open && inspector ? (
+        <MissionControlDialogShell open surfaceTheme={surfaceTheme} title={mobileDetails.title} description="Review the selected item in this workspace." variant="quiet"
+          onOpenChange={mobileDetails.setOpen} onCloseAutoFocus={event => {
+            event.preventDefault();
+            mobileDetails.trigger.current?.focus({ preventScroll: true });
+          }}
+          contentClassName="sm:h-auto sm:max-h-[90dvh] sm:max-w-xl"
+          bodyClassName="mobile-inspector">
+          {inspector}
+        </MissionControlDialogShell>
+      ) : inspector}
     </div>
   );
 }
@@ -441,7 +480,7 @@ export function StatusBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-1.5 py-0.5 text-[0.56rem] font-semibold uppercase tracking-[0.11em]",
+        "inline-flex items-center gap-1.5 rounded-full border px-1.5 py-0.5 text-xs font-medium",
         toneStyles[tone],
         className
       )}
