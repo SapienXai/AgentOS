@@ -14,13 +14,27 @@ const DialogClose = DialogPrimitive.Close;
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn("fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md", className)}
-    {...props}
-  />
-));
+>(({ className, ...props }, ref) => {
+  // A customizable select handles Escape in the browser. Let it close its
+  // picker before Radix's document capture listener dismisses the dialog.
+  React.useEffect(() => {
+    if (!CSS.supports("selector(select:open)")) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && event.target instanceof Element &&
+          event.target.closest('[role="dialog"] select:open')) event.stopPropagation();
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, []);
+
+  return (
+    <DialogPrimitive.Overlay
+      ref={ref}
+      className={cn("fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-md", className)}
+      {...props}
+    />
+  );
+});
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
 
 const DialogContent = React.forwardRef<

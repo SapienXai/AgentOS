@@ -219,6 +219,9 @@ for (const width of [320, 1440]) {
     const frequency = page.getByRole("combobox", { name: "Frequency" });
     await expect(frequency).toHaveCSS("background-image", /url\(/);
     await expect(frequency).toHaveCSS("appearance", /^(none|base-select)$/);
+    await frequency.click();
+    await page.keyboard.press("Escape");
+    await expect(frequency).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(edit).toBeFocused();
     await dialog.getByRole("button", { name: /^Delete / }).click();

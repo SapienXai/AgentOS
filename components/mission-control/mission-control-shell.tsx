@@ -4685,7 +4685,8 @@ export function MissionControlShell({
   return (
     <div
       className={cn(
-        "mission-shell relative isolate min-h-screen overflow-hidden",
+        "mission-shell relative min-h-screen overflow-hidden",
+        "isolate",
         surfaceTheme === "light" && "mission-shell--light"
       )}
     >
