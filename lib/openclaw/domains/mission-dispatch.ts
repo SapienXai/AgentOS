@@ -539,11 +539,17 @@ function extractEmailsFromValues(values: Array<string | null | undefined>) {
   return [...emails];
 }
 
+// Input filenames are not output contracts. Preserve any explicit export that follows.
+export function outputRequestText(value: string) {
+  return value.replace(/\b(?:read|inspect|open|check|review|analyze|analyse|summarize|from|using)\s+(?:the\s+)?(?:file\s+)?[`"']?[\w./-]+\.(?:txt|md|json|csv|html|pdf|docx?|xlsx?|pptx?|zip)\b[`"']?/giu, " ");
+}
+
 export function missionRequestsFileArtifact(value: string | null) {
   if (!value) {
     return false;
   }
 
+  value = outputRequestText(value);
   return (
     /\.(txt|md|json|csv|html|pdf|docx?)\b/i.test(value) ||
     /\b(file|files|artifact|artifacts|report|document|save|export|attachment)\b/i.test(value) ||

@@ -4,6 +4,7 @@ import { canAcceptDelivery } from "@/lib/agentos/workforce/delivery";
 import { Textarea } from "@/components/ui/textarea";
 import { taskAction } from "./task-action";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { availableEmployees, reviewBrief } from "@/lib/agentos/workforce/assignment";
 import { NewMissionDialog } from "./new-mission-dialog";
@@ -15,6 +16,11 @@ import { Button } from "@/components/ui/button";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { WorkforceDeliverable, WorkforceMissionProjection, WorkforceTimelineEvent } from "@/lib/agentos/workforce/types";
 import { cn } from "@/lib/utils";
+
+const ResultContent = dynamic(() => import("@/components/mission-control/agent-chat-message-content")
+  .then(module => module.AgentChatMessageContent), {
+    loading: () => <p role="status" className="text-sm text-muted-foreground">Loading result…</p>
+  });
 
 export function MissionDetailPage({
   initial,
@@ -105,6 +111,7 @@ export function MissionDetailPage({
     };
   }, [watching, waitingForReply, connectionState, loadMission, currentWorkSignature]);
 
+  const useGoal = mission.goal.length <= 112 && mission.goal.startsWith(mission.title.replace(/…$/, ""));
   const delivery = mission.deliverable;
   const peerAvailable = mission.availableActions.canReview && canAcceptDelivery(mission) &&
     delivery?.summary && delivery.version && mission.primaryAgentId && mission.workspaceId &&
@@ -231,9 +238,9 @@ export function MissionDetailPage({
 
       <header className="min-w-0 space-y-2 pb-1">
         <h1 className="text-balance font-display text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-2xl">
-          {mission.goal.length <= 170 && mission.goal.startsWith(mission.title.replace(/…$/, "")) ? mission.goal : mission.title}
+          {useGoal ? mission.goal : mission.title}
         </h1>
-        {(mission.goal.length > 170 || !mission.goal.startsWith(mission.title.replace(/…$/, ""))) && mission.title !== mission.goal &&
+        {!useGoal && mission.title !== mission.goal &&
           <details className="text-sm text-muted-foreground">
             <summary className="min-h-11 cursor-pointer py-3 font-medium">Task instructions</summary>
             <p className="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">{mission.goal}</p>
@@ -356,9 +363,7 @@ function MissionDeliverable({ mission, actionPending, onAccept, onRevise, onPeer
     >
       <div id="deliverable" className="scroll-mt-4 space-y-4 px-4 py-4 sm:px-5">
         {deliverable.summary ? (
-          <p className="max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
-            {deliverable.summary}
-          </p>
+          <ResultContent text={deliverable.summary} className="max-w-prose text-sm leading-relaxed [overflow-wrap:anywhere]" />
         ) : (
           <p className="text-sm text-muted-foreground">
             {deliverable.artifactCount ? "The work produced the files below." : "There is no saved result for this run."}

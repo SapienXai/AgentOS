@@ -553,6 +553,26 @@ function createProbes(input: {
     }),
     probe("sessions-patch-archive", "sessions.patch", "Session lifecycle archive", "sessions.patch", "required", CORE_LIFECYCLE_DIMENSIONS, "AgentOS must be able to close a durable session with its observed identity.", {
       params: sessionData,
+      execute: async context => {
+        // The last chat frame can precede release of the native run lock.
+        // Wait on reads only. Never replay a mutation after an uncertain response.
+        const client = context.clients.full.client;
+        const params = sessionData(context);
+        const deadline = Date.now() + 15_000;
+        while (Date.now() < deadline) {
+          const page = asRecord(await client.callNative("sessions.list", { limit: 100 },
+            { timeoutMs: 4_000 }, { safety: "read", timeoutMs: 4_000 }));
+          const session = Array.isArray(page?.sessions)
+            ? page.sessions.map(asRecord).find(row => row?.key === params.key)
+            : null;
+          if (session?.hasActiveRun === false && session.sessionId === params.expectedSessionId && params.expectedSessionId) {
+            return await client.callNative("sessions.patch", params,
+              { timeoutMs: 4_000 }, { safety: "mutation", timeoutMs: 4_000 });
+          }
+          await wait(200);
+        }
+        throw new Error("The original session did not confirm an idle state before archive.");
+      },
       validateResponse: objectWith("ok", "key"),
       contributesTo: ["positiveExecution", "responseShape", "lifecycle"]
     }),
@@ -1110,7 +1130,7 @@ function runQuietProcess(command: string, args: string[], extraEnv?: Record<stri
       stdio: ["ignore", "pipe", "ignore"]
     });
     let stdout = "";
-    const timer = setTimeout(() => child.kill("SIGTERM"), 15_000);
+    const timer = setTimeout(() => child.kill("SIGTERM"), args.includes("doctor") ? 45_000 : 15_000);
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
     });

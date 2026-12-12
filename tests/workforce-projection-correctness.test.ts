@@ -10,6 +10,7 @@ import {
 import type { MissionControlSnapshot, RuntimeRecord, TaskDetailRecord, TaskRecord } from "@/lib/agentos/contracts";
 import type { MissionDispatchRecord } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
 import { mapSessionCatalogEntryToRuntime } from "@/lib/openclaw/domains/runtime-normalizer";
+import { missionRequestsFileArtifact } from "@/lib/openclaw/domains/mission-dispatch";
 import { buildTaskRecords } from "@/lib/openclaw/domains/task-records";
 
 function task(input: Partial<TaskRecord> & Pick<TaskRecord, "id" | "status">): TaskRecord {
@@ -123,6 +124,23 @@ test("root and child native linkage produces waiting-worker consistently", () =>
   assert.equal(projection.activeWorkers.length, 1);
   assert.equal(projection.activeWorkers[0]?.name, "Data Agent");
   assert.equal(projection.activeWorkers[0]?.startedAt, "2026-09-06T10:01:00.000Z");
+  const closed = dispatch();
+  closed.runner.finishedAt = "2026-09-06T10:00:30.000Z";
+  closed.status = "completed";
+  const team = { ...seed, record: closed };
+  root.status = "completed";
+  assert.equal(buildMissionProjection({ snapshot: current, seed: team, humanControlItems: [], detail: null }).completedAt, null);
+  child.status = "completed";
+  child.updatedAt = Date.parse("2026-09-06T10:05:00.000Z");
+  root.metadata.nativeSessionActive = true;
+  const collecting = buildMissionProjection({ snapshot: current, seed: team, humanControlItems: [], detail: null });
+  assert.equal(collecting.state, "running");
+  assert.equal(collecting.workTree[0].state, "running");
+  assert.equal(collecting.completedAt, null);
+  root.metadata.nativeSessionActive = false;
+  const final = buildMissionProjection({ snapshot: current, seed: team, humanControlItems: [], detail: null });
+  assert.equal(final.completedAt, "2026-09-06T10:05:00.000Z");
+  assert.equal(final.durationMs, 300000);
 });
 
 test("hidden dispatch sidecars are not converted into user-visible missions", () => {
@@ -250,4 +268,11 @@ test("empty and wrong-format files cannot satisfy a requested deliverable", asyn
   assert.equal(canAcceptDelivery(check("result.xlsx", 0)), false);
   assert.equal(canAcceptDelivery(check("result.csv", 10)), false);
   assert.equal(canAcceptDelivery(check("result.xlsx", 10)), true);
+});
+
+
+test("source documents do not require a second file unless an output was requested", () => {
+  assert.equal(missionRequestsFileArtifact("Read MEMORY.md and return a short summary."), false);
+  assert.equal(missionRequestsFileArtifact("Read MEMORY.md and export a PDF."), true);
+  assert.equal(missionRequestsFileArtifact("Summarize the file input.csv and save output.md."), true);
 });

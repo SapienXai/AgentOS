@@ -14,7 +14,7 @@ import {
   MAX_MISSION_DELIVERABLES,
   readWorkspaceDeliverable
 } from "@/lib/openclaw/application/workspace-file-service";
-import { missionRequestsFileArtifact } from "@/lib/openclaw/domains/mission-dispatch";
+import { missionRequestsFileArtifact, outputRequestText } from "@/lib/openclaw/domains/mission-dispatch";
 import {
   readMissionDispatchRecords,
   type MissionDispatchRecord
@@ -253,7 +253,14 @@ function missionState(snapshot: MissionControlSnapshot, seed: MissionSeed, human
     !childRuntimeIds.has(runtime.id) && (!runtime.taskId || !childTaskIds.has(runtime.taskId))
   );
   const connection = resolveConnection(snapshot);
-  const derivedRootStatus = rootTask?.status ?? (
+  // A delegated turn can finish while the lead is still synthesizing its answer.
+  // Only an active native session bound to this dispatch can reopen the root.
+  const gathering = childTasks.length > 0 && rootTask?.status === "completed" &&
+    (rootTask.metadata.nativeSessionActive === true || rootRuntimeStatuses.some(runtime =>
+      runtime.source === "session" && runtime.metadata.nativeSessionActive === true &&
+      runtime.metadata.nativeSessionKey === rootTask.metadata.openClawSessionKey &&
+      Boolean(rootTask.metadata.openClawSessionKey)));
+  const derivedRootStatus = gathering ? "running" : rootTask?.status ?? (
     seed.record && (seed.record.observation.runtimeId || seed.record.runner.lastHeartbeatAt)
       ? dispatchRuntimeStatus === "stalled" && seed.record.status !== "stalled" ? "running" : dispatchRuntimeStatus
       : null
@@ -336,7 +343,12 @@ export function buildMissionProjection(context: MissionBuildContext): WorkforceM
   const submittedAt = seed.record?.submittedAt ?? null;
   const createdAt = submittedAt || readTaskTimestamp(rootTask, "createdAt") || toIso(rootTask?.updatedAt);
   const startedAt = seed.record?.runner.startedAt || (rootTask && rootTask.status !== "queued" ? createdAt : null);
-  const completedAt = seed.record?.runner.finishedAt || (state === "completed" ? toIso(rootTask?.updatedAt) : null);
+  const finished = seed.record?.runner.finishedAt ?? null;
+  const completedAt = state === "completed"
+    ? seed.tasks.length > 1
+      ? latestTimestamp(finished, ...seed.tasks.map(task => task.updatedAt))
+      : finished ?? toIso(rootTask?.updatedAt)
+    : state === "failed" || state === "cancelled" ? finished ?? toIso(rootTask?.updatedAt) : null;
   const updatedAt = latestTimestamp(seed.record?.updatedAt, rootTask?.updatedAt, ...seed.tasks.map((task) => task.updatedAt));
   // The runtime output list also contains newer conversation turns. The
   // dispatch integrity check scopes the outcome to the task's original work.
@@ -431,7 +443,9 @@ function buildWorkTree(seed: MissionSeed, snapshot: MissionControlSnapshot, stat
   const sortedTasks = [...seed.tasks].sort((left, right) => (left.updatedAt ?? 0) - (right.updatedAt ?? 0) || left.id.localeCompare(right.id));
   const workItems: WorkforceWorkItem[] = [];
   if (rootTask) {
-    workItems.push(taskToWorkItem(rootTask, snapshot, "primary", null, primaryAgentName));
+    const lead = taskToWorkItem(rootTask, snapshot, "primary", null, primaryAgentName);
+    if (state === "running" && lead.state === "completed") lead.state = "running";
+    workItems.push(lead);
   } else if (seed.record) {
     workItems.push({
       id: `dispatch:${seed.record.id}`,
@@ -632,7 +646,7 @@ function buildDeliverable(
   if (!terminal) return { outcome: "partial", summary, evidence, artifactCount };
   if (!detail) return { outcome: "unverified", summary, evidence, artifactCount };
 
-  const formats = [...new Set(Array.from(goal.matchAll(/(?:\.|\b)(xlsx?|csv|pdf|docx?|pptx?|json|txt|md|html|zip)\b/gi), m => m[1].toLowerCase()))];
+  const formats = [...new Set(Array.from(outputRequestText(goal).matchAll(/(?:\.|\b)(xlsx?|csv|pdf|docx?|pptx?|json|txt|md|html|zip)\b/gi), m => m[1].toLowerCase()))];
   if (/\bexcel\b/i.test(goal) && !formats.some(format => format.startsWith("xls")) &&
       !available.some(file => /\.xlsx?$/i.test(file.path))) formats.push("xlsx");
   if ((missionRequestsFileArtifact(goal) || formats.length || /\b(?:dosya|rapor|belge)(?:sı|yı|u|yi|ler|lar)?\b/iu.test(goal)) && !artifactCount) {
