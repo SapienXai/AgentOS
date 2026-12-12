@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-native-doctor-update-recovery-hardening-certification",
-  "generatedAt": "2026-12-12T19:46:44.673Z",
-  "certifiedCodeHead": "bc1d2462b84d40ba8ca7c4d2b488ea6c50408112",
+  "generatedAt": "2026-12-12T20:28:57.540Z",
+  "certifiedCodeHead": "9d43af46b65f9ce1710c050cd298d6b458682dd2",
   "openClaw": {
     "release": "2026.12.7",
     "source": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
     "gatewayProtocol": 4,
-    "gatewayClient": "2026.12.6",
-    "gatewayProtocolPackage": "2026.12.6",
+    "gatewayClient": "2026.12.7",
+    "gatewayProtocolPackage": "2026.12.7",
     "buildId": "2026.12.7-release-717efdcffbbe-2026-12-09T21-38-30.896Z",
     "packageHash": "8f446b9e5d0bfbc84eda3b0c30edaf2b1006695789806fd69f85112a0ab48935",
     "packageRoot": "[DISPOSABLE_EXACT_PACKAGE]"
@@ -100,23 +100,23 @@
       "productIntegration": "typed-only",
       "authority": "OpenClaw-native",
       "status": "PASS",
-      "result": "busy"
+      "result": "ready"
     },
     "gateway.suspend.status": {
       "scope": "operator.read",
       "params": "{suspensionId}",
       "productIntegration": "typed-only",
       "authority": "OpenClaw-native",
-      "status": "SKIPPED",
-      "result": "No suspension lease was issued by the disposable runtime."
+      "status": "PASS",
+      "result": "native response shape accepted"
     },
     "gateway.suspend.resume": {
       "scope": "operator.admin",
       "params": "{suspensionId}",
       "productIntegration": "typed-only",
       "authority": "OpenClaw-native",
-      "status": "SKIPPED",
-      "result": "No suspension lease was issued by the disposable runtime."
+      "status": "PASS",
+      "result": "native response shape accepted"
     }
   },
   "runtime": {
@@ -238,7 +238,9 @@
     "update.status": 1,
     "gateway.restart.preflight": 1,
     "update.hold": 1,
-    "gateway.suspend.prepare": 1
+    "gateway.suspend.prepare": 1,
+    "gateway.suspend.status": 1,
+    "gateway.suspend.resume": 1
   },
   "cleanup": {
     "status": "complete",
