@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-12T20:26:44.802Z",
+  "generatedAt": "2026-12-12T22:27:05.225Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "main",
-    "codeCommitUnderTest": "9d43af46b65f9ce1710c050cd298d6b458682dd2",
+    "codeCommitUnderTest": "30bf59ef522676f6ab62f5e5ba5b4f771be4defb",
     "evidenceCommit": null,
     "openClawPackageVersion": "2026.12.7",
     "openClawSourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
@@ -172,7 +172,7 @@
     {
       "label": "Owner A",
       "actorIdClassification": "stable-uuid",
-      "actorId": "08780eff-e470-4da5-826c-5d3e9aa16ef5",
+      "actorId": "2f5606b1-12c5-4124-a096-d403f2983eb7",
       "openClawProfileId": null,
       "linkageState": "unlinked",
       "role": "owner"
@@ -180,7 +180,7 @@
     {
       "label": "Member B",
       "actorIdClassification": "stable-uuid",
-      "actorId": "39a65c96-fff9-42d7-bc66-55fc081b9d5b",
+      "actorId": "e399cd75-9bf8-4175-8f82-a8cb115a4866",
       "openClawProfileId": null,
       "linkageState": "unlinked",
       "role": "member"
@@ -221,7 +221,7 @@
         ],
         "grantedScopesKnown": true,
         "deviceId": null,
-        "connectionId": "6e594f0a-de29-4163-97ba-8a3e7a6a34b0",
+        "connectionId": "0f336105-411f-40fd-b379-d01f6156a084",
         "authenticated": true,
         "source": "native-handshake"
       },
@@ -240,7 +240,7 @@
           "id": "gateway-owner"
         },
         "label": "[LOCAL_OWNER]",
-        "avatarUrl": "/api/users/gateway-owner/avatar?v=1797107204929"
+        "avatarUrl": "/api/users/gateway-owner/avatar?v=1797114425276"
       },
       "owner": {
         "actor": {
@@ -251,7 +251,7 @@
             "id": "gateway-owner"
           },
           "label": "[LOCAL_OWNER]",
-          "avatarUrl": "/api/users/gateway-owner/avatar?v=1797107204929"
+          "avatarUrl": "/api/users/gateway-owner/avatar?v=1797114425276"
         }
       },
       "visibility": "shared",

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-2026.12.7-multi-user-identity-collaboration-certification",
-  "generatedAt": "2026-12-12T20:26:52.823Z",
-  "certifiedCodeHead": "9d43af46b65f9ce1710c050cd298d6b458682dd2",
+  "generatedAt": "2026-12-12T22:27:10.643Z",
+  "certifiedCodeHead": "30bf59ef522676f6ab62f5e5ba5b4f771be4defb",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "main",
