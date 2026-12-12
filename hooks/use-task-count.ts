@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { WorkforceMissionListResponse } from "@/lib/agentos/workforce/types";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 
 // Use the same mission projection as Needs you. Raw stalled runs omit approvals
@@ -11,9 +12,9 @@ export function taskRevision(snapshot: MissionControlSnapshot, workspace: string
     .map(task => [task.key, task.status, task.updatedAt, task.updateCount, task.artifactCount, task.warningCount]));
 }
 
-export function useTaskCount(snapshot: MissionControlSnapshot, workspace: string | null, generation: number) {
+export function useTaskSummary(snapshot: MissionControlSnapshot, workspace: string | null, generation: number) {
   const revision = taskRevision(snapshot, workspace);
-  const [last, setLast] = useState<{ workspace: string | null; count: number }>();
+  const [last, setLast] = useState<{ workspace: string | null; summary: WorkforceMissionListResponse["summary"] }>();
   const ready = snapshot.mode === "live";
   useEffect(() => {
     if (!ready) return;
@@ -23,13 +24,13 @@ export function useTaskCount(snapshot: MissionControlSnapshot, workspace: string
       if (workspace) params.set("workspaceId", workspace);
       try {
         const response = await fetch("/api/missions?" + params, { cache: "no-store", signal: controller.signal });
-        const count = response.ok ? (await response.json()).summary?.needsYou : null;
-        if (!controller.signal.aborted) setLast(Number.isSafeInteger(count) ? { workspace, count } : undefined);
+        const summary = response.ok ? (await response.json()).summary : null;
+        if (!controller.signal.aborted) setLast(Number.isSafeInteger(summary?.needsYou) ? { workspace, summary } : undefined);
       } catch {
         if (!controller.signal.aborted) setLast(undefined);
       }
     }, 350);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [ready, revision, workspace, generation]);
-  return ready && last?.workspace === workspace && last.count > 0 ? last.count : undefined;
+  return ready && last?.workspace === workspace ? last.summary : undefined;
 }

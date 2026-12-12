@@ -22,11 +22,12 @@ export function WorkforceMissionsRoute({ initialSnapshot, initial }: { initialSn
 }
 
 function TaskDestination({ initial, context }: { initial: WorkforceMissionListResponse; context: OperationsShellContext }) {
-  const requested = useSearchParams().get("view");
+  const params = useSearchParams();
+  const requested = params.get("view");
   const view: TaskView = requested === "progress" || requested === "needs-you" || requested === "completed" || requested === "scheduled" ? requested : "all";
 
   if (view === "scheduled") {
-    return <><TaskViewNavigation view={view} /><ScheduledTasks scheduled snapshot={context.rootSnapshot}
+    return <><TaskViewNavigation view={view} /><ScheduledTasks key={params.get("job")} initialJob={params.get("job")} scheduled snapshot={context.rootSnapshot}
       activeWorkspaceId={context.activeWorkspaceId} workspaceSelectionReady={context.workspaceSelectionReady} surfaceTheme={context.surfaceTheme} refresh={context.refresh} /></>;
   }
   return <MissionListPage initial={initial} snapshot={context.snapshot} activeWorkspaceId={context.activeWorkspaceId}

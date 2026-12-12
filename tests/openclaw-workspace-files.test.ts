@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, test } from "node:test";
 
 import {
+  appendWorkspaceNote,
   listWorkspaceManagedFiles,
   listWorkspaceManagedFilesForPath,
   listWorkspaceDeliverablePaths,
@@ -289,4 +290,28 @@ test("managed workspace file operations reject a configured remote Gateway befor
   await assert.rejects(listWorkspaceManagedFiles(operation.workspaceId), unavailable);
   await assert.rejects(readWorkspaceManagedFile(operation), unavailable);
   await assert.rejects(writeWorkspaceManagedFile({ ...operation, content: "must stay remote" }), unavailable);
+});
+
+test("shared notes preserve existing content, serialize saves and reject unsafe targets", async () => {
+  const workspace = await createWorkspaceRoot();
+  const file = path.join(workspace, "memory", "decisions.md");
+  const note = { category: "Decision", text: "Launch on Monday" } as const;
+  await mkdir(path.dirname(file));
+  await writeFile(file, "# Existing history");
+  const results = await Promise.all([
+    appendWorkspaceNote(workspace, note),
+    appendWorkspaceNote(workspace, { category: "Preference", text: "Use EUR" }),
+    appendWorkspaceNote(workspace, note)
+  ]);
+  assert.deepEqual(results.map(row => row.added), [true, true, false]);
+  const content = await readFile(file, "utf8");
+  assert.equal(content, "# Existing history\n- **Decision** · Launch on Monday\n- **Preference** · Use EUR\n");
+  await assert.rejects(appendWorkspaceNote(workspace, { ...note, text: " " }));
+  await assert.rejects(appendWorkspaceNote(workspace, { ...note, text: "a".repeat(601) }));
+  await link(file, path.join(workspace, "alias.md"));
+  await assert.rejects(appendWorkspaceNote(workspace, { ...note, text: "No change" }));
+  assert.equal(await readFile(file, "utf8"), content);
+  await rm(file);
+  await symlink(path.join(workspace, "alias.md"), file);
+  await assert.rejects(appendWorkspaceNote(workspace, { ...note, text: "No change" }));
 });

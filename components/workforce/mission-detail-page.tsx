@@ -1,5 +1,7 @@
 "use client";
 
+import { RememberNote } from "./remember-note";
+
 import { canAcceptDelivery } from "@/lib/agentos/workforce/delivery";
 import { Textarea } from "@/components/ui/textarea";
 import { taskAction } from "./task-action";
@@ -400,7 +402,10 @@ function MissionDeliverable({ mission, actionPending, onAccept, onRevise, onPeer
           </ul>
         ) : null}
         {accepted ? (
-          <p className="text-sm text-muted-foreground" role="status">Accepted <TaskDate value={deliverable.review?.reviewedAt ?? null} /></p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-muted-foreground" role="status">Accepted <TaskDate value={deliverable.review?.reviewedAt ?? null} /></p>
+            {mission.workspaceId && <RememberNote key={mission.workspaceId} workspaceId={mission.workspaceId} workspaceName={mission.workspaceName || "this workspace"} />}
+          </div>
         ) : mission.state === "completed" && !canReview ? (
           <p className="text-sm text-muted-foreground">An operator can review this result and request changes.</p>
         ) : mission.state === "completed" && revision !== null ? (

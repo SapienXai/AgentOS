@@ -6,7 +6,7 @@ import { BrainCircuit, Check, Database, Eye, FilePlus2, FileText, Filter, Folder
 import { AgentChatMessageContent } from "@/components/mission-control/agent-chat-message-content";
 import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
 import { WorkspaceContextFilesDialog } from "@/components/mission-control/workspace-context-files-dialog";
-import { CompanyKnowledge, knowledgeTitle } from "@/components/workforce/company-knowledge";
+import { CompanyKnowledge, knowledgeTitle, type KnowledgeGroup } from "@/components/workforce/company-knowledge";
 import { KnowledgeImportDialog } from "@/components/workforce/knowledge-import-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -43,6 +43,7 @@ export function FilesPageContent({
   );
   const workspaceList = JSON.stringify(visibleWorkspaces.map(({ id, name }) => ({ id, name })));
   const [filesByWorkspace, setFilesByWorkspace] = useState<Record<string, WorkspaceManagedFile[]>>({});
+  const [knowledgeGroup, setKnowledgeGroup] = useState<KnowledgeGroup>("documents");
   const [isLoadingFiles, setIsLoadingFiles] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -164,7 +165,8 @@ export function FilesPageContent({
     <>
       {knowledge ? (
         <div className="space-y-5">
-          <CompanyKnowledge key={activeWorkspaceId ?? "all"} files={fileViews} employees={snapshot.agents}
+          <CompanyKnowledge key={activeWorkspaceId ?? "all"} group={knowledgeGroup} setGroup={setKnowledgeGroup}
+            workspaceName={activeWorkspace?.name} files={fileViews} employees={snapshot.agents}
             workspaceId={workspaceSelectionReady ? activeWorkspace?.id ?? null : null} loading={!workspaceSelectionReady || isLoadingFiles} surfaceTheme={surfaceTheme} onOpen={setPreviewFile}
             onManageFiles={() => setWorkspaceFilesOpen(true)} onChanged={() => setFileReloadKey(key => key + 1)}>
             {fileError ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/25 p-4 text-sm">

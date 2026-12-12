@@ -58,6 +58,7 @@ const iconToneStyles: Record<StatusTone, string> = {
 };
 
 export function OperationsTopBar({
+  overview,
   snapshot,
   connectionState,
   surfaceTheme,
@@ -74,6 +75,7 @@ export function OperationsTopBar({
   onToggleTheme: () => void;
   onSnapshotChange?: (snapshot: MissionControlSnapshot) => void;
   compact?: boolean;
+  overview?: ReactNode;
   activeWorkspaceId?: string | null;
   activeWorkspaceName?: string | null;
 }) {
@@ -82,7 +84,8 @@ export function OperationsTopBar({
   return (
     <div className={cn("flex items-center text-xs text-muted-foreground", compact ? "gap-1" : "gap-2")}>
       {!compact && <span className="mr-auto truncate text-sm font-medium text-foreground">{activeWorkspaceName ?? "All workspaces"}</span>}
-      {connectionState === "retrying" ? <span role="status">Reconnecting…</span> : null}
+      {connectionState === "retrying" ? <span role="status" className="max-sm:sr-only">Reconnecting…</span> : null}
+      {overview}
       <RuntimeIssueIndicator
         workforce
         snapshot={snapshot}

@@ -47,7 +47,7 @@ function withRegistryMutation<T>(operation: () => Promise<T>) {
   return result;
 }
 
-export async function getOperationsSnapshot(options: { groupId?: string } = {}): Promise<OperationsSnapshot> {
+export async function getOperationsSnapshot(options: { groupId?: string; summary?: boolean } = {}): Promise<OperationsSnapshot> {
   const [registry, matrix] = await Promise.all([readRegistry(), getOpenClawCapabilityMatrix().catch(() => null)]);
   const cronRead = matrix?.cronRead ?? "unknown";
   const cronWrite = matrix?.operations?.cronWrite?.mode === "gateway-native";
@@ -60,6 +60,12 @@ export async function getOperationsSnapshot(options: { groupId?: string } = {}):
     const [status, rawJobs] = await Promise.all([adapter.getCronStatus(), listOperationJobs(adapter)]);
     const allJobs = rawJobs.map((value) => normalizeOpenClawOperationJob(value, registry.jobs, cronWrite, runHistory));
     const jobs = options.groupId ? groupAutomationJobs(allJobs).find((group) => group.id === options.groupId)?.jobs ?? [] : allJobs;
+    // The overview only needs the last reported state. Avoid one history query per job.
+    if (options.summary) return {
+      generatedAt: new Date().toISOString(), source: "openclaw.cron", jobs,
+      scheduler: { state: "available", enabled: typeof status.enabled === "boolean" ? status.enabled : null, nextWakeAt: null },
+      runs: [], audit: [], notices: []
+    };
     const runs = runHistory
       ? dedupeOperationRuns((await Promise.all(jobs.map(async (job) => normalizeOpenClawOperationRuns(await listCronRuns(adapter, { id: job.id, limit: 50 }), job.id)))).flat())
       : [];

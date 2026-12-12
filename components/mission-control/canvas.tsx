@@ -71,6 +71,9 @@ const CanvasAutomationDetails = dynamic(() => import("@/components/operations/op
   loading: () => <p role="status" className="p-4 text-sm text-muted-foreground">Loading automation…</p>
 });
 
+// Leave the workspace name and counters below the floating controls.
+const workspacePadding = { top: "98px", bottom: "76px", left: "80px", right: "80px" } as const;
+
 function canvasDuration() {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180;
 }
@@ -744,7 +747,7 @@ export function MissionCanvas({
       if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlow, containerRef.current, managerWorkspaceId)) return;
       if (frameEmployee(reactFlow, containerRef.current, mobileEmployeeId)) return;
       reactFlow?.fitView({
-        padding: focusedAgentId ? 0.2 : 0.14,
+        padding: focusedAgentId ? 0.2 : workspacePadding,
         duration: canvasDuration(),
         maxZoom: focusedAgentId ? 1.05 : 0.9
       });
@@ -899,7 +902,7 @@ export function MissionCanvas({
         if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlowRef.current, container, compactManagerWorkspaceId)) return;
         if (managerWorkspaceId && frameDesktopManagerWorkspace(reactFlowRef.current, container, managerWorkspaceId)) return;
         if (frameEmployee(reactFlowRef.current, container, mobileEmployeeId)) return;
-        reactFlowRef.current?.fitView({ padding: 0.14, duration: canvasDuration(), maxZoom: 0.9 });
+        reactFlowRef.current?.fitView({ padding: workspacePadding, duration: canvasDuration(), maxZoom: 0.9 });
       }, 90);
     });
 
@@ -959,7 +962,7 @@ export function MissionCanvas({
     if (compactManagerWorkspaceId && frameCompactWorkspace(reactFlow, containerRef.current, compactManagerWorkspaceId, true)) return;
 
     void reactFlow.fitView({
-      padding: focusedAgentId ? 0.2 : 0.14,
+      padding: focusedAgentId ? 0.2 : workspacePadding,
       duration: canvasDuration(),
       maxZoom: focusedAgentId ? 1.05 : 0.9
     });

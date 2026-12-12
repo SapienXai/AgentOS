@@ -1,6 +1,7 @@
 "use client";
 
-import { useTaskCount } from "@/hooks/use-task-count";
+import { WorkOverview } from "@/components/workforce/work-overview";
+import { useTaskSummary } from "@/hooks/use-task-count";
 
 import { MobileNavigationDrawer } from "@/components/mission-control/mobile-navigation-drawer";
 
@@ -126,7 +127,10 @@ export function OperationsShell({
       ? preferredWorkspaceId
       : resolveDefaultWorkspaceId(initialSnapshot)
   );
-  const taskCount = useTaskCount(snapshot, activeWorkspaceId, attentionRefreshGeneration);
+  const taskSummary = useTaskSummary(snapshot, activeWorkspaceId, attentionRefreshGeneration);
+  const taskCount = taskSummary?.needsYou || undefined;
+  const workOverview = <WorkOverview snapshot={snapshot} workspaceId={activeWorkspaceId}
+    summary={taskSummary} theme={surfaceTheme} generation={attentionRefreshGeneration} disconnected={connectionState === "retrying"} iconOnly />;
   const [sidebarExpandedState, setSidebarExpanded] = useState(false);
   const { isSidebarPinned, setIsSidebarPinned } = useSidebarPinning(true);
   const sidebarExpanded = isSidebarPinned || sidebarExpandedState;
@@ -490,6 +494,7 @@ export function OperationsShell({
               <p className="truncate text-sm font-semibold text-foreground">{activeWorkspace?.name ?? "All workspaces"}</p>
             </div>
             <OperationsTopBar
+              overview={workOverview}
               compact
               snapshot={snapshot}
               connectionState={connectionState}
@@ -505,6 +510,7 @@ export function OperationsShell({
           </div>
           <div className="hidden lg:block">
             <OperationsTopBar
+              overview={workOverview}
               snapshot={snapshot}
               connectionState={connectionState}
               activeWorkspaceId={activeWorkspaceId}

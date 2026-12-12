@@ -1,6 +1,7 @@
 "use client";
 
-import { useTaskCount } from "@/hooks/use-task-count";
+import { WorkOverview } from "@/components/workforce/work-overview";
+import { useTaskSummary } from "@/hooks/use-task-count";
 
 import { MobileNavigationDrawer } from "@/components/mission-control/mobile-navigation-drawer";
 
@@ -635,7 +636,8 @@ export function MissionControlShell({
   });
   const activeChatAgentId =
     isInspectorOpen && activeInspectorTab === "chat" ? selectedNodeId : null;
-  const taskCount = useTaskCount(snapshot, activeWorkspaceId, attentionRefreshGeneration);
+  const taskSummary = useTaskSummary(snapshot, activeWorkspaceId, attentionRefreshGeneration);
+  const taskCount = taskSummary?.needsYou || undefined;
   const uiSnapshot = useMemo(() => {
     const mergedSnapshot = mergeSnapshotWithOptimisticTasks(snapshot, optimisticMissionTasks);
     return applyTaskReviewStateToSnapshot(mergedSnapshot, taskReviewState);
@@ -744,6 +746,11 @@ export function MissionControlShell({
       uiSnapshot.workspaces.find((workspace) => workspace.id === (activeWorkspaceId ?? uiSnapshot.workspaces[0]?.id ?? null)) ??
       null,
     [activeWorkspaceId, uiSnapshot.workspaces]
+  );
+  const overview = (
+    <WorkOverview snapshot={snapshot} summary={taskSummary}
+      workspaceId={activeWorkspaceId} generation={attentionRefreshGeneration}
+      theme={surfaceTheme} disconnected={connectionState === "retrying"} />
   );
   const selectedAgent = selectedNodeId
     ? uiSnapshot.agents.find((agent) => agent.id === selectedNodeId) ?? null
@@ -4902,7 +4909,10 @@ export function MissionControlShell({
               isSidebarOpen ? "lg:left-[316px]" : "lg:left-[80px]"
             )}
           >
-            <MissionControlCanvasTitlePill surfaceTheme={surfaceTheme} />
+            <div className={cn((isInspectorOpen || isSidebarOpen) ? "sr-only" : "max-[1199px]:sr-only")}>
+              <MissionControlCanvasTitlePill surfaceTheme={surfaceTheme} />
+            </div>
+            {!isCompactViewport && !showCanvasStart && !isInspectorOpen && overview}
             {shouldOfferFirstWorkspace && !showCanvasStart && !uninstallRecovery && !isInspectorOpen ? firstWorkspaceAction : null}
           </div>
         </>
@@ -4937,6 +4947,7 @@ export function MissionControlShell({
           ) : (
             <span aria-hidden="true" className="h-11 w-11" />
           )}
+          {isCompactViewport && !isSidebarOpen && !showCanvasStart && overview}
           <button
             type="button"
             aria-label={isInspectorOpen ? "Close inspector" : "Open inspector"}

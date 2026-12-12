@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { constants, type Dirent } from "node:fs";
 import { lstat, mkdir, open, opendir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-policy";
+import { redactSecretText } from "@/lib/security/redaction";
 import { isLoopbackHost } from "@/lib/security/local-operator";
 import path from "node:path";
 
@@ -380,8 +381,7 @@ export async function writeWorkspaceManagedFileForPath(
   }
 
   const key = path.join(workspaceRealPath, file.path);
-  const previous = pendingWrites.get(key) ?? Promise.resolve();
-  const write = previous.catch(() => {}).then(async () => {
+  return queueWorkspaceWrite(key, async () => {
     const parentPath = path.dirname(absolutePath);
     await ensureWorkspaceDirectory(parentPath, workspacePath, workspaceRealPath);
     if (file.exists || revision) {
@@ -394,12 +394,57 @@ export async function writeWorkspaceManagedFileForPath(
     await writeFile(absolutePath, content, "utf8");
     return readWorkspaceManagedFileForPath(workspacePath, file.path);
   });
+}
+
+async function queueWorkspaceWrite<T>(key: string, operation: () => Promise<T>) {
+  const previous = pendingWrites.get(key) ?? Promise.resolve();
+  const write = previous.catch(() => {}).then(operation);
   pendingWrites.set(key, write);
   try {
     return await write;
   } finally {
     if (pendingWrites.get(key) === write) pendingWrites.delete(key);
   }
+}
+
+type MemoryNote = { category: "Decision" | "Preference" | "Project"; text: string };
+
+export async function rememberWorkspaceNote(workspaceId: string, note: MemoryNote) {
+  const workspace = await resolveWorkspace(workspaceId);
+  return appendWorkspaceNote(workspace.path, note);
+}
+
+// Keep the raw file on the server. Editing a redacted browser copy would destroy existing content.
+export async function appendWorkspaceNote(workspacePath: string, note: MemoryNote) {
+  const text = note.text.replace(/\s+/gu, " ").trim();
+  if (!text || text.length > 600 || redactSecretText(text) !== text || /[\p{Cc}\p{Cf}]/u.test(text)) {
+    throw new Error("Use a short, plain text note without credentials.");
+  }
+  const { file, absolutePath, workspaceRealPath } = await resolveWorkspaceManagedFileForPath(workspacePath, "memory/decisions.md");
+  if (!file.editable) throw new Error("Shared memory is not editable.");
+  return queueWorkspaceWrite(path.join(workspaceRealPath, file.path), async () => {
+    await ensureWorkspaceDirectory(path.dirname(absolutePath), workspacePath, workspaceRealPath);
+    const handle = await open(absolutePath, constants.O_RDWR | constants.O_APPEND | constants.O_CREAT |
+      constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > WORKSPACE_MANAGED_FILE_MAX_BYTES) {
+        throw new Error("Check the shared memory file before adding notes.");
+      }
+      await assertExistingFileSafe(absolutePath, workspaceRealPath);
+      const current = await handle.readFile("utf8");
+      const line = "- **" + note.category + "** · " + text;
+      if (current.split(/\r?\n/).includes(line)) return { added: false };
+      const entry = (current && !current.endsWith("\n") ? "\n" : "") + line + "\n";
+      if (stat.size + Buffer.byteLength(entry) > WORKSPACE_MANAGED_FILE_MAX_BYTES) {
+        throw new Error("This note exceeds the shared memory limit.");
+      }
+      await handle.appendFile(entry, "utf8");
+      return { added: true };
+    } finally {
+      await handle.close();
+    }
+  });
 }
 
 export async function listWorkspaceManagedFilesForPath(workspacePath: string) {

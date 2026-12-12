@@ -214,3 +214,96 @@ test("weekly report template only schedules after confirmation and honors save p
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0]).toMatchObject({ action: "create", enabled: false, trigger: { kind: "cron", expression: "0 9 * * 1" } });
 });
+
+test("overview loads on demand, isolates workspace, links decisions and restores focus", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const fixture = new ChannelAcceptanceFixture();
+  await fixture.install(page);
+  const { id: agentId, workspaceId } = fixture.snapshot().agents[0];
+  const request = { id: "question", status: "pending", type: "approval", title: "Review access", worker: { id: agentId }, availableActions: [] };
+  const task = { id: "brief", title: "Launch brief", state: "completed", stateLabel: "Done", workspaceId,
+    activeWorkers: [], primaryAgentName: "Alex", humanControlItems: [] };
+  const missions = [task, { ...task, id: "decision", title: "Approve access", state: "waiting-human", humanControlItems: [request] },
+    { ...task, id: "other", workspaceId: "another", title: "Other workspace" }];
+  let details = 0;
+  await page.route(/\/api\/missions(\?|$)/, route => {
+    const summary = { needsYou: 1, completed: 1 };
+    if (new URL(route.request().url()).searchParams.has("summary")) return route.fulfill({ json: { summary } });
+    details++;
+    return route.fulfill({ json: { summary, missions } });
+  });
+  await page.route(/\/api\/human-control$/, route => route.fulfill({ json: { items: [request] } }));
+  await page.route(/\/api\/operations\?summary=1/, route => route.fulfill({ json: {
+    scheduler: { state: "available" }, jobs: [{ id: "a+b", agentId, name: "Risk check", lastRunStatus: "error" }]
+  } }));
+  await page.goto("/mission-control");
+  const button = page.getByRole("button", { name: /Work overview/ });
+  await expect(button).toBeVisible();
+  expect(details).toBe(0);
+  await button.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Work overview" });
+  await expect(dialog.getByRole("link", { name: /Approve access/ })).toHaveAttribute("href", "/human-control?missionId=decision");
+  await expect(dialog.getByRole("link", { name: /Launch brief/ })).toHaveAttribute("href", "/missions/brief");
+  await expect(dialog.getByText("Review access")).toHaveCount(0);
+  await expect(dialog.getByText("Other workspace")).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: /Risk check/ })).toHaveAttribute("href", "/missions?view=scheduled&job=a%2Bb");
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+});
+
+test("shared memory is explicit, keeps the text on a failed save and scopes the request", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = new ChannelAcceptanceFixture();
+  await fixture.install(page);
+  const writes = [];
+  await page.route("**/api/workspaces/*/files", route => {
+    if (route.request().method() === "PATCH") {
+      writes.push(route.request().postDataJSON());
+      return writes.length === 1 ? route.fulfill({ status: 403, json: { error: "No permission" } }) : route.fulfill({ json: { added: true } });
+    }
+    return route.fulfill({ json: { files: [] } });
+  });
+  await page.goto("/knowledge");
+  await page.getByRole("button", { name: "Memory", exact: true }).click();
+  await page.getByRole("button", { name: "Save to memory" }).click();
+  const note = page.getByLabel("What should the team remember?");
+  await note.fill("Monday review");
+  await page.getByLabel("Type", { exact: true }).selectOption("Preference");
+  expect(writes).toHaveLength(0);
+  const save = page.getByRole("button", { name: "Save shared note" });
+  await save.click();
+  await expect(page.getByText("No permission")).toBeVisible();
+  await expect(note).toHaveValue("Monday review");
+  await save.click();
+  await expect(page.getByText("Saved to shared memory.")).toBeVisible();
+  expect(writes[1]).toEqual({ action: "remember", category: "Preference", text: "Monday review" });
+});
+
+test("risk check requires an explicit employee and defaults to paused weekdays", async ({ page }) => {
+  const fixture = new ChannelAcceptanceFixture();
+  await fixture.install(page);
+  const writes = [];
+  await page.route(/\/api\/operations(\?|$)/, route => {
+    if (route.request().method() === "POST") {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ok: true, jobId: "risks" } });
+    }
+    return route.fulfill({ json: { jobs: [], notices: [], scheduler: { state: "available", enabled: true, mutable: true } } });
+  });
+  await page.goto("/missions?view=scheduled");
+  await page.getByRole("button", { name: "New automation" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Risk check" }).click();
+  await expect(dialog.getByLabel("Frequency")).toHaveValue("weekdays");
+  await expect(dialog.getByLabel("Save paused")).toBeChecked();
+  const submit = dialog.locator('button[type="submit"]');
+  await expect(submit).toBeDisabled();
+  const agentId = fixture.snapshot().agents[0].id;
+  await dialog.getByRole("combobox", { name: "Agent", exact: true }).selectOption(agentId);
+  expect(writes).toHaveLength(0);
+  await submit.click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({ action: "create", enabled: false, agentId, trigger: { expression: "0 9 * * 1-5" } });
+  expect(writes[0].prompt).toContain("Do not modify files");
+});

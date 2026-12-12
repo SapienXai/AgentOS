@@ -28,7 +28,8 @@ const jobFilters = [
   { id: "paused", label: "Paused" }
 ] as const;
 
-export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspaceSelectionReady, surfaceTheme, refresh, scheduled = false, groupId }: {
+export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspaceSelectionReady, surfaceTheme, refresh, scheduled = false, groupId, initialJob = null }: {
+  initialJob?: string | null;
   scheduled?: boolean;
   groupId?: string;
   snapshot: MissionControlSnapshot;
@@ -41,8 +42,8 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<typeof jobFilters[number]["id"]>("all");
-  const [selected, setSelected] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialJob);
+  const [expanded, setExpanded] = useState<string | null>(initialJob);
   const [deleteTarget, setDeleteTarget] = useState<OperationJob | null>(null);
   const [form, setForm] = useState<"new" | OperationJob | null>(null);
   const [busyAction, setBusyAction] = useState<{ jobId: string; action: JobAction } | null>(null);
@@ -81,6 +82,18 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
     });
   }, [activeWorkspaceId, data, snapshot.agents, workspaceSelectionReady]);
   const groups = useMemo(() => groupAutomationJobs(jobs), [jobs]);
+  const deepLink = useRef(initialJob);
+  useEffect(() => {
+    const id = deepLink.current;
+    if (!id || !jobs.some(job => job.id === id)) return;
+    const row = document.getElementById("scheduled-" + id);
+    if (!row) return;
+    deepLink.current = null;
+    const parent = row.closest("details");
+    if (parent) parent.open = true;
+    row.scrollIntoView({ block: "nearest" });
+    row.focus({ preventScroll: true });
+  }, [jobs]);
   const shownGroups = groups.filter(({ jobs }) => jobs.some((job) => {
     if (filter === "enabled") return job.enabled;
     if (filter === "attention") return job.status === "failed" || job.lastRunStatus === "error" || job.health.degraded;
@@ -161,12 +174,12 @@ export function OperationsJobsPageContent({ snapshot, activeWorkspaceId, workspa
             className={cn("min-h-11 rounded-lg px-3 text-sm", filter === id && "ring-1 ring-inset ring-border")} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</Button>)}
         </div> : null}
         {shownGroups.length > 0 ? <div className="space-y-2">{shownGroups.map((group) => {
-          const occurrences = group.jobs.map((job) => <OperationJobRow key={job.id} job={job}
+          const occurrences = group.jobs.map((job) => <div key={job.id} id={"scheduled-" + job.id} tabIndex={-1} className="scroll-mt-20"><OperationJobRow job={job}
             occurrence={group.count > 1} inlineHistory={Boolean(groupId)} runs={(data?.runs ?? []).filter((run) => run.jobId === job.id)} snapshot={snapshot} surfaceTheme={surfaceTheme}
             expanded={expanded === job.id} selected={current?.id === job.id} busyAction={busyAction} onToggle={() => {
               setSelected(job.id);
               setExpanded((value) => value === job.id ? null : job.id);
-            }} onAction={perform} onEdit={edit} onDelete={() => setDeleteTarget(job)} />);
+            }} onAction={perform} onEdit={edit} onDelete={() => setDeleteTarget(job)} /></div>);
           if (groupId) return <div className="space-y-2" key={group.id}>{occurrences}</div>;
           return group.count > 1 ? <details className="group/series rounded-xl border border-border bg-card" key={group.id}>
             <summary className="flex min-h-[76px] cursor-pointer list-none items-center gap-3 rounded-xl p-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring [&::-webkit-details-marker]:hidden sm:px-4">
@@ -430,6 +443,7 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
   const [description, setDescription] = useState(job?.description ?? "");
   const [thinking, setThinking] = useState(job?.thinking ?? "");
   const [paused, setPaused] = useState(schedulerDisabled);
+  const [riskReview, setRiskReview] = useState(false);
   const existing = job?.trigger;
   const preset = existing?.kind === "cron" ? existing.expression.match(/^(\d+) (\d+) \* \* (\*|1-5|1)$/) : null;
   const [frequency, setFrequency] = useState<Frequency>(() => {
@@ -508,12 +522,17 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
           <>
             {!job && !name && !prompt && (
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Report templates">
-                {(["daily", "weekly"] as const).map(period => (
-                  <Button key={period} type="button" variant="secondary" className="min-h-11 flex-1"
+                {(["daily", "weekly", "risks"] as const).map(period => (
+                  <Button key={period} type="button" variant="secondary" className="min-h-11 min-w-[7rem] flex-1"
                     onClick={() => {
                       setName(reportTemplates[period].name);
                       setPrompt(reportTemplates[period].prompt);
-                      setFrequency(period);
+                      setRiskReview(period === "risks");
+                      if (period === "risks") {
+                        setAgentId("");
+                        setPaused(true);
+                      }
+                      setFrequency(period === "risks" ? "weekdays" : period);
                       document.getElementById("schedule-name")?.focus();
                     }}>{reportTemplates[period].name}</Button>
                 ))}
@@ -522,9 +541,14 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name"><Input id="schedule-name" className="min-h-11 text-base sm:text-sm" value={name} maxLength={160} onChange={(event) => setName(event.target.value)} placeholder="Morning workspace brief" required /></Field>
               {!job ? <Field label="Agent"><select value={agentId} onChange={(event) => setAgentId(event.target.value)} className={selectClassName} required>
-                {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                {riskReview && <option value="">Choose an employee</option>}
+                {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}{!activeWorkspaceId ? " · " + (snapshot.workspaces.find(w => w.id === agent.workspaceId)?.name ?? agent.workspaceId) : ""}</option>)}
               </select></Field> : null}
             </div>
+            {riskReview && <p className="text-sm leading-5 text-muted-foreground">
+              This check asks the employee to report risks and suggest next steps. It uses their existing tools and permissions.
+              Review the instructions before enabling runs. Results appear in Scheduled.
+            </p>}
             {canEditInstructions ? <Field label="Instructions"><Textarea value={prompt} maxLength={20_000} onChange={(event) => setPrompt(event.target.value)}
               placeholder="Summarize new project notes and flag open decisions." className="min-h-24 resize-y text-base sm:text-sm" required /></Field> : null}
           </>
@@ -569,7 +593,7 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
         </div>
         <div className="grid shrink-0 grid-cols-2 gap-2 border-t border-border bg-popover px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex sm:justify-end sm:px-6">
           <Button type="button" variant="secondary" className="min-h-11" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button type="submit" className="min-h-11" disabled={saving || (!job && !agents.length)}>
+          <Button type="submit" className="min-h-11" disabled={saving || (!job && !agents.some(agent => agent.id === agentId))}>
             {saving ? <Loader2 className="mr-2 size-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
             {saving ? "Saving…" : job ? "Save changes" : paused ? "Save paused" : "Create automation"}
           </Button>

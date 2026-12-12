@@ -1,5 +1,7 @@
 "use client";
 
+import { RememberNote } from "./remember-note";
+
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, BookOpen, Brain, FileText, Globe2, Link2, Plus, ScrollText, Search, Table2, UsersRound } from "lucide-react";
@@ -25,7 +27,7 @@ const groups = [
   { id: "employees", label: "Employees", icon: UsersRound, description: "Review the sources assigned to each employee and their native memory." },
   { id: "memory", label: "Memory", icon: Brain, description: "Native memory files retained in the workspace." }
 ] as const;
-type Group = typeof groups[number]["id"];
+export type KnowledgeGroup = typeof groups[number]["id"];
 const sourceDate = new Intl.DateTimeFormat("en", { dateStyle: "medium" });
 
 const managedLabels: Record<string, string> = {
@@ -41,7 +43,7 @@ export function knowledgeTitle(file: FileView) {
   return managedLabels[file.relativePath] ?? documentLabel(file.relativePath);
 }
 
-function groupFor(file: FileView): Group | null {
+function groupFor(file: FileView): KnowledgeGroup | null {
   const { relativePath, category } = file;
   if (!file.source?.exists || relativePath.startsWith("agents/")) return null;
   if (relativePath === "docs/brief.md") return "profile";
@@ -52,7 +54,10 @@ function groupFor(file: FileView): Group | null {
   return null;
 }
 
-export function CompanyKnowledge({ files, employees, workspaceId, loading, surfaceTheme, onOpen, onChanged, onManageFiles, children }: {
+export function CompanyKnowledge({ group, setGroup, workspaceName, files, employees, workspaceId, loading, surfaceTheme, onOpen, onChanged, onManageFiles, children }: {
+  group: KnowledgeGroup;
+  setGroup: (group: KnowledgeGroup) => void;
+  workspaceName?: string;
   files: FileView[];
   employees: MissionControlSnapshot["agents"];
   workspaceId: string | null;
@@ -63,7 +68,6 @@ export function CompanyKnowledge({ files, employees, workspaceId, loading, surfa
   onManageFiles: () => void;
   children?: React.ReactNode;
 }) {
-  const [group, setGroup] = useState<Group>("documents");
   const [search, setSearch] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   const [message, setMessage] = useState("");
@@ -123,6 +127,8 @@ export function CompanyKnowledge({ files, employees, workspaceId, loading, surfa
               <h2 id="workforce-knowledge-heading" className="workforce-section-title">{selected.label}</h2>
               <p className="mt-1 text-sm leading-5 text-muted-foreground">{selected.description}</p>
             </div>
+            {group === "memory" && workspaceId && <RememberNote key={workspaceId} workspaceId={workspaceId}
+              workspaceName={workspaceName ?? "this workspace"} onSaved={onChanged} />}
             {group !== "employees" && <label className="relative w-full max-w-[15rem]">
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input value={search} onChange={event => setSearch(event.target.value)} aria-label={"Search " + selected.label.toLowerCase()} placeholder={"Search " + selected.label.toLowerCase()} className="pl-9" />

@@ -79,7 +79,7 @@ export function CanvasTopBar({
               : "border-cyan-300/10 bg-slate-950/45"
           )}
         >
-          <div className="flex items-baseline gap-[3px]">
+          <div className="hidden items-baseline gap-[3px] xl:flex">
             <span
               className={cn(
                 "text-[10px] uppercase tracking-[0.3em]",

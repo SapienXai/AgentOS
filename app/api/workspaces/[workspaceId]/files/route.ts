@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import {
   listWorkspaceManagedFiles,
+  rememberWorkspaceNote,
   readWorkspaceManagedFile,
   writeWorkspaceManagedFile,
   WorkspaceFileConflictError
@@ -14,10 +15,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const fileWriteSchema = z.object({
+  action: z.literal("remember"),
+  category: z.enum(["Decision", "Preference", "Project"]),
+  text: z.string().trim().min(1).max(600)
+}).strict().or(z.object({
   path: z.string().min(1),
   content: z.string(),
   revision: z.string().regex(/^[a-f0-9]{64}$/).optional()
-});
+}));
 
 export async function GET(request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const permission = await requireAgentOsProductPermission(request, "workspace.manage");
@@ -56,6 +61,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ works
   try {
     const { workspaceId } = await context.params;
     const input = fileWriteSchema.parse(await request.json());
+    if ("action" in input) {
+      const outcome = await rememberWorkspaceNote(workspaceId, input);
+      return NextResponse.json(outcome, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const file = await writeWorkspaceManagedFile({
       workspaceId,
       path: input.path,
