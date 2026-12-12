@@ -6,6 +6,7 @@ export type TaskReviewResolution = {
   status: TaskReviewStatus;
   action: string;
   reviewedAt: string;
+  version?: string;
 };
 
 export type TaskReviewStateMap = Record<string, TaskReviewResolution>;

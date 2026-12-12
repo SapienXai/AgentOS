@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { getWorkforceMissionDetail } from "@/lib/agentos/application/workforce-service";
+import { readMissionDispatchRecordById } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
 import { controlRunningTaskSession } from "@/lib/agentos/control-plane";
 import { TaskMessageDeliveryUnknown } from "@/lib/openclaw/application/task-control-service";
 import { writeTaskReview } from "@/lib/agentos/application/task-review-service";
@@ -16,6 +19,7 @@ const controlRequestSchema = z.object({
   action: z.enum(["steer", "inject", "continue", "message"]),
   message: z.string().trim().min(1).max(12000),
   dispatchId: z.string().trim().min(1).optional().nullable(),
+  revisionOf: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   taskSessionOnly: z.boolean().optional(),
   idempotencyKey: z.string().trim().min(1).max(240).optional().nullable()
 });
@@ -74,7 +78,30 @@ export async function POST(
     return NextResponse.json({ error: "The task identity does not match the requested dispatch." }, { status: 409 });
   }
 
+  const input = parseResult.data;
   try {
+    if (input.revisionOf) {
+      if (input.action !== "continue" || !visibleTask.dispatchId || input.dispatchId !== visibleTask.dispatchId || input.message.length > 3000) {
+        return NextResponse.json({ error: "Choose the original task and describe the changes in up to 3,000 characters." }, { status: 400 });
+      }
+      input.taskSessionOnly = true;
+      // A lost response or a second tab must reference the same native turn.
+      input.idempotencyKey = "revision:" + createHash("sha256")
+        .update(JSON.stringify([input.dispatchId, taskId, input.revisionOf, input.message])).digest("hex");
+      const record = await readMissionDispatchRecordById(visibleTask.dispatchId);
+      if (record?.operatorHistory?.some(item => item.kind === "continue" && item.idempotencyKey === input.idempotencyKey)) {
+        return NextResponse.json({ replayed: true }, { headers: { "Cache-Control": "no-store" } });
+      }
+      const mission = await getWorkforceMissionDetail(visibleTask.dispatchId, {
+        snapshot: visibleSnapshot, actorId: authorization.actor.actorId
+      });
+      if (!record || !mission?.availableActions.canRevise || mission.rootTaskId !== taskId ||
+          mission.deliverable?.version !== input.revisionOf || mission.deliverable.review?.status === "accepted") {
+        return NextResponse.json({ error: "Refresh this task. The result changed or its dedicated session is unavailable." }, { status: 409 });
+      }
+    } else if (input.idempotencyKey?.startsWith("revision:")) {
+      return NextResponse.json({ error: "A result version is required." }, { status: 400 });
+    }
     const result = await controlRunningTaskSession(taskId, parseResult.data, {}, authorization.commandOptions);
     let review = null;
     let historyPersistenceWarning: string | null = null;

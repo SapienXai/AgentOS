@@ -8,7 +8,7 @@ import { getHumanControlInbox } from "@/lib/openclaw/application/human-control-i
 import { getMissionControlSnapshot } from "@/lib/openclaw/application/mission-control-service";
 import { getTaskDetail } from "@/lib/openclaw/application/runtime-service";
 import {
-  inspectWorkspaceDeliverable,
+  inspectDeliverableVersion,
   isWorkspaceDeliverablePath,
   listWorkspaceDeliverablePaths,
   MAX_MISSION_DELIVERABLES,
@@ -34,6 +34,7 @@ import type {
   TaskRecord
 } from "@/lib/agentos/contracts";
 import { redactSecretText } from "@/lib/security/redaction";
+import { hasScopedTaskSession, resolveTaskFollowUpContext } from "@/lib/openclaw/domains/task-follow-up";
 import { readTaskReview } from "@/lib/agentos/application/task-review-service";
 import { resolveTaskReviewKey } from "@/lib/agentos/workforce/task-review";
 import {
@@ -136,8 +137,14 @@ export async function getWorkforceMissionDetail(
     detail,
     artifacts
   });
-  if (mission.deliverable && review && Date.parse(review.reviewedAt) >= (rootTask?.updatedAt ?? 0)) {
+  if (mission.deliverable && review && (review.version
+    ? review.version === mission.deliverable.version
+    : Date.parse(review.reviewedAt) >= (rootTask?.updatedAt ?? 0))) {
     mission.deliverable.review = { status: review.status, reviewedAt: review.reviewedAt };
+    if (review.status === "accepted") mission.timeline.push({
+      id: "delivery-accepted", kind: "completed", title: "Result accepted", at: review.reviewedAt,
+      workerLabel: null, detail: null, source: "human"
+    });
   }
   return mission;
 }
@@ -195,18 +202,26 @@ export function buildMissionSeeds(tasks: TaskRecord[], records: MissionDispatchR
     if (owner) owner.tasks.push(task);
   }
 
-  return [...byDispatchId.values()].filter((seed) => !visibleSnapshot || isMissionSeedVisible(seed, visibleSnapshot));
+  const seeds = [...byDispatchId.values()];
+  if (!visibleSnapshot) return seeds;
+  const scope = missionVisibility(visibleSnapshot);
+  return seeds.filter(seed => isMissionSeedVisible(seed, visibleSnapshot, scope));
+}
+
+function missionVisibility(snapshot: MissionControlSnapshot) {
+  return {
+    visibleTaskIds: new Set(snapshot.tasks.map(task => task.id)),
+    visibleWorkspaceIds: new Set(snapshot.workspaces.map(workspace => workspace.id)),
+    visibleAgentIds: new Set(snapshot.agents.map(agent => agent.id)),
+    visibleRuntimeIds: new Set(snapshot.runtimes.map(runtime => runtime.id))
+  };
 }
 
 /** A durable dispatch sidecar is not an authorization source. */
-export function isMissionSeedVisible(seed: MissionSeed, snapshot: MissionControlSnapshot) {
-  const visibleTaskIds = new Set(snapshot.tasks.map((task) => task.id));
-  if (seed.tasks.some((task) => visibleTaskIds.has(task.id))) return true;
+export function isMissionSeedVisible(seed: MissionSeed, snapshot: MissionControlSnapshot, scope = missionVisibility(snapshot)) {
+  const { visibleTaskIds, visibleWorkspaceIds, visibleAgentIds, visibleRuntimeIds } = scope;
+  if (seed.tasks.some(task => visibleTaskIds.has(task.id))) return true;
   if (!seed.record) return false;
-
-  const visibleWorkspaceIds = new Set(snapshot.workspaces.map((workspace) => workspace.id));
-  const visibleAgentIds = new Set(snapshot.agents.map((agent) => agent.id));
-  const visibleRuntimeIds = new Set(snapshot.runtimes.map((runtime) => runtime.id));
   if (seed.record.workspaceId) return visibleWorkspaceIds.has(seed.record.workspaceId);
   return Boolean(
     visibleAgentIds.has(seed.record.agentId) ||
@@ -227,8 +242,7 @@ export function isMissionTask(task: TaskRecord) {
   );
 }
 
-export function buildMissionProjection(context: MissionBuildContext): WorkforceMissionProjection {
-  const { snapshot, seed, humanControlItems, detail } = context;
+function missionState(snapshot: MissionControlSnapshot, seed: MissionSeed, humanControlItems: AttentionItem[]) {
   const rootTask = findRootTask(seed);
   const runtimeStatuses = relatedRuntimes(snapshot.runtimes, seed);
   const dispatchRuntimeStatus = seed.record ? resolveMissionDispatchRuntimeStatus(seed.record, Date.now()) : null;
@@ -259,6 +273,60 @@ export function buildMissionProjection(context: MissionBuildContext): WorkforceM
     authoritativeFailure: Boolean(seed.record?.status === "stalled" || rootTask?.status === "stalled"),
     authoritativeCompletion: Boolean(seed.record?.status === "completed" || rootTask?.status === "completed")
   });
+  return { rootTask, runtimeStatuses, connection, state };
+}
+
+export function summarizeMissionSeeds(
+  snapshot: MissionControlSnapshot, seeds: MissionSeed[], items: AttentionItem[], input: WorkforceMissionServiceInput
+): WorkforceMissionListResponse["summary"] {
+  const counts = { needsYou: 0, running: 0, queued: 0, completed: 0, failed: 0 };
+  for (const seed of seeds) {
+    const { rootTask, state } = missionState(snapshot, seed, missionAttention(seed, items));
+    if (input.state && state !== input.state) continue;
+    if (input.workspaceId && (seed.record?.workspaceId ?? rootTask?.workspaceId) !== input.workspaceId) continue;
+    if (input.agentId && (seed.record?.agentId ?? rootTask?.primaryAgentId) !== input.agentId) continue;
+    if (state === "failed") counts.failed++;
+    if (state === "waiting-human" || state === "blocked" || state === "failed") counts.needsYou++;
+    else if (state === "completed") counts.completed++;
+    else if (state === "queued") counts.queued++;
+    else if (state !== "cancelled") counts.running++;
+  }
+  return counts;
+}
+
+export async function getWorkforceMissionSummary(input: WorkforceMissionServiceInput) {
+  if (input.search?.trim()) return (await getWorkforceMissionList(input)).summary;
+  const snapshot = input.snapshot ?? await getMissionControlSnapshot();
+  const [records, inbox] = await Promise.all([readMissionDispatchRecords(), getHumanControlInbox({ snapshot })]);
+  return summarizeMissionSeeds(snapshot, buildMissionSeeds(snapshot.tasks, records, snapshot), inbox.items, input);
+}
+
+// Ordinary chat replies are never deliverables. A revision must follow the exact
+// operator turn in the dedicated session and end before another user message.
+export function revisionReply(entry: NonNullable<MissionDispatchRecord["operatorHistory"]>[number], detail: TaskDetailRecord) {
+  if (!entry.sessionId || !entry.idempotencyKey?.startsWith("revision:")) return null;
+  const accepted = Date.parse(entry.acceptedAt);
+  if (!Number.isFinite(accepted)) return null;
+  for (const output of detail.outputs) {
+    const run = detail.runs.find(row => row.id === output.runtimeId);
+    if ((output.sessionId ?? run?.sessionId) !== entry.sessionId) continue;
+    let matched = false;
+    for (const item of output.items) {
+      if (item.role === "user") {
+        const timestamp = Date.parse(item.timestamp);
+        matched = item.text.trim() === entry.message.trim() && timestamp >= accepted - 30_000 && timestamp <= accepted + 30_000;
+      } else if (matched && item.role === "assistant" && item.text.trim() &&
+          !item.isError && !item.errorMessage && item.stopReason === "stop") {
+        return { text: item.text.trim(), at: item.timestamp };
+      }
+    }
+  }
+  return null;
+}
+
+export function buildMissionProjection(context: MissionBuildContext): WorkforceMissionProjection {
+  const { snapshot, seed, humanControlItems, detail } = context;
+  const { rootTask, runtimeStatuses, connection, state } = missionState(snapshot, seed, humanControlItems);
   const goal = seed.record?.mission || rootTask?.mission || rootTask?.title || "Give your workforce a goal to get started.";
   const title = deriveMissionTitle(goal);
   const primaryAgentId = seed.record?.agentId ?? rootTask?.primaryAgentId ?? null;
@@ -272,16 +340,34 @@ export function buildMissionProjection(context: MissionBuildContext): WorkforceM
   const updatedAt = latestTimestamp(seed.record?.updatedAt, rootTask?.updatedAt, ...seed.tasks.map((task) => task.updatedAt));
   // The runtime output list also contains newer conversation turns. The
   // dispatch integrity check scopes the outcome to the task's original work.
-  const result = seed.record
+  const revision = seed.record?.operatorHistory?.filter(item => item.kind === "continue" && item.idempotencyKey?.startsWith("revision:")).at(-1);
+  const revised = revision && detail ? revisionReply(revision, detail) : null;
+  const original = seed.record
     ? detail?.integrity.finalResponseText?.trim() || resolveMissionDispatchResultText(seed.record)
     : detail?.outputs.find((output) => output.finalText?.trim())?.finalText?.trim() || null;
+  const result = revision ? revised?.text ?? null : original;
   const error = seed.record?.error ? redactSecretText(seed.record.error) : rootTask?.status === "stalled" ? redactSecretText(rootTask.subtitle) : null;
   const workTree = buildWorkTree(seed, snapshot, state, primaryAgentName);
-  const timeline = buildTimeline({ context, state, title, primaryAgentName, workTree, createdAt, startedAt, completedAt, result });
+  const timeline = buildTimeline({ context, state, title, primaryAgentName, workTree, createdAt, startedAt, completedAt, result: original });
   const artifacts = context.artifacts ?? [];
   const expectedOutcome = seed.record?.expectedOutcome ?? null;
   const acceptanceCriteria = seed.record?.acceptanceCriteria ?? null;
   const deliverable = buildDeliverable(state, [goal, expectedOutcome, acceptanceCriteria].filter(Boolean).join("\n"), result, detail, artifacts);
+  if (deliverable && revision && !revised && state === "completed") {
+    deliverable.outcome = "unverified";
+    deliverable.awaitingRevision = true;
+    deliverable.evidence.push("A revision was requested. The updated reply has not been confirmed yet.");
+  } else if (deliverable && detail && state === "completed") {
+    if (acceptanceCriteria && deliverable.outcome === "delivered") {
+      deliverable.outcome = "needs-review";
+      deliverable.evidence.push("Check the acceptance criteria against the result before accepting.");
+    }
+    deliverable.version = createHash("sha256").update(JSON.stringify([
+      seed.id, rootTask?.id, seed.record?.operatorHistory?.filter(entry => entry.kind === "continue").at(-1)?.id,
+      deliverable.summary, deliverable.outcome, deliverable.evidence, expectedOutcome, acceptanceCriteria,
+      artifacts.map(file => [file.id, file.version]).sort()
+    ])).digest("hex");
+  }
   const runtime = buildRuntimeReference(seed, detail, runtimeStatuses);
 
   return {
@@ -291,7 +377,7 @@ export function buildMissionProjection(context: MissionBuildContext): WorkforceM
     expectedOutcome: expectedOutcome ? redactSecretText(expectedOutcome) : null,
     acceptanceCriteria: acceptanceCriteria ? redactSecretText(acceptanceCriteria) : null,
     state,
-    stateLabel: workforceMissionStateLabel(state),
+    stateLabel: deliverable?.awaitingRevision && detail ? "Revision pending" : workforceMissionStateLabel(state),
     workspaceId,
     workspaceName,
     createdAt,
@@ -305,7 +391,7 @@ export function buildMissionProjection(context: MissionBuildContext): WorkforceM
     primaryAgentName,
     dispatchId: seed.record?.id ?? rootTask?.dispatchId ?? null,
     rootTaskId: rootTask?.id ?? null,
-    summary: result ? redactSecretText(result) : seed.record ? redactSecretText(resolveMissionDispatchCompletionDetail(seed.record) ?? "") || null : rootTask?.subtitle || null,
+    summary: result ? redactSecretText(result) : revision ? null : seed.record ? redactSecretText(resolveMissionDispatchCompletionDetail(seed.record) ?? "") || null : rootTask?.subtitle || null,
     result: result ? redactSecretText(result) : null,
     error,
     connection,
@@ -316,7 +402,9 @@ export function buildMissionProjection(context: MissionBuildContext): WorkforceM
     artifacts,
     deliverable,
     runtime,
+    admission: seed.record?.admissionState ?? null,
     availableActions: {
+      canRevise: Boolean(seed.record && rootTask?.dispatchId && state === "completed" && hasScopedTaskSession(resolveTaskFollowUpContext(rootTask))),
       canCancel: ["queued", "starting", "running", "waiting-human", "waiting-worker", "blocked", "reconnecting"].includes(state) && Boolean(rootTask || seed.record),
       canResume: Boolean(rootTask?.metadata.continuationAvailable === true) && ["failed", "blocked"].includes(state),
       canOpenRuntime: runtime.taskIds.length > 0 || runtime.runtimeIds.length > 0 || runtime.sessionIds.length > 0
@@ -456,6 +544,14 @@ function buildTimeline(input: {
       events.push(feedEventToTimeline(event));
     }
   }
+  for (const entry of context.seed.record?.operatorHistory ?? []) {
+    if (entry.kind !== "continue" || !entry.idempotencyKey?.startsWith("revision:")) continue;
+    const reply = context.detail && revisionReply(entry, context.detail);
+    if (reply) events.push({ id: entry.id + "-result", at: reply.at, kind: "completed", title: "Updated result",
+      detail: redactSecretText(reply.text).slice(0, 500), workerLabel: primaryAgentName, source: "openclaw" });
+    events.push({ id: entry.id, at: entry.acceptedAt, kind: "resumed", title: "Changes requested",
+      detail: redactSecretText(entry.message).slice(0, 500), workerLabel: primaryAgentName, source: "human" });
+  }
   return events.sort((left, right) => Date.parse(left.at) - Date.parse(right.at) || left.id.localeCompare(right.id));
 }
 
@@ -485,7 +581,8 @@ export async function loadMissionArtifacts(workspacePath: string, detail: TaskDe
   }
 
   return Promise.all([...files].map(async ([relative, origin]) => {
-    const bytes = await inspectWorkspaceDeliverable(workspacePath, relative);
+    const file = await inspectDeliverableVersion(workspacePath, relative);
+    const bytes = file?.size ?? null;
     return {
       id: createHash("sha256").update(missionId).update("\0").update(relative).digest("hex").slice(0, 24),
       path: relative,
@@ -495,6 +592,7 @@ export async function loadMissionArtifacts(workspacePath: string, detail: TaskDe
       taskId: detail.task.id,
       runtimeId: origin.runtimeId,
       availability: bytes === null ? "unavailable" : "available",
+      version: file?.version,
       bytes
     };
   }));
@@ -516,7 +614,8 @@ function buildDeliverable(
   detail: TaskDetailRecord | null,
   artifacts: WorkforceArtifact[]
 ): WorkforceDeliverable | null {
-  const artifactCount = artifacts.filter((artifact) => artifact.availability === "available").length;
+  const available = artifacts.filter(file => file.availability === "available" && file.bytes !== 0);
+  const artifactCount = available.length;
   const summary = result ? redactSecretText(result) : null;
   const evidence = (detail?.integrity.issues ?? []).map((issue) => redactSecretText(issue.title));
   const hasOutput = Boolean(summary || artifactCount);
@@ -526,18 +625,27 @@ function buildDeliverable(
   if (artifacts.some((artifact) => artifact.availability === "unavailable")) {
     evidence.push("Some reported files are missing or unavailable.");
   }
+  if (artifacts.some(file => file.bytes === 0)) evidence.push("An output file is empty.");
   if (state === "failed" || state === "cancelled") {
     return { outcome: hasOutput ? "partial" : "failed", summary, evidence, artifactCount };
   }
   if (!terminal) return { outcome: "partial", summary, evidence, artifactCount };
   if (!detail) return { outcome: "unverified", summary, evidence, artifactCount };
 
-  if (missionRequestsFileArtifact(goal) && !artifactCount) {
+  const formats = [...new Set(Array.from(goal.matchAll(/(?:\.|\b)(xlsx?|csv|pdf|docx?|pptx?|json|txt|md|html|zip)\b/gi), m => m[1].toLowerCase()))];
+  if (/\bexcel\b/i.test(goal) && !formats.some(format => format.startsWith("xls")) &&
+      !available.some(file => /\.xlsx?$/i.test(file.path))) formats.push("xlsx");
+  if ((missionRequestsFileArtifact(goal) || formats.length || /\b(?:dosya|rapor|belge)(?:sı|yı|u|yi|ler|lar)?\b/iu.test(goal)) && !artifactCount) {
     evidence.push("No accessible file was verified for the requested deliverable.");
     return { outcome: hasOutput ? "partial" : "unverified", summary, evidence, artifactCount };
   }
+  const missing = formats.filter(format => !available.some(file => file.path.toLowerCase().endsWith("." + format)));
+  if (missing.length) {
+    evidence.push("Could not verify the requested format: " + missing.join(", ").toUpperCase() + ".");
+    return { outcome: "partial", summary, evidence, artifactCount };
+  }
   if (!hasOutput) return { outcome: "unverified", summary, evidence, artifactCount };
-  if (evidence.length > 0 || /^(?:send|email|publish|submit|delete|deploy|book|purchase|buy)\b/i.test(goal.trim())) {
+  if (evidence.length > 0 || /(?:^|\s)(?:gönder|yayımla|yayınla|satın al|sil|rezervasyon yap)(?:[.!?,\s]|$)/iu.test(goal) || /^(?:send|email|publish|submit|delete|deploy|book|purchase|buy)\b/i.test(goal.trim())) {
     return { outcome: "needs-review", summary, evidence, artifactCount };
   }
   return { outcome: "delivered", summary, evidence, artifactCount };

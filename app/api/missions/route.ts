@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { getWorkforceMissionList } from "@/lib/agentos/application/workforce-service";
+import { getWorkforceMissionList, getWorkforceMissionSummary } from "@/lib/agentos/application/workforce-service";
 import { requireAgentOsProductPermission } from "@/lib/security/agentos-product-authorization";
 import { redactErrorMessage, redactSecrets } from "@/lib/security/redaction";
 
@@ -29,8 +29,9 @@ export async function GET(request: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid mission filters." }, { status: 400 });
 
   try {
-    const result = await getWorkforceMissionList(parsed.data);
-    const payload = url.searchParams.get("summary") === "1" ? { summary: result.summary } : result;
+    const payload = url.searchParams.get("summary") === "1"
+      ? { summary: await getWorkforceMissionSummary(parsed.data) }
+      : await getWorkforceMissionList(parsed.data);
     return NextResponse.json(redactSecrets(payload), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json(

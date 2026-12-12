@@ -20,6 +20,7 @@ export async function writeTaskReview(input: {
   status: TaskReviewStatus;
   action: string;
   reviewedAt?: string;
+  version?: string;
 }): Promise<TaskReviewResolution> {
   const resolution: StoredTaskReview = {
     actorId: input.actorId,
@@ -27,6 +28,7 @@ export async function writeTaskReview(input: {
     taskKey: input.taskKey,
     status: input.status,
     action: input.action.trim().slice(0, 512),
+    ...(input.version && { version: input.version }),
     reviewedAt: input.reviewedAt ?? new Date().toISOString()
   };
   const filePath = reviewRecordPath(input.actorId, input.taskKey);
@@ -77,6 +79,7 @@ function omitActor(record: StoredTaskReview): TaskReviewResolution {
     taskKey: record.taskKey,
     status: record.status,
     action: record.action,
+    ...(record.version && { version: record.version }),
     reviewedAt: record.reviewedAt
   };
 }

@@ -3,7 +3,9 @@ import { test } from "node:test";
 
 import {
   buildMissionProjection,
-  buildMissionSeeds
+  buildMissionSeeds,
+  summarizeMissionSeeds,
+  revisionReply
 } from "@/lib/agentos/application/workforce-service";
 import type { MissionControlSnapshot, RuntimeRecord, TaskDetailRecord, TaskRecord } from "@/lib/agentos/contracts";
 import type { MissionDispatchRecord } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
@@ -205,4 +207,47 @@ test("a follow-up reply does not become the completed mission's result", () => {
   assert.equal(projection.state, "completed");
   assert.equal(projection.result, original);
   assert.equal(projection.deliverable?.summary, original);
+});
+
+test("summary counts only visible missions and preserves workspace and terminal state semantics", () => {
+  const current = snapshot(["completed", "running", "stalled", "cancelled", "queued"].map((status, i) =>
+    task({ id: String(i), status: status as TaskRecord["status"], mission: "A visible task", workspaceId: i === 3 ? "other" : "workspace-visible" })));
+  const seeds = buildMissionSeeds(current.tasks, [dispatch({ workspaceId: "hidden" })], current);
+  const summary = summarizeMissionSeeds(current, seeds, [], { workspaceId: "workspace-visible" });
+  assert.equal(summary.completed, 1);
+  assert.equal(summary.failed, 1);
+  assert.equal(summary.needsYou, 1);
+  assert.equal(summary.running + summary.queued, 2);
+  assert.equal(summarizeMissionSeeds(current, seeds, [], { workspaceId: "hidden" }).running, 0);
+});
+
+test("a revision only uses the answer to the matching operator turn in its task session", () => {
+  const entry = { kind: "continue", idempotencyKey: "revision:key", sessionId: "s1", message: "Fix the date",
+    acceptedAt: "2026-12-12T10:00:00Z" } as NonNullable<MissionDispatchRecord["operatorHistory"]>[number];
+  const user = { role: "user", text: "Fix the date", timestamp: entry.acceptedAt };
+  const answer = { role: "assistant", text: "Fixed", stopReason: "stop", timestamp: "2026-12-12T10:00:01Z" };
+  const resolve = (items: unknown[], sessionId = "s1") => revisionReply(entry, {
+    runs: [], outputs: [{ sessionId, items }]
+  } as unknown as TaskDetailRecord);
+  assert.equal(resolve([user, answer])?.text, "Fixed");
+  assert.equal(resolve([user, answer], "another"), null);
+  assert.equal(resolve([user, { ...user, text: "Unrelated" }, answer]), null);
+  assert.equal(resolve([user, { ...answer, isError: true }]), null);
+  assert.equal(resolve([{ ...user, timestamp: "2026-12-11T10:00:00Z" }, answer]), null);
+});
+
+test("empty and wrong-format files cannot satisfy a requested deliverable", async () => {
+  const { canAcceptDelivery } = await import("@/lib/agentos/workforce/delivery");
+  const root = task({ id: "root", status: "completed", dispatchId: "dispatch-1" });
+  const current = snapshot([root]);
+  const [seed] = buildMissionSeeds(current.tasks, [dispatch({ status: "completed", expectedOutcome: "Provide an XLSX" })], current);
+  const check = (path: string, bytes: number) => buildMissionProjection({
+    snapshot: current, seed, humanControlItems: [],
+    detail: { task: root, runs: [], outputs: [], liveFeed: [], integrity: { finalResponseText: "Done", issues: [] } } as unknown as TaskDetailRecord,
+    artifacts: [{ id: "file", path, displayPath: path, bytes, category: "file", availability: "available",
+      source: "workspace-output", taskId: root.id, runtimeId: null }]
+  });
+  assert.equal(canAcceptDelivery(check("result.xlsx", 0)), false);
+  assert.equal(canAcceptDelivery(check("result.csv", 10)), false);
+  assert.equal(canAcceptDelivery(check("result.xlsx", 10)), true);
 });

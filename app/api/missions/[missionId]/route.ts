@@ -1,3 +1,4 @@
+import { scopeMissionActions } from "@/lib/agentos/application/mission-permissions";
 import { NextResponse } from "next/server";
 
 import { downloadWorkforceMissionArtifact, getWorkforceMissionDetail } from "@/lib/agentos/application/workforce-service";
@@ -39,7 +40,7 @@ export async function GET(
     }
     const mission = await getWorkforceMissionDetail(missionId, { actorId: permission.actor.actorId });
     if (!mission) return NextResponse.json({ error: "Mission was not found." }, { status: 404 });
-    return NextResponse.json(redactSecrets(mission), { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(redactSecrets(scopeMissionActions(mission, permission.actor)), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json(
       { error: redactErrorMessage(error, "Mission details are temporarily unavailable.") },

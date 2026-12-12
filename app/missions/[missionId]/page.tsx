@@ -1,3 +1,4 @@
+import { scopeMissionActions } from "@/lib/agentos/application/mission-permissions";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 
@@ -19,5 +20,5 @@ export default async function MissionDetailRoute({ params }: { params: Promise<{
   const mission = await getWorkforceMissionDetail(missionId, { snapshot, actorId: actor?.actorId });
   if (!mission) notFound();
 
-  return <WorkforceMissionDetailRoute initialSnapshot={snapshot} initial={mission} />;
+  return <WorkforceMissionDetailRoute initialSnapshot={snapshot} initial={scopeMissionActions(mission, actor)} />;
 }

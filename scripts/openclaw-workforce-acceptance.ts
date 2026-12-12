@@ -571,8 +571,17 @@ async function main() {
     const postRestartHistory = await readHistory(client, sessionKey, 1);
     assert.ok(postRestartHistory.some((message) => message.includes("AGENTOS_FIXTURE_FIRST_REPLY")));
     evidence.checks["gateway-reconnect"] = { status: "PASS", evidence: ["APPLICATION_PATH", LIVE_EVIDENCE_CLASS], detail: "The product-path Mission retained the same exact session key and history across disposable Gateway restart." };
-    const rebuiltSnapshot = await getMissionControlSnapshot({ force: true });
-    const rebuiltDetail = await getWorkforceMissionDetail(productMission.dispatchId, { snapshot: rebuiltSnapshot });
+    // The operator socket can recover before the control-plane snapshot is hydrated.
+    // Only wait for visibility. A wrong terminal state or result must still fail.
+    const recoveryStarted = Date.now();
+    let rebuiltDetail: Awaited<ReturnType<typeof getWorkforceMissionDetail>> = null;
+    do {
+      const rebuiltSnapshot = await getMissionControlSnapshot({ force: true });
+      rebuiltDetail = await getWorkforceMissionDetail(productMission.dispatchId, { snapshot: rebuiltSnapshot });
+      if (rebuiltDetail) break;
+      await wait(400);
+    } while (Date.now() - recoveryStarted < TIMEOUT_MS);
+    assert.ok(rebuiltDetail, "The original dispatch was not visible after Gateway restart.");
     assert.equal(rebuiltDetail?.state, "completed");
     assert.equal(rebuiltDetail?.result, finalResult);
     evidence.checks["agentos-restart-projection"] = { status: "PASS", evidence: ["APPLICATION_PATH", LIVE_EVIDENCE_CLASS], detail: "Workforce projection rebuilt from the persisted product-path dispatch and native session after Gateway restart." };
@@ -797,7 +806,10 @@ async function waitForDispatchTerminal(
 
   while (Date.now() < deadline) {
     record = await readMissionDispatchRecordById(dispatchId);
-    if (record && ["completed", "stalled", "cancelled"].includes(record.status)) {
+    // All three fixture tasks promise a final answer. The Gateway terminal event
+    // may arrive before the transcript result has been reconciled into the dispatch.
+    if (record && (["stalled", "cancelled"].includes(record.status) ||
+        (record.status === "completed" && resolveMissionDispatchResultText(record)))) {
       return record;
     }
     await refreshProjection();

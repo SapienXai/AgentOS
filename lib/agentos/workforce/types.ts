@@ -69,6 +69,7 @@ export type WorkforceArtifact = RuntimeCreatedFile & {
   runtimeId: string | null;
   availability: "available" | "unavailable";
   bytes: number | null;
+  version?: string;
 };
 
 export type WorkforceDeliverable = {
@@ -76,10 +77,15 @@ export type WorkforceDeliverable = {
   summary: string | null;
   evidence: string[];
   artifactCount: number;
+  awaitingRevision?: boolean;
+  version?: string;
   review?: Pick<TaskReviewResolution, "status" | "reviewedAt">;
 };
 
 export type WorkforceMissionActions = {
+  canRevise?: boolean;
+  canReview?: boolean;
+  canDownload?: boolean;
   canCancel: boolean;
   canResume: boolean;
   canOpenRuntime: boolean;
@@ -117,6 +123,7 @@ export type WorkforceMissionProjection = {
   artifacts: WorkforceArtifact[];
   deliverable: WorkforceDeliverable | null;
   runtime: WorkforceRuntimeReference;
+  admission?: "preparing" | "session-created" | "accepted" | "unknown" | "rejected" | null;
   availableActions: WorkforceMissionActions;
 };
 

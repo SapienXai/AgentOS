@@ -50,6 +50,7 @@ export function MissionListPage({
   const revision = taskRevision(snapshot, activeWorkspaceId);
 
   useEffect(() => {
+    if (connectionState === "retrying") return;
     const controller = new AbortController();
     const params = new URLSearchParams();
     if (activeWorkspaceId) params.set("workspaceId", activeWorkspaceId);
@@ -72,7 +73,7 @@ export function MissionListPage({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [activeWorkspaceId, attentionRefreshGeneration, search, revision, retry]);
+  }, [activeWorkspaceId, attentionRefreshGeneration, search, revision, retry, connectionState]);
 
   const sections = useMemo(() => {
     const needsYou = payload.missions.filter((mission) => ["waiting-human", "blocked", "failed"].includes(mission.state));

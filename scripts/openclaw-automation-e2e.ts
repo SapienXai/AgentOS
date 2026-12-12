@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import { readAdvertisedGatewayMethods } from "@/lib/openclaw/client/native-ws-gateway-protocol";
 import { createOfficialBackedOpenClawGatewayClient } from "@/lib/openclaw/client/official-gateway-factory";
 import { createDisposableOpenClawEnvironment } from "@/scripts/lib/disposable-openclaw-env";
 import { createOpenClawRuntimeProviderFixture } from "@/scripts/openclaw-runtime-provider-fixture";
@@ -98,6 +99,7 @@ async function main() {
       duplicateDeclarationKey: "PENDING", restartContinuity: "PENDING", failureRecovery: "PENDING"
     },
     taskIntegration: {
+      taskListRequest: "not-requested",
       taskIds: [] as string[],
       taskGetChecks: [] as Array<Record<string, unknown>>,
       taskCancelChecks: [] as Array<Record<string, unknown>>,
@@ -249,7 +251,7 @@ async function main() {
   console.log(`Evidence: ${OUTPUT_PATH}`);
 }
 
-async function runAndObserve(client: OfficialBackedGatewayClient, jobId: string, evidence: { runChecks: Array<Record<string, unknown>>; taskIntegration: { taskIds: string[]; taskGetChecks: Array<Record<string, unknown>>; taskCancelChecks: Array<Record<string, unknown>>; noTaskIdFabricated: boolean } }) {
+async function runAndObserve(client: OfficialBackedGatewayClient, jobId: string, evidence: { runChecks: Array<Record<string, unknown>>; taskIntegration: { taskListRequest: string; taskIds: string[]; taskGetChecks: Array<Record<string, unknown>>; taskCancelChecks: Array<Record<string, unknown>>; noTaskIdFabricated: boolean } }) {
   const enqueue = await client.runCronJob({ id: jobId, mode: "force" }, { timeoutMs: REQUEST_TIMEOUT_MS });
   assert.equal(enqueue.ok, true);
   const runId = string(enqueue.runId);
@@ -271,6 +273,13 @@ async function runAndObserve(client: OfficialBackedGatewayClient, jobId: string,
   evidence.runChecks.push({ runId, status: terminal.status, completionStatus: terminal.completionStatus ?? null, sessionKeyPresent: Boolean(sessionKey), sessionIdPresent: Boolean(sessionId), exactRunFilter: true });
   assert.ok(sessionKey || sessionId, "cron.runs must expose an exact session identity when the run creates one");
   if (sessionKey) {
+    const methods = readAdvertisedGatewayMethods(await client.probeNativeHandshake({ timeoutMs: REQUEST_TIMEOUT_MS }));
+    if (methods.length && !methods.includes("tasks.list")) {
+      // Cron runs still require exact run and session evidence. The task ledger is optional.
+      evidence.taskIntegration.taskListRequest = "UNSUPPORTED-optional-native-method";
+      return { runId, sessionKey, sessionId, status: terminal.status };
+    }
+    evidence.taskIntegration.taskListRequest = "advertised";
     const tasks = await client.listTasks({ sessionKey }, { timeoutMs: REQUEST_TIMEOUT_MS });
     const taskValues = Array.isArray(tasks.tasks) ? tasks.tasks : [];
     for (const value of taskValues) {

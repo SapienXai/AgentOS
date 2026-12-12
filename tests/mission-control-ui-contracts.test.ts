@@ -51,3 +51,35 @@ test("the dashboard replays server data during navigation and drops it on sessio
     else Reflect.deleteProperty(globalThis, "EventSource");
   }
 });
+
+test("an inconsistent delta reconnects once and the replacement stream must send a full snapshot", async () => {
+  const instances: FakeStream[] = [];
+  class FakeStream extends EventTarget {
+    closed = false;
+    constructor() { super(); instances.push(this); }
+    close() { this.closed = true; }
+  }
+  const old = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+  Object.defineProperty(globalThis, "EventSource", { configurable: true, value: FakeStream });
+  const stream = createDashboardStream();
+  const events: string[] = [];
+  try {
+    stream.subscribe({ snapshot: (value, resync) => events.push(String(value.revision) + ":" + resync),
+      attention() {}, status() {}, connection: state => events.push(state) });
+    const send = (index: number, type: string, data: unknown) =>
+      instances[index].dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) }));
+    send(0, "snapshot", { revision: 12, generatedAt: "before" });
+    send(0, "snapshot-delta", { baseRevision: 99, baseGeneratedAt: "lost" });
+    assert.equal(instances[0].closed, true);
+    await new Promise(resolve => setTimeout(resolve, 575));
+    assert.equal(instances.length, 2);
+    send(1, "ready", {});
+    assert.equal(events.at(-1), "retrying");
+    send(1, "snapshot", { revision: 1, generatedAt: "after" });
+    assert.equal(events.at(-1), "1:true");
+  } finally {
+    stream.close();
+    if (old) Object.defineProperty(globalThis, "EventSource", old);
+    else Reflect.deleteProperty(globalThis, "EventSource");
+  }
+});

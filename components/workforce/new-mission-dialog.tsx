@@ -37,6 +37,7 @@ function TaskForm({ onOpenChange, snapshot, activeWorkspaceId, onSubmitted, init
   });
   const { goal, expectedOutcome, acceptanceCriteria, agentId } = draft;
   const request = useRef(draft.request);
+  const sending = useRef(false);
   function update(patch: Partial<TaskDraft>) {
     const next = { ...draft, request: request.current, ...patch };
     drafts.set(draftKey, next);
@@ -68,7 +69,7 @@ function TaskForm({ onOpenChange, snapshot, activeWorkspaceId, onSubmitted, init
       setError("Choose an employee for this task.");
       return;
     }
-    if (submitting || blocked) return;
+    if (submitting || sending.current || blocked) return;
     const workspaceId = activeWorkspaceId ?? eligibleAgents.find((agent) => agent.id === assignee)?.workspaceId;
     const intent = { mission, executionMode: mode, agentId: assignee, workspaceId, expectedOutcome: expectedOutcome.trim(), acceptanceCriteria: acceptanceCriteria.trim() };
     const signature = JSON.stringify(intent);
@@ -77,11 +78,12 @@ function TaskForm({ onOpenChange, snapshot, activeWorkspaceId, onSubmitted, init
     }
     drafts.set(draftKey, { ...draft, request: request.current });
     const requestId = request.current.id;
+    sending.current = true;
     setSubmitting(true);
     setError(null);
     try {
       let response: Response;
-      let result: { dispatchId?: string; error?: string };
+      let result: { dispatchId?: string; error?: string } = {};
       try {
         response = await fetch("/api/mission", {
           method: "POST",
@@ -89,11 +91,12 @@ function TaskForm({ onOpenChange, snapshot, activeWorkspaceId, onSubmitted, init
           body: JSON.stringify({ ...intent, requestId })
         });
         result = await response.json();
+        if (response.status >= 500) throw new Error("Unconfirmed task admission");
       } catch {
         // A lost reply does not mean the runtime rejected the task.
         setReconciling(true);
         response = await fetch("/api/mission?requestId=" + encodeURIComponent(requestId), { cache: "no-store" });
-        if (!response.ok) throw new Error("Task status is unconfirmed. Retry with the same draft to avoid duplicate work.");
+        if (!response.ok) throw new Error([result.error, "Task status is unconfirmed. Retry with the same draft to avoid duplicate work."].filter(Boolean).join(" "));
         result = await response.json();
       }
       if (!response.ok || result.error) throw new Error(result.error || "Task could not be started.");
@@ -106,6 +109,7 @@ function TaskForm({ onOpenChange, snapshot, activeWorkspaceId, onSubmitted, init
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Task could not be started.");
     } finally {
+      sending.current = false;
       setSubmitting(false);
       setReconciling(false);
     }

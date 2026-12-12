@@ -97,8 +97,15 @@ async function resolveWorkspaceDeliverable(workspacePath: string, relativePath: 
 }
 
 export async function inspectWorkspaceDeliverable(workspacePath: string, relativePath: string) {
+  return (await inspectDeliverableVersion(workspacePath, relativePath))?.size ?? null;
+}
+
+export async function inspectDeliverableVersion(workspacePath: string, relativePath: string) {
   try {
-    return (await resolveWorkspaceDeliverable(workspacePath, relativePath))?.stat.size ?? null;
+    const stat = (await resolveWorkspaceDeliverable(workspacePath, relativePath))?.stat;
+    if (!stat) return null;
+    const version = createHash("sha256").update(JSON.stringify([stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs])).digest("hex");
+    return { size: stat.size, version };
   } catch {
     return null;
   }

@@ -82,7 +82,7 @@ export function isNewerSnapshot(nextSnapshot: ControlPlaneSnapshot, currentSnaps
 // One stream per authenticated layout. Only the server's data is replayed,
 // never an individual page's optimistic edits. The API streams all workspaces.
 type StreamListener = {
-  snapshot: (value: ControlPlaneSnapshot) => void;
+  snapshot: (value: ControlPlaneSnapshot, resync?: boolean) => void;
   status: (event: MessageEvent) => void;
   attention: (event: MessageEvent) => void;
   connection: (state: ConnectionState) => void;
@@ -95,9 +95,30 @@ export function createDashboardStream() {
   let connection: ConnectionState = "connecting";
   const listeners = new Set<StreamListener>();
   let timeout: ReturnType<typeof setTimeout> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let backoff = 500;
+  let resync = false;
+
+  function recover() {
+    if (retry || !listeners.size) return;
+    source?.close();
+    source = undefined;
+    resync = true;
+    connection = "retrying";
+    listeners.forEach(listener => listener.connection(connection));
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (listeners.size && !source) connect();
+    }, backoff);
+    backoff = Math.min(backoff * 2, 10_000);
+  }
 
   function close() {
     clearTimeout(timeout);
+    clearTimeout(retry);
+    retry = undefined;
+    resync = false;
+    backoff = 500;
     source?.close();
     source = undefined;
     streamSnapshot = undefined;
@@ -108,31 +129,47 @@ export function createDashboardStream() {
   function receiveSnapshot(value: ControlPlaneSnapshot) {
     streamSnapshot = value;
     connection = "live";
-    listeners.forEach(listener => listener.snapshot(value));
+    listeners.forEach(listener => listener.snapshot(value, resync));
+    resync = false;
+    backoff = 500;
   }
 
   function connect() {
-    source = new EventSource("/api/stream?delta=1");
+    const current = source = new EventSource("/api/stream?delta=1");
     source.addEventListener("snapshot", (event) => {
-      receiveSnapshot(JSON.parse(event.data) as ControlPlaneSnapshot);
+      if (current !== source) return;
+      try {
+        receiveSnapshot(JSON.parse(event.data) as ControlPlaneSnapshot);
+      } catch { recover(); }
     });
 
     source.addEventListener("snapshot-delta", (event) => {
-      if (!streamSnapshot) return;
-      const next = applyDashboardSnapshotDelta(streamSnapshot, JSON.parse(event.data) as DashboardSnapshotDelta);
-      if (next) receiveSnapshot(next);
+      if (current !== source) return;
+      if (!streamSnapshot || resync) return recover();
+      try {
+        const next = applyDashboardSnapshotDelta(streamSnapshot, JSON.parse(event.data) as DashboardSnapshotDelta);
+        if (next) receiveSnapshot(next);
+        else recover();
+      } catch { recover(); }
     });
 
-    source.addEventListener("attention", event => listeners.forEach(listener => listener.attention(event)));
+    source.addEventListener("attention", event => {
+      if (current === source) listeners.forEach(listener => listener.attention(event));
+    });
     source.addEventListener("system-status", event => {
+      if (current !== source) return;
       lastStatus = event;
       listeners.forEach(listener => listener.status(event));
     });
     source.addEventListener("ready", () => {
+      if (resync || current !== source) return;
       connection = "live";
       listeners.forEach(listener => listener.connection(connection));
     });
     source.onerror = () => {
+      if (current !== source) return;
+      if (current.readyState === EventSource.CLOSED) return recover();
+      resync = true;
       connection = "retrying";
       listeners.forEach(listener => listener.connection(connection));
     };
@@ -141,7 +178,7 @@ export function createDashboardStream() {
   function subscribe(listener: StreamListener) {
     clearTimeout(timeout);
     listeners.add(listener);
-    if (!source) connect();
+    if (!source && !retry) connect();
     if (streamSnapshot) listener.snapshot(streamSnapshot);
     if (lastStatus) listener.status(lastStatus);
     listener.connection(connection);
@@ -191,10 +228,12 @@ export function useMissionControlData(initialSnapshot: ControlPlaneSnapshot) {
   const [cliInstalled, setCliInstalled] = useState<boolean | null>(null);
 
   useEffect(() => {
-    const receiveSnapshot = (nextSnapshot: ControlPlaneSnapshot) => {
+    const receiveSnapshot = (nextSnapshot: ControlPlaneSnapshot, resync = false) => {
+      if (resync) setAttentionRefreshGeneration(current => current + 1);
       startTransition(() => {
         setSafeSnapshot((currentSnapshot) =>
-          isNewerSnapshot(nextSnapshot, currentSnapshot) ? nextSnapshot : currentSnapshot
+          (resync && nextSnapshot.mode === "live" && Date.parse(nextSnapshot.generatedAt) >= Date.parse(currentSnapshot.generatedAt)) ||
+            isNewerSnapshot(nextSnapshot, currentSnapshot) ? nextSnapshot : currentSnapshot
         );
         setHasReceivedLiveSnapshot(true);
         setConnectionState("live");

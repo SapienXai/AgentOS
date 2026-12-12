@@ -82,3 +82,20 @@ test("reported permission matrix matches effective enforcement", () => {
     }
   }
 });
+
+test("mission actions reflect server permissions and cannot grant missing runtime capabilities", async () => {
+  const { scopeMissionActions } = await import("@/lib/agentos/application/mission-permissions");
+  const mission = {
+    availableActions: { canResume: false, canCancel: true, canRevise: true }
+  } as Parameters<typeof scopeMissionActions>[0];
+  const restricted = scopeMissionActions(mission, member).availableActions;
+  assert.equal(restricted.canCancel, false);
+  assert.equal(restricted.canRevise, false);
+  assert.equal(restricted.canReview, false);
+  assert.equal(restricted.canDownload, false);
+  const allowed = scopeMissionActions(mission, owner).availableActions;
+  assert.equal(allowed.canRevise, true);
+  assert.equal(allowed.canResume, false);
+  assert.equal(allowed.canReview, true);
+  assert.equal(scopeMissionActions(mission, null).availableActions.canReview, false);
+});

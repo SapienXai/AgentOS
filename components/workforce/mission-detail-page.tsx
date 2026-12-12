@@ -1,5 +1,7 @@
 "use client";
 
+import { canAcceptDelivery } from "@/lib/agentos/workforce/delivery";
+import { Textarea } from "@/components/ui/textarea";
 import { taskAction } from "./task-action";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -26,8 +28,10 @@ export function MissionDetailPage({
 }) {
   const [mission, setMission] = useState(initial);
   const action = taskAction(mission, true);
+  const disconnected = connectionState === "retrying" || mission.connection === "reconnecting";
   const taskActionPath = "/missions/" + encodeURIComponent(mission.id);
   const [loading, setLoading] = useState(false);
+  const [receipt, setReceipt] = useState<string | null>(null);
   const [actionPending, setActionPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pendingRead = useRef<AbortController | null>(null);
@@ -72,6 +76,17 @@ export function MissionDetailPage({
   }, [attentionRefreshGeneration, connectionState, currentWorkSignature, loadMission]);
 
   useEffect(() => () => pendingRead.current?.abort(), [initial.id]);
+
+  const waitingForReply = mission.deliverable?.awaitingRevision;
+  useEffect(() => {
+    if (!waitingForReply || disconnected) return;
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      if (!pendingRead.current && document.visibilityState === "visible") void loadMission();
+      if (++attempts >= 12) window.clearInterval(timer);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [waitingForReply, disconnected, loadMission]);
 
   async function cancelMission() {
     if (!mission.availableActions.canCancel || actionPending) return;
@@ -123,6 +138,33 @@ export function MissionDetailPage({
     }
   }
 
+  async function requestRevision(message: string) {
+    if (!mission.rootTaskId || actionPending || !mission.deliverable?.version || disconnected) return false;
+    setActionPending(true);
+    setError(null);
+    setReceipt(null);
+    try {
+      const response = await fetch("/api/tasks/" + encodeURIComponent(mission.rootTaskId) + "/control", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "continue", dispatchId: mission.dispatchId,
+          message, revisionOf: mission.deliverable.version })
+      });
+      const result = await response.json();
+      if (!response.ok || result.error) {
+        setError(result.error || "Check task status before retrying.");
+        return false;
+      }
+      setReceipt(result.historyPersistenceWarning || "Changes requested.");
+      await loadMission();
+      return true;
+    } catch {
+      setError("The reply was lost. Refresh before retrying the same request.");
+      return false;
+    } finally {
+      setActionPending(false);
+    }
+  }
+
   async function acceptDeliverable() {
     if (!mission.rootTaskId || actionPending) return;
     setActionPending(true);
@@ -134,12 +176,14 @@ export function MissionDetailPage({
         body: JSON.stringify({
           taskId: mission.rootTaskId,
           dispatchId: mission.dispatchId,
+          version: mission.deliverable?.version,
           status: "accepted",
           action: "Accepted the deliverable."
         })
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) throw new Error(result.error || "The review could not be saved.");
+      setReceipt(null);
       await loadMission();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The review could not be saved.");
@@ -158,14 +202,14 @@ export function MissionDetailPage({
           <Button variant="secondary" size="sm" onClick={() => void loadMission()} disabled={loading} className="h-9 rounded-lg px-2.5 text-xs">
             <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "motion-safe:animate-spin")} aria-hidden="true" /> Refresh
           </Button>
-          {mission.availableActions.canResume ? <Button variant="secondary" size="sm" onClick={() => void resumeMission()} disabled={actionPending} className="h-9 rounded-lg px-2.5 text-xs"><Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Continuing…" : "Continue task"}</Button> : null}
-          {mission.availableActions.canCancel ? <Button variant="secondary" size="sm" onClick={() => void cancelMission()} disabled={actionPending} className="h-9 rounded-lg px-2.5 text-xs text-[hsl(var(--status-danger-foreground))]"><Ban className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Requesting stop…" : "Stop task"}</Button> : null}
+          {mission.availableActions.canResume ? <Button variant="secondary" size="sm" onClick={() => void resumeMission()} disabled={actionPending || disconnected} className="h-9 rounded-lg px-2.5 text-xs"><Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Continuing…" : "Continue task"}</Button> : null}
+          {mission.availableActions.canCancel ? <Button variant="secondary" size="sm" onClick={() => void cancelMission()} disabled={actionPending || disconnected} className="h-9 rounded-lg px-2.5 text-xs text-[hsl(var(--status-danger-foreground))]"><Ban className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Requesting stop…" : "Stop task"}</Button> : null}
         </div>
       </div>
 
       <PageHeader title={mission.title} subtitle={mission.title === mission.goal.trim() ? undefined : mission.goal}>
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge label={mission.stateLabel} tone={stateTone(mission.state)} />
+          <StatusBadge label={mission.stateLabel} tone={waitingForReply ? "info" : stateTone(mission.state)} />
           <span className="text-xs text-muted-foreground">{mission.primaryAgentName}</span>
           {mission.workspaceName ? <span className="text-xs text-muted-foreground">· {mission.workspaceName}</span> : null}
           {mission.connection === "reconnecting" ? <span className="text-xs text-[hsl(var(--status-warning-foreground))]">· Runtime reconnecting</span> : null}
@@ -185,7 +229,9 @@ export function MissionDetailPage({
         </details>
       ) : null}
 
-      {error ? <div className="rounded-lg border border-[hsl(var(--status-danger)/0.30)] bg-[hsl(var(--status-danger)/0.08)] p-3 text-sm text-[hsl(var(--status-danger-foreground))]" role="alert">{error}</div> : null}
+      {disconnected && <p role="status" className="text-sm text-muted-foreground">Reconnecting. Showing the last confirmed result. Actions will resume when connected.</p>}
+      {receipt && <p role="status" className="text-sm text-muted-foreground">{receipt}</p>}
+      {error ? <div className="rounded-lg border border-[hsl(var(--status-danger)/0.30)] bg-[hsl(var(--status-danger)/0.08)] p-3 text-sm text-[hsl(var(--status-danger-foreground))]" role="alert">{error} <Button variant="secondary" size="sm" disabled={loading} onClick={() => void loadMission()}>Refresh task</Button></div> : null}
 
       {mission.state !== "completed" ? <section className={cn("rounded-xl border p-4", mission.state === "waiting-human" || mission.state === "blocked" || mission.state === "failed" ? "border-[hsl(var(--status-warning)/0.35)] bg-[hsl(var(--status-warning)/0.08)]" : "border-border bg-card/55")}>
         <div className="flex items-start gap-3">
@@ -198,7 +244,7 @@ export function MissionDetailPage({
         </div>
       </section> : null}
 
-      {mission.deliverable ? <MissionDeliverable mission={mission} actionPending={actionPending} onAccept={() => void acceptDeliverable()} /> : null}
+      {mission.deliverable ? <MissionDeliverable mission={mission} actionPending={actionPending || disconnected} onRevise={requestRevision} onAccept={() => void acceptDeliverable()} /> : null}
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-3">
@@ -248,16 +294,20 @@ const outcomeLabel: Record<WorkforceDeliverable["outcome"], string> = {
   failed: "No deliverable"
 };
 
-function MissionDeliverable({ mission, actionPending, onAccept }: {
+function MissionDeliverable({ mission, actionPending, onAccept, onRevise }: {
+  onRevise: (message: string) => Promise<boolean>;
   mission: WorkforceMissionProjection;
   actionPending: boolean;
   onAccept: () => void;
 }) {
+  const [revision, setRevision] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<string>();
   const deliverable = mission.deliverable;
   if (!deliverable) return null;
   const accepted = deliverable.review?.status === "accepted";
-  const canAccept = !accepted && mission.state === "completed" && Boolean(mission.rootTaskId &&
-    (deliverable.summary || deliverable.artifactCount));
+  const canAccept = canAcceptDelivery(mission);
+  const { canReview, canRevise, canDownload } = mission.availableActions;
+  const changed = editingVersion !== deliverable.version;
 
   return (
     <SectionCard
@@ -290,7 +340,7 @@ function MissionDeliverable({ mission, actionPending, onAccept }: {
                     {artifact.bytes !== null ? formatFileSize(artifact.bytes) : "File unavailable"}
                   </p>
                 </div>
-                {artifact.availability === "available" ? (
+                {artifact.availability === "available" && canDownload ? (
                   <Button asChild variant="secondary" size="sm" className="min-h-10">
                     <a
                       href={`/api/missions/${encodeURIComponent(mission.id)}?artifact=${artifact.id}`}
@@ -306,11 +356,34 @@ function MissionDeliverable({ mission, actionPending, onAccept }: {
         ) : null}
         {accepted ? (
           <p className="text-sm text-muted-foreground" role="status">Accepted <TaskDate value={deliverable.review?.reviewedAt ?? null} /></p>
-        ) : canAccept ? (
-          <Button type="button" size="sm" variant="secondary" disabled={actionPending} onClick={onAccept}>
-            Accept result
-          </Button>
-        ) : null}
+        ) : mission.state === "completed" && !canReview ? (
+          <p className="text-sm text-muted-foreground">An operator can review this result and request changes.</p>
+        ) : mission.state === "completed" && revision !== null ? (
+          <form className="space-y-3" onSubmit={async event => {
+            event.preventDefault();
+            if (!changed && revision.trim() && await onRevise(revision.trim())) setRevision(null);
+          }}>
+            <label htmlFor="revision-note" className="text-sm font-medium">What should {mission.primaryAgentName} change?</label>
+            <Textarea id="revision-note" autoFocus className="min-h-24 text-base sm:text-sm" maxLength={3000}
+              value={revision} onChange={event => setRevision(event.target.value)} disabled={actionPending}
+              placeholder="Describe what’s missing or what to correct." />
+            {changed && <p role="alert" className="text-sm">The result changed. Check the latest version before continuing.</p>}
+            <div className="flex flex-wrap gap-2">
+              {changed ? <Button type="button" onClick={() => setEditingVersion(deliverable.version)}>Use latest result</Button> :
+                <Button type="submit" className="min-h-11" disabled={actionPending || !revision.trim()}>Send changes</Button>}
+              <Button type="button" variant="secondary" className="min-h-11" disabled={actionPending} onClick={() => setRevision(null)}>Cancel</Button>
+            </div>
+          </form>
+        ) : mission.state === "completed" && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canAccept && <Button type="button" className="min-h-11" disabled={actionPending} onClick={onAccept}>Accept result</Button>}
+            {canRevise && deliverable.version ? (
+              <Button type="button" variant="secondary" className="min-h-11" disabled={actionPending}
+                onClick={() => { setEditingVersion(deliverable.version); setRevision(""); }}>Request changes</Button>
+            ) : deliverable.awaitingRevision ? null : <p className="text-xs text-muted-foreground">Changes require a confirmed task session.</p>}
+          </div>
+        )}
+        {!canDownload && mission.artifacts.length > 0 && <p className="text-xs text-muted-foreground">File downloads require workspace access.</p>}
       </div>
     </SectionCard>
   );
@@ -327,6 +400,7 @@ function TimelineRow({ event }: { event: WorkforceTimelineEvent }) {
 }
 
 function currentStateTitle(mission: WorkforceMissionProjection) {
+  if (mission.admission === "unknown" && mission.state === "starting") return "Confirming delivery to OpenClaw";
   if (mission.state === "waiting-human") return "Waiting for your decision";
   if (mission.state === "waiting-worker") return "Waiting for a delegated worker";
   if (mission.state === "reconnecting") return "OpenClaw is reconnecting";
@@ -340,9 +414,10 @@ function currentStateTitle(mission: WorkforceMissionProjection) {
 
 function currentStateDetail(mission: WorkforceMissionProjection) {
   if (mission.humanControlItems[0]) return mission.humanControlItems[0].summary;
+  if (mission.admission === "unknown" && mission.state === "starting") return "Refresh to check the original request. Starting a new task could repeat the work.";
   if (mission.error) return mission.error;
-  if (mission.state === "waiting-worker") return "The parent work is waiting for the child worker's authoritative result.";
-  if (mission.state === "reconnecting") return "AgentOS temporarily lost the live Gateway connection. This is not a failure; confirmed runtime state will be restored when it reconnects.";
+  if (mission.state === "waiting-worker") return "The assigned employee is waiting for a teammate’s result.";
+  if (mission.state === "reconnecting") return "AgentOS will refresh this task when the Gateway reconnects.";
   if (mission.state === "completed") return "The run has finished. Review the saved result and available files below.";
   return mission.summary || "Current activity is limited to confirmed OpenClaw runtime evidence.";
 }
