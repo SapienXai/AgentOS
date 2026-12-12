@@ -258,10 +258,11 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
   const tokenValues = runs.map((run) => run.tokens).filter((value): value is number => typeof value === "number");
   const totalTokens = tokenValues.reduce((total, value) => total + value, 0);
   const isBusy = busyAction?.jobId === job.id;
-  const runDisabled = Boolean(busyAction) || !job.capabilities.mutable || Boolean(activeRun) || job.status === "running";
+  const running = Boolean(activeRun) || job.status === "running";
+  const runDisabled = Boolean(busyAction) || !job.capabilities.mutable || running;
   const mutableReason = job.capabilities.mutable ? undefined : job.capabilities.reason ?? "OpenClaw cron mutations are unavailable.";
   const pauseTitle = job.enabled
-    ? activeRun
+    ? running
       ? "Pause future runs. The current OpenClaw run will continue because run cancellation is unsupported."
       : "Pause future scheduled runs"
     : "Resume this schedule";
@@ -301,7 +302,7 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
 
       <TooltipProvider delayDuration={140}>
         <div className={cn("items-center justify-end gap-1 border-t border-border/70 px-2 py-1 sm:flex sm:shrink-0 sm:border-0 sm:p-0", expanded ? "flex" : "hidden")}>
-          <JobActionTooltip label={activeRun ? "Run unavailable" : "Run once now"} detail={activeRun ? "This job already has an active OpenClaw run." : mutableReason ?? "Start one immediate run without changing the schedule."}>
+          <JobActionTooltip label={running ? "Run unavailable" : "Run once now"} detail={running ? "This job already has an active OpenClaw run." : mutableReason ?? "Start one immediate run without changing the schedule."}>
             <Button type="button" variant="ghost" className="size-11 rounded-lg p-0" disabled={runDisabled} aria-label={`Run ${job.name} once now`} onClick={() => void onAction("run", job)}>{isBusy && busyAction?.action === "run" ? <Loader2 className="size-4 motion-safe:animate-spin" /> : <Zap className="size-4" />}</Button>
           </JobActionTooltip>
           <JobActionTooltip label={job.enabled ? "Pause schedule" : "Resume schedule"} detail={mutableReason ?? pauseTitle}>
@@ -328,7 +329,7 @@ function OperationJobRow({ job, runs, snapshot, surfaceTheme, expanded, selected
           </div>
 
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
-            <InlineDetail label="Current state" value={activeRun ? activeRun.status === "queued" ? "Queued in OpenClaw" : "Running now" : job.enabled ? job.status === "failed" ? "Failed — recovery needed" : "Waiting for next run" : "Paused"} tone={job.status === "failed" ? "danger" : activeRun ? "live" : "default"} />
+            <InlineDetail label="Current state" value={running ? activeRun?.status === "queued" ? "Queued in OpenClaw" : "Running now" : job.enabled ? job.status === "failed" ? "Failed — recovery needed" : "Waiting for next run" : "Paused"} tone={job.status === "failed" ? "danger" : running ? "live" : "default"} />
             <InlineDetail label="Next run" value={job.nextRunAt ? formatDateTime(job.nextRunAt) : job.enabled ? "Not reported by Gateway" : "Paused"} />
             <InlineDetail label="Last run" value={latestRun?.startedAt ? `${formatDateTime(latestRun.startedAt)} · ${latestRun.status}` : job.lastRunAt ? formatDateTime(job.lastRunAt) : "No run history"} />
           </div>
@@ -497,7 +498,10 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
       toast.success(job ? "Automation updated." : paused ? "Automation created and paused." : "Automation scheduled.");
       await onSaved(job?.id ?? result.jobId);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to save the schedule.");
+      const detail = cause instanceof Error ? cause.message : "";
+      setError(/no model is configured/i.test(detail)
+        ? "Choose a model under Advanced options or connect a model for this employee first."
+        : detail || "Unable to save the schedule.");
     } finally {
       setSaving(false);
     }
@@ -581,7 +585,7 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
             </details>
             {!job && <p className="text-sm text-muted-foreground" role="status">
               {schedulerDisabled && "The scheduler is off. "}
-              {paused ? "No runs until you resume this automation." : frequency === "at" && runAt
+              {paused ? "No automatic runs until you resume this schedule." : frequency === "at" && runAt
                 ? "Scheduled for " + runAt.replace("T", " ") + " local time." : "OpenClaw confirms the next run after saving."}
             </p>}
             {!job ? <label className="flex min-h-11 items-center gap-2.5 text-sm font-medium text-foreground">

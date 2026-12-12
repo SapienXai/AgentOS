@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     const groupId = z.string().max(256).optional().parse(query.get("group") ?? undefined);
     if (query.get("summary") === "1") {
       const { jobs, scheduler } = await getOperationsSnapshot({ summary: true });
-      const updates = jobs.filter(job => job.lastRunAt || job.status === "failed").map(job => ({
+      const updates = jobs.filter(job => job.lastRunAt || job.status === "running" || job.status === "failed").map(job => ({
         id: job.id, name: job.name, agentId: job.agentId, workspaceId: job.workspaceId, lastRunAt: job.lastRunAt,
         lastRunStatus: job.lastRunStatus, status: job.status
       }));

@@ -474,7 +474,8 @@ export function buildCanvasGraph(
           suggestionEdges.push({
             id: `edge:${agent.id}:${id}`, type: "simplebezier", source: agent.id, target: id,
             sourceHandle: "source-right", targetHandle: `target-${targetSide}`,
-            zIndex: 4, animated: automation.status === "running",
+            // React Flow adds the parented endpoint's z-index. Route underneath its siblings.
+            zIndex: attached ? -1 : 4, selectable: false, animated: automation.status === "running",
             style: { strokeWidth: 2.5 },
             data: { agentThemeRgb, taskConnection: true, managerAnchor: isManager ? "left" : attached ? "bottom" : undefined }
           });

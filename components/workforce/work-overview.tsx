@@ -93,7 +93,8 @@ function OverviewBody({ snapshot, workspaceId, generation, disconnected }: Props
   const query = workspaceId ? "?workspaceId=" + encodeURIComponent(workspaceId) : "";
   const tasks = useOverviewRead("/api/missions" + query, stamp + taskRevision(snapshot, workspaceId), hasTasks);
   const requests = useOverviewRead("/api/human-control", stamp, hasRequests);
-  const schedules = useOverviewRead("/api/operations?summary=1", retry + "-" + disconnected, hasJobs);
+  const [tick, setTick] = useState(0);
+  const schedules = useOverviewRead("/api/operations?summary=1", [retry, disconnected, tick].join("-"), hasJobs);
   const data = tasks.data;
   const missing = [tasks.error && "tasks", requests.error && "requests", schedules.error && "schedules"].filter(Boolean);
   const employeeIds = new Set(snapshot.agents.filter(a => a.workspaceId === workspaceId).map(a => a.id));
@@ -103,7 +104,16 @@ function OverviewBody({ snapshot, workspaceId, generation, disconnected }: Props
     (!workspaceId || (item.worker.id && employeeIds.has(item.worker.id)))));
   const jobs = (schedules.data?.jobs ?? []).filter(job => !workspaceId ||
     (job.agentId ? employeeIds.has(job.agentId) : job.workspaceId === workspaceId))
-    .sort((a, b) => (b.lastRunAt ?? "").localeCompare(a.lastRunAt ?? "")).slice(0, 3);
+    .sort((a, b) => Number(b.status === "running") - Number(a.status === "running") ||
+      (b.lastRunAt ?? "").localeCompare(a.lastRunAt ?? "")).slice(0, 3);
+  const running = jobs.some(job => job.status === "running");
+  useEffect(() => {
+    if (!running || disconnected || schedules.error) return;
+    const refresh = () => { if (!document.hidden) setTick(n => n + 1); };
+    const timer = setTimeout(refresh, 12000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [running, disconnected, schedules.data, schedules.error]);
   const groups: Record<"needs-you" | "progress" | "completed", WorkforceMissionProjection[]> = {
     "needs-you": [], progress: [], completed: []
   };
@@ -168,8 +178,8 @@ function OverviewBody({ snapshot, workspaceId, generation, disconnected }: Props
         className="flex min-h-14 items-center justify-between gap-2 border-b border-border py-2 text-sm hover:underline">
         <span className="min-w-0 break-words">{job.name}
           <span className="block text-xs text-muted-foreground">
-            {job.lastRunStatus === "error" || job.status === "failed" ? "Review failure" : "Last run · " + (job.lastRunStatus ?? "Unknown")}
-            {job.lastRunAt && " · " + new Date(job.lastRunAt).toLocaleString()}
+            {job.status === "running" ? "Running now" : job.lastRunStatus === "error" || job.status === "failed" ? "Review failure" : "Last run · " + (job.lastRunStatus ?? "Unknown")}
+            {job.status !== "running" && job.lastRunAt && " · " + new Date(job.lastRunAt).toLocaleString()}
           </span>
         </span><ChevronRight className="size-4 shrink-0" />
       </Link>)}

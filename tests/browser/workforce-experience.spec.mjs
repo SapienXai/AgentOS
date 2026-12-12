@@ -144,6 +144,7 @@ test("assignment suggests a teammate, respects manual choices and keeps team mod
   });
   await page.goto("/missions");
   const open = page.getByRole("button", { name: "Assign task", exact: true }).first();
+  await expect(open).toBeEnabled();
   await open.focus();
   await open.press("Enter");
   await expect(page.locator("#mission-goal")).toBeFocused();
@@ -234,7 +235,7 @@ test("overview loads on demand, isolates workspace, links decisions and restores
   });
   await page.route(/\/api\/human-control$/, route => route.fulfill({ json: { items: [request] } }));
   await page.route(/\/api\/operations\?summary=1/, route => route.fulfill({ json: {
-    scheduler: { state: "available" }, jobs: [{ id: "a+b", agentId, name: "Risk check", lastRunStatus: "error" }]
+    scheduler: { state: "available" }, jobs: [{ id: "a+b", agentId, name: "Risk check", lastRunStatus: "error", status: "running" }]
   } }));
   await page.goto("/mission-control");
   const button = page.getByRole("button", { name: /Work overview/ });
@@ -246,7 +247,7 @@ test("overview loads on demand, isolates workspace, links decisions and restores
   await expect(dialog.getByRole("link", { name: /Launch brief/ })).toHaveAttribute("href", "/missions/brief");
   await expect(dialog.getByText("Review access")).toHaveCount(0);
   await expect(dialog.getByText("Other workspace")).toHaveCount(0);
-  await expect(dialog.getByRole("link", { name: /Risk check/ })).toHaveAttribute("href", "/missions?view=scheduled&job=a%2Bb");
+  await expect(dialog.getByRole("link", { name: /Risk check.*Running now/ })).toHaveAttribute("href", "/missions?view=scheduled&job=a%2Bb");
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(button).toBeFocused();
