@@ -134,3 +134,83 @@ test("a lost dispatch response checks the original request before retrying", asy
   expect(requests[1]).toBe(requests[0]);
   await expect(page.locator("#mission-goal")).toHaveValue("Check delivery");
 });
+
+test("assignment suggests a teammate, respects manual choices and keeps team mode on retry", async ({ page }) => {
+  await new TeamFixture(["Alex", "Design", "Review"]).install(page);
+  const submissions = [];
+  await page.route("**/api/mission", route => {
+    submissions.push(route.request().postDataJSON());
+    return route.fulfill({ status: 400, json: { error: "Check the workspace" } });
+  });
+  await page.goto("/missions");
+  const open = page.getByRole("button", { name: "Assign task", exact: true }).first();
+  await open.focus();
+  await open.press("Enter");
+  await expect(page.locator("#mission-goal")).toBeFocused();
+  await page.locator("#mission-goal").fill("Design a poster");
+  const agent = page.locator("#mission-agent");
+  await expect(agent).toHaveValue("employee-1");
+  await agent.selectOption("employee-0");
+  await page.getByRole("checkbox", { name: /Work as a team/ }).check();
+  await page.locator("#mission-goal").fill("Review the poster");
+  await expect(agent).toHaveValue("employee-0");
+  await page.getByRole("button", { name: "Start task" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Check the workspace" })).toBeVisible();
+  expect(submissions[0]).toMatchObject({ agentId: "employee-0", coordinateTeam: true });
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+});
+
+test("task search stays local and the weekly report includes earlier completions", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const fixture = new ChannelAcceptanceFixture();
+  await fixture.install(page);
+  const workspaceId = fixture.snapshot().agents[0].workspaceId;
+  let searches = 0;
+  await page.route(/\/api\/missions(\?|$)/, route => {
+    if (new URL(route.request().url()).searchParams.has("search")) searches++;
+    return route.fulfill({ json: { generatedAt: new Date().toISOString(), summary: { needsYou: 0 },
+      missions: [{ id: "draft", title: "Launch brief", goal: "Draft", state: "completed", stateLabel: "Done",
+        workspaceId, primaryAgentName: "Alex", activeWorkers: [], humanControlItems: [],
+        completedAt: new Date(Date.now() - 172800000).toISOString() }] } });
+  });
+  await page.goto("/missions");
+  await expect(page.getByText("Launch brief")).toBeVisible();
+  await page.getByLabel("Search tasks").fill("missing");
+  await expect(page.getByText("No tasks match")).toBeVisible();
+  await page.getByLabel("Clear search").click();
+  await expect(page.getByText("Launch brief")).toBeVisible();
+  const report = page.getByRole("button", { name: "Report", exact: true });
+  await report.focus();
+  await report.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Launch brief")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Last 7 days" }).click();
+  await expect(dialog.getByText("Launch brief")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(report).toBeFocused();
+  expect(searches).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("weekly report template only schedules after confirmation and honors save paused", async ({ page }) => {
+  await new ChannelAcceptanceFixture().install(page);
+  const writes = [];
+  await page.route(/\/api\/operations(\?|$)/, route => {
+    if (route.request().method() === "POST") {
+      writes.push(route.request().postDataJSON());
+      return route.fulfill({ json: { ok: true, jobId: "weekly" } });
+    }
+    return route.fulfill({ json: { jobs: [], notices: [], scheduler: { state: "available", enabled: false, mutable: true } } });
+  });
+  await page.goto("/missions?view=scheduled");
+  await page.getByRole("button", { name: "New automation" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Weekly review" }).click();
+  await expect(dialog.getByLabel("Frequency")).toHaveValue("weekly");
+  await expect(dialog.getByLabel("Save paused")).toBeChecked();
+  expect(writes).toHaveLength(0);
+  await dialog.locator('button[type="submit"]').click();
+  await expect.poll(() => writes.length).toBe(1);
+  expect(writes[0]).toMatchObject({ action: "create", enabled: false, trigger: { kind: "cron", expression: "0 9 * * 1" } });
+});

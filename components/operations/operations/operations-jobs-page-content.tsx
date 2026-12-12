@@ -15,6 +15,7 @@ import type { OperationJob, OperationTrigger, OperationsSnapshot } from "@/lib/a
 import { formatAutomationTime, groupAutomationJobs } from "@/lib/agentos/operations/automation-cards";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
+import { reportTemplates } from "@/lib/agentos/workforce/report";
 import { DEFAULT_TASK_THINKING } from "@/lib/openclaw/task-reasoning";
 import { cn } from "@/lib/utils";
 import { SuggestedWorkPanel } from "@/components/operations/operations/suggested-work-panel";
@@ -404,6 +405,7 @@ function JobRunHistory({ runs }: { runs: OperationsSnapshot["runs"] }) {
 const frequencyOptions = [
   ["weekdays", "Weekdays"],
   ["daily", "Every day"],
+  ["weekly", "Every Monday"],
   ["hourly", "Every hour"],
   ["every", "Fixed interval"],
   ["at", "Run once"],
@@ -429,12 +431,12 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
   const [thinking, setThinking] = useState(job?.thinking ?? "");
   const [paused, setPaused] = useState(schedulerDisabled);
   const existing = job?.trigger;
-  const preset = existing?.kind === "cron" ? existing.expression.match(/^(\d+) (\d+) \* \* (\*|1-5)$/) : null;
+  const preset = existing?.kind === "cron" ? existing.expression.match(/^(\d+) (\d+) \* \* (\*|1-5|1)$/) : null;
   const [frequency, setFrequency] = useState<Frequency>(() => {
     if (!existing) return "weekdays";
     if (existing.kind !== "cron") return existing.kind;
     if (existing.expression === "0 * * * *") return "hourly";
-    return preset ? preset[3] === "1-5" ? "weekdays" : "daily" : "custom";
+    return preset ? preset[3] === "1-5" ? "weekdays" : preset[3] === "1" ? "weekly" : "daily" : "custom";
   });
   const [time, setTime] = useState(() => preset ? `${preset[2].padStart(2, "0")}:${preset[1].padStart(2, "0")}` : "09:00");
   const [timezone, setTimezone] = useState(() => existing?.kind === "cron"
@@ -504,8 +506,21 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
         </div>
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           <>
+            {!job && !name && !prompt && (
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Report templates">
+                {(["daily", "weekly"] as const).map(period => (
+                  <Button key={period} type="button" variant="secondary" className="min-h-11 flex-1"
+                    onClick={() => {
+                      setName(reportTemplates[period].name);
+                      setPrompt(reportTemplates[period].prompt);
+                      setFrequency(period);
+                      document.getElementById("schedule-name")?.focus();
+                    }}>{reportTemplates[period].name}</Button>
+                ))}
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Name"><Input className="min-h-11 text-base sm:text-sm" value={name} maxLength={160} onChange={(event) => setName(event.target.value)} placeholder="Morning workspace brief" required /></Field>
+              <Field label="Name"><Input id="schedule-name" className="min-h-11 text-base sm:text-sm" value={name} maxLength={160} onChange={(event) => setName(event.target.value)} placeholder="Morning workspace brief" required /></Field>
               {!job ? <Field label="Agent"><select value={agentId} onChange={(event) => setAgentId(event.target.value)} className={selectClassName} required>
                 {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
               </select></Field> : null}
@@ -519,7 +534,7 @@ function AutomationForm({ schedulerDisabled, snapshot, activeWorkspaceId, job, o
               <Field label="Frequency"><select value={frequency} className={selectClassName} onChange={(event) => setFrequency(event.target.value as Frequency)}>
                 {frequencyOptions.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select></Field>
-              {frequency === "weekdays" || frequency === "daily" ? <Field label="Time"><Input className="min-h-11 text-base sm:text-sm" type="time" value={time} onChange={(event) => setTime(event.target.value)} required /></Field> : null}
+              {frequency === "weekdays" || frequency === "daily" || frequency === "weekly" ? <Field label="Time"><Input className="min-h-11 text-base sm:text-sm" type="time" value={time} onChange={(event) => setTime(event.target.value)} required /></Field> : null}
               {frequency === "custom" ? <Field label="Cron expression"><Input className="min-h-11 font-mono text-base sm:text-sm" value={expression} onChange={(event) => setExpression(event.target.value)} required /></Field> : null}
               {frequency === "every" ? <Field label="Interval in seconds"><Input className="min-h-11 text-base sm:text-sm" type="number" min={10} step="0.001" value={interval} onChange={(event) => setInterval(event.target.value)} required /></Field> : null}
               {frequency === "at" ? <Field label="Date and time on this device"><Input className="min-h-11 text-base sm:text-sm" type="datetime-local" step="1" value={runAt} onChange={(event) => setRunAt(event.target.value)} required /></Field> : null}
@@ -594,7 +609,7 @@ function automationTrigger({ frequency, time, timezone, expression, interval, ru
   if (frequency === "custom") return { kind: "cron", expression: expression.trim(), timezone: zone };
   if (frequency === "hourly") return { kind: "cron", expression: "0 * * * *", timezone: zone };
   const [hour, minute] = time.split(":").map(Number);
-  return { kind: "cron", expression: `${minute} ${hour} * * ${frequency === "weekdays" ? "1-5" : "*"}`, timezone: zone };
+  return { kind: "cron", expression: `${minute} ${hour} * * ${frequency === "weekdays" ? "1-5" : frequency === "weekly" ? "1" : "*"}`, timezone: zone };
 }
 function describeCron(expression: string) { const normalized = expression.trim(); if (normalized === "0 9 * * 1-5") return "Every weekday at 09:00"; if (normalized === "0 9 * * *") return "Every day at 09:00"; if (normalized === "0 * * * *") return "Every hour, on the hour"; return normalized ? `Custom schedule (${normalized})` : "Enter a schedule"; }
 function schedule(job: OperationJob) { if (!job.trigger) return "Unknown schedule"; return job.trigger.kind === "cron" ? `${job.trigger.expression} · ${job.trigger.timezone ?? "Gateway local time"}` : job.trigger.kind === "every" ? `Every ${Math.round(job.trigger.everyMs / 60000)} min` : `Once at ${new Date(job.trigger.at).toLocaleString()}`; }

@@ -81,7 +81,7 @@ export function composeMissionWithOutputRouting(
   setupAgentId?: string | null,
   workspaceSurfacePrompt?: string | null,
   currentAgent?: { id: string; name?: string | null } | null,
-  intent?: Pick<MissionSubmission, "expectedOutcome" | "acceptanceCriteria">
+  intent?: Pick<MissionSubmission, "expectedOutcome" | "acceptanceCriteria" | "coordinateTeam">
 ) {
   const resolvedPolicy = policy ?? resolveAgentPolicy(DEFAULT_AGENT_PRESET);
   const agentContextLines = currentAgent
@@ -96,6 +96,16 @@ export function composeMissionWithOutputRouting(
 
   return [
     mission,
+    ...(intent?.coordinateTeam ? [
+      "",
+      "Team assignment:",
+      "- Break the goal into bounded steps. Check relevant shared project notes and identify independent steps.",
+      "- Use only permitted OpenClaw delegation tools and teammates in this workspace. Share only the necessary context. Do not change permissions.",
+      "- Wait for delegated results and ask a different available teammate to check the combined result. Never claim a handoff or review without evidence.",
+      "- If delegation is unavailable, do the safe work yourself and state what still needs review. Stop for required human decisions.",
+      "- On transient errors, retry a safe read once. Check existing work before recovery. Never repeat an uncertain write.",
+      "- Return one result with owners, verified contributions, open decisions and any missing evidence."
+    ] : []),
     ...(agentContextLines.length > 0 ? ["", ...agentContextLines] : []),
     "",
     "Task output routing:",

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -70,7 +70,9 @@ export async function readOpenClawNpmAudit(identity: NpmPackageIdentity): Promis
   if (!/^\d{4}\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(version) || !packageIntegrity) {
     return { status: "unavailable", reason: "An exact OpenClaw package identity is required." };
   }
-  const directory = await mkdtemp(path.join(tmpdir(), "agentos-openclaw-audit-"));
+  // npm resolves cwd physically. A symlinked --prefix (e.g. /tmp on macOS)
+  // otherwise puts dependencies under ../../../private/tmp in package-lock.
+  const directory = await mkdtemp(path.join(await realpath(tmpdir()), "agentos-openclaw-audit-"));
   try {
     // Isolate npm settings and caches even when TMPDIR sits in another project.
     await writeFile(path.join(directory, "package.json"), '{"name":"agentos-openclaw-audit","private":true}\n', { mode: 0o600 });

@@ -66,6 +66,7 @@ export type MissionDispatchPayload = {
   mission: string;
   expectedOutcome?: string;
   acceptanceCriteria?: string;
+  coordinateTeam?: boolean;
   routedMission: string;
   thinking: NonNullable<MissionSubmission["thinking"]>;
   requestedModelId: string | null;
@@ -121,6 +122,7 @@ export function createMissionDispatchRecord(payload: MissionDispatchPayload): Mi
     mission: payload.mission,
     expectedOutcome: payload.expectedOutcome,
     acceptanceCriteria: payload.acceptanceCriteria,
+    coordinateTeam: payload.coordinateTeam,
     routedMission: payload.routedMission,
     thinking: payload.thinking,
     requestedModelId: payload.requestedModelId,
@@ -1096,6 +1098,7 @@ async function readMissionDispatchRecord(filePath: string): Promise<MissionDispa
       id: parsed.id,
       clientRequestId: typeof parsed.clientRequestId === "string" ? parsed.clientRequestId : null,
       expectedOutcome: typeof parsed.expectedOutcome === "string" ? parsed.expectedOutcome.slice(0, 500) : undefined,
+      coordinateTeam: parsed.coordinateTeam === true || undefined,
       acceptanceCriteria: typeof parsed.acceptanceCriteria === "string" ? parsed.acceptanceCriteria.slice(0, 1500) : undefined,
       status: reasoningError ? "stalled" : status,
       agentId: parsed.agentId,

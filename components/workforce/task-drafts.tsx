@@ -6,6 +6,7 @@ import { useInstanceProtection } from "@/components/auth/instance-protection-pro
 
 export type TaskDraft = {
   goal: string;
+  coordinateTeam?: boolean;
   expectedOutcome: string;
   acceptanceCriteria: string;
   agentId: string;

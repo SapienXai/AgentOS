@@ -4,10 +4,13 @@ import { canAcceptDelivery } from "@/lib/agentos/workforce/delivery";
 import { Textarea } from "@/components/ui/textarea";
 import { taskAction } from "./task-action";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { availableEmployees, reviewBrief } from "@/lib/agentos/workforce/assignment";
+import { NewMissionDialog } from "./new-mission-dialog";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, Ban, Bot, ChevronRight, Clock3, Download, FileText, Play, RefreshCw, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Ban, ChevronRight, Clock3, Download, FileText, Play, RefreshCw, ShieldAlert } from "lucide-react";
 
-import { EmptyState, KeyValue, PageHeader, SectionCard, StatusBadge } from "@/components/operations/operations-ui";
+import { KeyValue, SectionCard, StatusBadge } from "@/components/operations/operations-ui";
 import { Button } from "@/components/ui/button";
 import type { MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { WorkforceDeliverable, WorkforceMissionProjection, WorkforceTimelineEvent } from "@/lib/agentos/workforce/types";
@@ -26,6 +29,8 @@ export function MissionDetailPage({
   attentionRefreshGeneration: number;
   refresh: () => Promise<void>;
 }) {
+  const router = useRouter();
+  const [peerVersion, setPeerVersion] = useState<string>();
   const [mission, setMission] = useState(initial);
   const action = taskAction(mission, true);
   const disconnected = connectionState === "retrying" || mission.connection === "reconnecting";
@@ -71,6 +76,7 @@ export function MissionDetailPage({
   }, [initial.id]);
 
   useEffect(() => {
+    if (connectionState === "retrying") return;
     const scheduledRead = window.setTimeout(() => void loadMission(), 170);
     return () => window.clearTimeout(scheduledRead);
   }, [attentionRefreshGeneration, connectionState, currentWorkSignature, loadMission]);
@@ -78,15 +84,31 @@ export function MissionDetailPage({
   useEffect(() => () => pendingRead.current?.abort(), [initial.id]);
 
   const waitingForReply = mission.deliverable?.awaitingRevision;
+  const watching = waitingForReply || ["starting", "running", "waiting-worker", "queued", "reconnecting"].includes(mission.state);
   useEffect(() => {
-    if (!waitingForReply || disconnected) return;
-    let attempts = 0;
-    const timer = window.setInterval(() => {
-      if (!pendingRead.current && document.visibilityState === "visible") void loadMission();
-      if (++attempts >= 12) window.clearInterval(timer);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [waitingForReply, disconnected, loadMission]);
+    if (!watching || connectionState === "retrying") return;
+    let delay = waitingForReply ? 5000 : 15000;
+    let timer: number;
+    const check = () => {
+      window.clearTimeout(timer);
+      if (document.visibilityState === "hidden") return;
+      if (!pendingRead.current) void loadMission();
+      delay = Math.min(delay * 2, 60000);
+      timer = window.setTimeout(check, delay);
+    };
+    // The stream is primary. A sparse read catches a late transcript even after a long background tab suspension.
+    if (document.visibilityState === "visible") timer = window.setTimeout(check, delay);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [watching, waitingForReply, connectionState, loadMission, currentWorkSignature]);
+
+  const delivery = mission.deliverable;
+  const peerAvailable = mission.availableActions.canReview && canAcceptDelivery(mission) &&
+    delivery?.summary && delivery.version && mission.primaryAgentId && mission.workspaceId &&
+    availableEmployees(snapshot.agents, mission.workspaceId, mission.primaryAgentId).length > 0;
 
   async function cancelMission() {
     if (!mission.availableActions.canCancel || actionPending) return;
@@ -195,26 +217,34 @@ export function MissionDetailPage({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link href="/missions" className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground">
+        <Link href="/missions" className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Tasks
         </Link>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={() => void loadMission()} disabled={loading} className="h-9 rounded-lg px-2.5 text-xs">
+          <Button variant="secondary" size="sm" onClick={() => void loadMission()} disabled={loading} className="h-11 rounded-lg px-2.5 text-sm sm:h-9 sm:text-xs">
             <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "motion-safe:animate-spin")} aria-hidden="true" /> Refresh
           </Button>
-          {mission.availableActions.canResume ? <Button variant="secondary" size="sm" onClick={() => void resumeMission()} disabled={actionPending || disconnected} className="h-9 rounded-lg px-2.5 text-xs"><Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Continuing…" : "Continue task"}</Button> : null}
-          {mission.availableActions.canCancel ? <Button variant="secondary" size="sm" onClick={() => void cancelMission()} disabled={actionPending || disconnected} className="h-9 rounded-lg px-2.5 text-xs text-[hsl(var(--status-danger-foreground))]"><Ban className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Requesting stop…" : "Stop task"}</Button> : null}
+          {mission.availableActions.canResume ? <Button variant="secondary" size="sm" onClick={() => void resumeMission()} disabled={actionPending || disconnected} className="h-11 rounded-lg px-2.5 text-sm sm:h-9 sm:text-xs"><Play className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Continuing…" : "Continue task"}</Button> : null}
+          {mission.availableActions.canCancel ? <Button variant="secondary" size="sm" onClick={() => void cancelMission()} disabled={actionPending || disconnected} className="h-11 rounded-lg px-2.5 text-sm sm:h-9 sm:text-xs text-[hsl(var(--status-danger-foreground))]"><Ban className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> {actionPending ? "Requesting stop…" : "Stop task"}</Button> : null}
         </div>
       </div>
 
-      <PageHeader title={mission.title} subtitle={mission.title === mission.goal.trim() ? undefined : mission.goal}>
+      <header className="min-w-0 space-y-2 pb-1">
+        <h1 className="text-balance font-display text-xl font-semibold leading-tight text-foreground [overflow-wrap:anywhere] sm:text-2xl">
+          {mission.goal.length <= 170 && mission.goal.startsWith(mission.title.replace(/…$/, "")) ? mission.goal : mission.title}
+        </h1>
+        {(mission.goal.length > 170 || !mission.goal.startsWith(mission.title.replace(/…$/, ""))) && mission.title !== mission.goal &&
+          <details className="text-sm text-muted-foreground">
+            <summary className="min-h-11 cursor-pointer py-3 font-medium">Task instructions</summary>
+            <p className="whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere]">{mission.goal}</p>
+          </details>}
         <div className="flex flex-wrap items-center gap-2">
           <StatusBadge label={mission.stateLabel} tone={waitingForReply ? "info" : stateTone(mission.state)} />
           <span className="text-xs text-muted-foreground">{mission.primaryAgentName}</span>
           {mission.workspaceName ? <span className="text-xs text-muted-foreground">· {mission.workspaceName}</span> : null}
           {mission.connection === "reconnecting" ? <span className="text-xs text-[hsl(var(--status-warning-foreground))]">· Runtime reconnecting</span> : null}
         </div>
-      </PageHeader>
+      </header>
 
       {mission.expectedOutcome || mission.acceptanceCriteria ? (
         <details className="rounded-lg border border-border bg-card/45 px-4 py-3">
@@ -244,32 +274,41 @@ export function MissionDetailPage({
         </div>
       </section> : null}
 
-      {mission.deliverable ? <MissionDeliverable mission={mission} actionPending={actionPending || disconnected} onRevise={requestRevision} onAccept={() => void acceptDeliverable()} /> : null}
+      {peerVersion && (!peerAvailable || peerVersion !== delivery?.version) &&
+        <p role="alert" className="text-sm">The task or team changed. Check the latest result before sharing.</p>}
+      {peerAvailable && peerVersion && peerVersion === delivery?.version && delivery.summary && mission.primaryAgentId &&
+        <NewMissionDialog open snapshot={snapshot} activeWorkspaceId={mission.workspaceId}
+          review={{ author: mission.primaryAgentId, source: mission.id, version: peerVersion,
+            brief: reviewBrief(mission.title, mission.acceptanceCriteria, delivery.summary) }}
+          onOpenChange={open => { if (!open) setPeerVersion(undefined); }}
+          onSubmitted={async id => router.push("/missions/" + encodeURIComponent(id))} />}
+      {mission.deliverable ? <MissionDeliverable mission={mission}
+        onPeer={peerAvailable ? () => setPeerVersion(delivery?.version) : undefined} actionPending={actionPending || disconnected} onRevise={requestRevision} onAccept={() => void acceptDeliverable()} /> : null}
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-3">
-          {mission.activeWorkers.length > 0 ? <SectionCard title="Active workers">
-            <div className="divide-y divide-border">
-              {mission.activeWorkers.map((worker) => (
-                <div key={`${worker.taskId ?? worker.id ?? "worker"}:${worker.relationship}`} className="flex items-start gap-3 px-4 py-3">
-                  <Bot className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-foreground">{worker.name}</p>
-                    <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{worker.activity}</p>
+          {mission.workTree.some(item => item.relationship === "delegated") &&
+            <SectionCard title="Team progress">
+              <div className="divide-y divide-border">
+                {mission.workTree.map(item => (
+                  <div key={item.id} className="flex min-w-0 items-center gap-3 p-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{item.agentName}</p>
+                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                        {mission.activeWorkers.find(worker => worker.taskId && worker.taskId === item.taskId)?.activity || item.title}
+                      </p>
+                    </div>
+                    <StatusBadge label={item.state === "waiting-worker" ? "Waiting" : item.state.replace("-", " ")}
+                      className="capitalize" tone={stateTone(item.state)} />
                   </div>
-                  <StatusBadge label={worker.state === "waiting-worker" ? "Waiting" : worker.state} tone={stateTone(worker.state)} />
-                </div>
-              ))}
-            </div>
-          </SectionCard> : null}
+                ))}
+              </div>
+            </SectionCard>}
 
-          <SectionCard title="Work tree">
-            {mission.workTree.length > 0 ? <div className="divide-y divide-border">{mission.workTree.map((item) => <div key={item.id} className="flex min-w-0 items-center gap-3 px-3 py-3"><div className={cn("h-2 w-2 shrink-0 rounded-full", item.relationship === "delegated" ? "bg-[hsl(var(--agentos-operational-accent))]" : "bg-primary")} aria-hidden="true" /><div className="min-w-0 flex-1"><p className={cn("truncate text-sm font-medium text-foreground", item.relationship === "delegated" && "pl-3")}>{item.title}</p><p className="mt-1 truncate text-xs text-muted-foreground">{item.agentName}{item.relationship === "delegated" ? " · delegated" : " · primary"}</p></div><StatusBadge label={item.state === "waiting-worker" ? "Waiting" : item.state} tone={stateTone(item.state)} /></div>)}</div> : <div className="p-3"><EmptyState title="Work tree is still forming" description="OpenClaw has not returned child-work evidence for this mission yet." /></div>}
-          </SectionCard>
-
-          <SectionCard title="Activity">
-            {mission.timeline.length > 0 ? <div className="divide-y divide-border">{mission.timeline.map((event) => <TimelineRow key={event.id} event={event} />)}</div> : <div className="p-3"><EmptyState title="No timeline events yet" description="Confirmed runtime and human-control events will appear here." /></div>}
-          </SectionCard>
+          {mission.timeline.length > 0 && <details className="rounded-lg border border-border bg-card/45">
+            <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-medium">Activity ({mission.timeline.length})</summary>
+            <div className="divide-y divide-border border-t border-border">{mission.timeline.map(event => <TimelineRow key={event.id} event={event} />)}</div>
+          </details>}
         </div>
 
         <div className="flex min-w-0 flex-col gap-3">
@@ -278,7 +317,7 @@ export function MissionDetailPage({
           </SectionCard>
           <details className="rounded-lg border border-border bg-card/45 p-3">
             <summary className="cursor-pointer list-none text-xs font-semibold text-foreground">Technical details</summary>
-            <div className="mt-3 space-y-1.5 text-[0.68rem] text-muted-foreground"><p>Mission reference: <span className="font-mono text-foreground">{mission.id}</span></p><p>Dispatch: <span className="font-mono text-foreground">{mission.runtime.dispatchId ?? "Not bound"}</span></p><p>Tasks: <span className="font-mono text-foreground">{mission.runtime.taskIds.join(", ") || "None"}</span></p><p>Sessions: <span className="font-mono text-foreground">{mission.runtime.sessionIds.join(", ") || "None"}</span></p><p>Runtimes: <span className="font-mono text-foreground">{mission.runtime.runtimeIds.join(", ") || "None"}</span></p></div>
+            <div className="mt-3 space-y-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]"><p>Mission reference: <span className="font-mono text-foreground">{mission.id}</span></p><p>Dispatch: <span className="font-mono text-foreground">{mission.runtime.dispatchId ?? "Not bound"}</span></p><p>Tasks: <span className="font-mono text-foreground">{mission.runtime.taskIds.join(", ") || "None"}</span></p><p>Sessions: <span className="font-mono text-foreground">{mission.runtime.sessionIds.join(", ") || "None"}</span></p><p>Runtimes: <span className="font-mono text-foreground">{mission.runtime.runtimeIds.join(", ") || "None"}</span></p></div>
           </details>
         </div>
       </div>
@@ -294,7 +333,8 @@ const outcomeLabel: Record<WorkforceDeliverable["outcome"], string> = {
   failed: "No deliverable"
 };
 
-function MissionDeliverable({ mission, actionPending, onAccept, onRevise }: {
+function MissionDeliverable({ mission, actionPending, onAccept, onRevise, onPeer }: {
+  onPeer?: () => void;
   onRevise: (message: string) => Promise<boolean>;
   mission: WorkforceMissionProjection;
   actionPending: boolean;
@@ -381,6 +421,7 @@ function MissionDeliverable({ mission, actionPending, onAccept, onRevise }: {
               <Button type="button" variant="secondary" className="min-h-11" disabled={actionPending}
                 onClick={() => { setEditingVersion(deliverable.version); setRevision(""); }}>Request changes</Button>
             ) : deliverable.awaitingRevision ? null : <p className="text-xs text-muted-foreground">Changes require a confirmed task session.</p>}
+            {onPeer && <Button type="button" variant="ghost" className="min-h-11" disabled={actionPending} onClick={onPeer}>Ask a teammate</Button>}
           </div>
         )}
         {!canDownload && mission.artifacts.length > 0 && <p className="text-xs text-muted-foreground">File downloads require workspace access.</p>}
@@ -406,6 +447,7 @@ function currentStateTitle(mission: WorkforceMissionProjection) {
   if (mission.state === "reconnecting") return "OpenClaw is reconnecting";
   if (mission.state === "failed") return "Task needs recovery";
   if (mission.state === "blocked") return "Task is blocked";
+  if (mission.state === "cancelled") return "Task stopped";
   if (mission.state === "completed") return "Task done";
   if (mission.state === "queued") return "Task queued";
   if (mission.state === "starting") return "Task is starting";
@@ -419,7 +461,11 @@ function currentStateDetail(mission: WorkforceMissionProjection) {
   if (mission.state === "waiting-worker") return "The assigned employee is waiting for a teammate’s result.";
   if (mission.state === "reconnecting") return "AgentOS will refresh this task when the Gateway reconnects.";
   if (mission.state === "completed") return "The run has finished. Review the saved result and available files below.";
-  return mission.summary || "Current activity is limited to confirmed OpenClaw runtime evidence.";
+  if (mission.state === "cancelled") return "No more work is scheduled for this run.";
+  if (mission.state === "queued") return "Waiting for the assigned employee to start.";
+  if (mission.state === "starting") return "Waiting for confirmation from OpenClaw.";
+  if (mission.summary && !/dispatch runner|deliverables\//i.test(mission.summary)) return mission.summary;
+  return "You can leave this page. The result will appear in Tasks.";
 }
 
 function stateTone(state: WorkforceMissionProjection["state"] | "idle") {

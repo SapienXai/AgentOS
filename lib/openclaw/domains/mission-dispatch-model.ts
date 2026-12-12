@@ -27,6 +27,7 @@ export type MissionDispatchRecordLike = {
   clientRequestId?: string | null;
   expectedOutcome?: string;
   acceptanceCriteria?: string;
+  coordinateTeam?: boolean;
   status: MissionDispatchStatus | string;
   agentId: string;
   sessionId: string | null;

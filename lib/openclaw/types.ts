@@ -1731,6 +1731,7 @@ export interface DiscoveredSurfaceRoute {
 }
 
 export interface MissionSubmission {
+  coordinateTeam?: boolean;
   mission: string;
   expectedOutcome?: string;
   acceptanceCriteria?: string;

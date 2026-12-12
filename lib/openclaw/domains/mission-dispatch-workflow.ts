@@ -155,6 +155,7 @@ async function submitMissionDispatchOnce(
       const existingBrowserAccountId = existing.browserAccountId ?? existing.browserBinding?.accountId ?? null;
       const sameIntent =
         existing.mission === mission &&
+        Boolean(existing.coordinateTeam) === Boolean(input.coordinateTeam) &&
         existing.expectedOutcome === expectedOutcome &&
         existing.acceptanceCriteria === acceptanceCriteria &&
         existing.agentId === agentId &&
@@ -219,7 +220,7 @@ async function submitMissionDispatchOnce(
         setupAgentId,
         workspaceSurfacePrompt,
         missionAgent ? { id: missionAgent.id, name: missionAgent.name } : null,
-        { expectedOutcome, acceptanceCriteria }
+        { expectedOutcome, acceptanceCriteria, coordinateTeam: input.coordinateTeam }
       )
     : mission;
 
@@ -229,6 +230,7 @@ async function submitMissionDispatchOnce(
     mission,
     expectedOutcome,
     acceptanceCriteria,
+    coordinateTeam: input.coordinateTeam,
     routedMission,
     thinking,
     requestedModelId,
