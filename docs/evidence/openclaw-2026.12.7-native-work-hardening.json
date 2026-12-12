@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 1,
+  "artifactType": "openclaw-native-work-hardening-certification",
+  "generatedAt": "2026-12-12T19:45:44.681Z",
+  "provenance": {
+    "repository": "SapienXai/AgentOS",
+    "branch": "main",
+    "codeCommitUnderTest": "bc1d2462b84d40ba8ca7c4d2b488ea6c50408112",
+    "openClaw": {
+      "version": "2026.12.7",
+      "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+      "buildId": "2026.12.7-release-717efdcffbbe-2026-12-09T21-38-30.896Z",
+      "packageHash": "8f446b9e5d0bfbc84eda3b0c30edaf2b1006695789806fd69f85112a0ab48935",
+      "packageRoot": "[DISPOSABLE_EXACT_PACKAGE]"
+    }
+  },
+  "runtime": {
+    "packageMode": "exact-openclaw-package-fixture",
+    "gatewayPlacement": "disposable-loopback",
+    "stateIsolation": true,
+    "configIsolation": true,
+    "userGatewayUntouched": true,
+    "realProviderCredentials": false
+  },
+  "contracts": {
+    "worktrees": [
+      "worktrees.list",
+      "worktrees.branches",
+      "sessions.create"
+    ],
+    "taskSuggestions": [
+      "taskSuggestions.list",
+      "taskSuggestions.create",
+      "taskSuggestions.accept",
+      "taskSuggestions.dismiss"
+    ],
+    "sessionOwnership": [
+      "session.members.list",
+      "session.members.listEvidence",
+      "sessions.assignOwner"
+    ],
+    "events": [
+      "task.suggestion",
+      "session.sharing",
+      "session.sharing.evidence"
+    ],
+    "noTaskSubscriptionMethod": true
+  },
+  "hardening": {
+    "eventFreshness": {
+      "missionControlSnapshotTtlMs": 30000,
+      "gatewayEventDebounceMs": 300,
+      "invalidationBeforeDebouncedRefresh": true,
+      "runtimeProof": "PASS"
+    },
+    "authorizationParity": {
+      "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+      "staticMethodScopes": {
+        "taskSuggestions.list": [
+          "operator.read"
+        ],
+        "taskSuggestions.create": [
+          "operator.write"
+        ],
+        "taskSuggestions.accept": [
+          "operator.admin"
+        ],
+        "taskSuggestions.dismiss": [
+          "operator.write"
+        ],
+        "worktrees.list": [
+          "operator.read"
+        ],
+        "worktrees.branches": [
+          "operator.write"
+        ],
+        "worktrees.create": [
+          "operator.write"
+        ],
+        "worktrees.remove": [
+          "operator.admin"
+        ],
+        "worktrees.restore": [
+          "operator.admin"
+        ],
+        "worktrees.gc": [
+          "operator.admin"
+        ],
+        "session.members.list": [
+          "operator.read"
+        ],
+        "session.members.listEvidence": [
+          "operator.read"
+        ],
+        "session.members.add": [
+          "operator.write"
+        ],
+        "session.members.remove": [
+          "operator.write"
+        ],
+        "session.visibility.set": [
+          "operator.write"
+        ],
+        "sessions.assignOwner": [
+          "operator.write"
+        ]
+      }
+    },
+    "snapshotEfficiency": {
+      "maxSessionsProjected": 32,
+      "preHardeningMemberEvidenceRpcUpperBound": 64,
+      "rootMemberRpcCount": 0,
+      "rootEvidenceRpcCount": 0,
+      "detailMemberRpcCount": 1,
+      "detailEvidenceRpcCount": 1
+    }
+  },
+  "handshake": {
+    "protocol": 4,
+    "serverVersion": "2026.12.7",
+    "buildId": "2026.12.7-release-717efdcffbbe-2026-12-09T21-38-30.896Z",
+    "methods": [
+      "taskSuggestions.list",
+      "taskSuggestions.create",
+      "taskSuggestions.accept",
+      "taskSuggestions.dismiss",
+      "worktrees.list",
+      "worktrees.branches",
+      "worktrees.create",
+      "worktrees.remove",
+      "worktrees.restore",
+      "worktrees.gc",
+      "sessions.create",
+      "session.members.list",
+      "session.members.add",
+      "session.members.remove",
+      "sessions.assignOwner",
+      "session.members.listEvidence",
+      "worktrees.recoverFile",
+      "worktrees.recoverRemoval",
+      "worktrees.retireSnapshot",
+      "session.members.setAccess",
+      "worktrees.sessionOwners"
+    ],
+    "capabilities": [
+      "taskSuggestions.acceptModes"
+    ]
+  },
+  "checks": {
+    "exactPackage": true,
+    "nativeTransport": true,
+    "worktreeBranches": true,
+    "managedWorktreeSession": true,
+    "worktreeProjection": true,
+    "suggestionList": true,
+    "suggestionAccept": true,
+    "suggestionDismiss": true,
+    "suggestionEvent": true,
+    "eventFreshness": true,
+    "exactScopeParity": true,
+    "rootNativeWorkNoFanout": true,
+    "detailNativeWorkOnDemand": true,
+    "sessionMembers": true,
+    "sessionEvidence": true,
+    "ownerHandoff": "PASS",
+    "noCliFallback": true,
+    "cleanup": true
+  },
+  "observations": {
+    "sessionKey": "agent:main:dashboard:0b07b323-f612-4348-9f87-7a5485c8caca",
+    "sessionIdPresent": true,
+    "worktreeId": "e2e1fa10-84df-4a2f-9fd3-7578db9cb18a",
+    "worktreePathReported": true,
+    "suggestionId": "task_d740392a-6089-42e1-a8a4-7db7b9f4d22b",
+    "acceptedSessionKey": "agent:main:dashboard:4130a3bf-f752-4732-b466-b5c51b2e9f17",
+    "eventNames": [
+      "plugins.changed",
+      "sessions.catalog.routes.changed",
+      "worktrees.branches.changed",
+      "chat.metadata.changed",
+      "update.available",
+      "skills.changed",
+      "health",
+      "sessions.changed",
+      "task.suggestion",
+      "session.message"
+    ],
+    "ownerResult": "main",
+    "eventFreshnessLatencyMs": 4,
+    "rootMembershipRpcCount": 0,
+    "rootEvidenceRpcCount": 0,
+    "detailMembershipRpcCount": 1,
+    "detailEvidenceRpcCount": 1,
+    "fallbackTotal": 0
+  },
+  "cleanup": {
+    "status": "complete",
+    "gatewayProcessStopped": true,
+    "disposableRootRemoved": true
+  },
+  "gate": "OPENCLAW 2026.12.7 NATIVE WORK HARDENING GATE: PASS",
+  "success": true
+}

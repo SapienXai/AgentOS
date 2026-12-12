@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-12T19:45:50.746Z",
+  "provenance": {
+    "agentosCommit": "bc1d2462b84d40ba8ca7c4d2b488ea6c50408112",
+    "targetVersion": "2026.12.7",
+    "targetCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+    "targetBuildId": "2026.12.7-release-717efdcffbbe-2026-12-09T21-38-30.896Z",
+    "targetPackageHash": "8f446b9e5d0bfbc84eda3b0c30edaf2b1006695789806fd69f85112a0ab48935"
+  },
+  "runtime": {
+    "packageMode": "exact-package-fixture",
+    "packageVersion": "2026.12.7",
+    "packageSourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+    "stateRoot": "[DISPOSABLE_ROOT]",
+    "configRoot": "[DISPOSABLE_ROOT]",
+    "provider": "loopback-fixture",
+    "realGateway": true
+  },
+  "lifecycleSchema": {
+    "ownership": [
+      "agentos-managed",
+      "external-supervisor",
+      "unavailable",
+      "unknown"
+    ],
+    "states": [
+      "unknown",
+      "stopped",
+      "starting",
+      "running",
+      "ready",
+      "degraded",
+      "restarting",
+      "stopping",
+      "crashed",
+      "recovering",
+      "blocked"
+    ],
+    "operations": [
+      "inspect",
+      "start",
+      "stop",
+      "restart",
+      "waitForReady",
+      "recover",
+      "getStatus",
+      "prepareForMaintenance",
+      "resumeAfterMaintenance"
+    ]
+  },
+  "managed": {
+    "ownership": "agentos-managed",
+    "strategy": "child",
+    "binaryRole": "exact-openclaw-package",
+    "firstAssistantPresent": true,
+    "secondAssistantPresent": true,
+    "restartedGeneration": 1797104764640,
+    "readinessState": "ready",
+    "recoveredGeneration": 1797104788370,
+    "recoveredPid": 9324
+  },
+  "external": {
+    "ownership": "external-supervisor",
+    "strategy": "external-supervisor",
+    "controlSocket": "private-unix-socket",
+    "initialGeneration": 3,
+    "recoveredGeneration": 4,
+    "recoveredPid": 13417,
+    "sessionContinuity": true
+  },
+  "checks": {
+    "canonicalRuntime": true,
+    "start": true,
+    "stop": true,
+    "restart": true,
+    "readiness": true,
+    "nativeHandshake": true,
+    "sessionContinuity": true,
+    "crashRecovery": true,
+    "crashLoopProtection": true,
+    "supervisorIpcSafety": true,
+    "ownershipFailClosed": true,
+    "noDoubleSpawn": true,
+    "externalNoDirectProcessControl": true
+  },
+  "cleanup": {
+    "status": "complete",
+    "disposableRootRemoved": true,
+    "gatewayProcessesStopped": true
+  },
+  "gate": "OPENCLAW 2026.12.7 LIFECYCLE GATE: PASS",
+  "success": true
+}

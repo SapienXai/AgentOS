@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-12T19:34:10.779Z",
+  "intakeMode": "manual",
+  "agentos": {
+    "commit": "7edc8de37a5025e1f1b61997449ce78467e52d85",
+    "version": "0.11.1",
+    "recommendedOpenClaw": "2026.12.7",
+    "supportedBaselineOpenClaw": "2026.12.7",
+    "nativeContractOpenClaw": "2026.12.7"
+  },
+  "versionRoles": {
+    "supportedMinimum": {
+      "version": "2026.12.7",
+      "status": "policy",
+      "evidence": "AgentOS supported-minimum policy."
+    },
+    "recommended": {
+      "version": "2026.12.7",
+      "status": "policy",
+      "evidence": "AgentOS recommended-version policy."
+    },
+    "nativeContract": {
+      "version": "2026.12.7",
+      "status": "policy",
+      "evidence": "AgentOS native-contract policy."
+    },
+    "packageVersions": {
+      "openClaw": {
+        "version": "2026.12.7",
+        "status": "verified",
+        "evidence": "Exact upstream OpenClaw package identity."
+      },
+      "gatewayClient": {
+        "version": "2026.12.7",
+        "status": "verified",
+        "evidence": "Gateway client package identity."
+      },
+      "gatewayProtocol": {
+        "version": "2026.12.7",
+        "status": "verified",
+        "evidence": "Gateway protocol package identity."
+      }
+    },
+    "deploymentPin": {
+      "version": null,
+      "image": null,
+      "digest": null,
+      "status": "not-tested",
+      "evidence": "No deployment configuration was inspected by this report."
+    },
+    "migration": {
+      "sourceVersion": "2026.12.7",
+      "targetVersion": "2026.12.7",
+      "status": "not-tested",
+      "evidence": "Release intake records the contract comparison only; migration requires a separate disposable runtime certification."
+    },
+    "certifiedIdentity": {
+      "version": "2026.12.7",
+      "tag": "v2026.12.7",
+      "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+      "buildId": null,
+      "packageHash": null,
+      "status": "verified",
+      "evidence": "Official release identity evidence; this is not a live Gateway runtime observation."
+    },
+    "liveRuntime": {
+      "installedVersion": null,
+      "protocolVersion": null,
+      "status": "not-tested",
+      "evidence": "No live Gateway or production runtime was tested by this report."
+    }
+  },
+  "compatibilityExpectation": {
+    "source": "version-default",
+    "epistemicStatus": "unverified",
+    "nativeCallObserved": false,
+    "capabilityMetadataObserved": false,
+    "reason": "The version contract supplies an expectation only; no live Gateway capability metadata or native call was observed."
+  },
+  "upstream": {
+    "version": "2026.12.7",
+    "tag": "v2026.12.7",
+    "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+    "buildId": null,
+    "packageIntegrity": "sha512-2PIeN4XoEa9xzHh+mg2XX54uxaLUzpnbSysDePqxVC1Cipr+T3/lRWMNNlmlQDjZEhKHbHtrU7l3NBMo4i6CVQ==",
+    "gatewayProtocolPackage": "@openclaw/gateway-protocol@2026.12.7",
+    "gatewayClientPackage": "@openclaw/gateway-client@2026.12.7",
+    "publishedAt": "2026-12-09T23:57:15Z",
+    "releaseUrl": "https://github.com/openclaw/openclaw/releases/tag/v2026.12.7"
+  },
+  "identity": {
+    "version": "2026.12.7",
+    "tag": "v2026.12.7",
+    "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+    "buildId": null,
+    "packageVersion": "2026.12.7",
+    "packageIntegrity": "sha512-2PIeN4XoEa9xzHh+mg2XX54uxaLUzpnbSysDePqxVC1Cipr+T3/lRWMNNlmlQDjZEhKHbHtrU7l3NBMo4i6CVQ==",
+    "gatewayProtocolPackage": {
+      "packageName": "@openclaw/gateway-protocol",
+      "version": "2026.12.7",
+      "integrity": "sha512-xZlquMW3Mbjad8DcE8SSHhD61M5VRS3KmxPIrEXd66vb6SFKcZS4XXFNZOTKn1kiPR93satpc1iCFJd6eeFT4g=="
+    },
+    "gatewayClientPackage": {
+      "packageName": "@openclaw/gateway-client",
+      "version": "2026.12.7",
+      "integrity": "sha512-0kpd6fx7US+v5DdQ+iZxmJZz8GquuDmxYfP8gNuCZ5Q/krbW2Y/tOXWCyIG8/ZMizL+BVlw86M61I3wEJAPDfQ=="
+    },
+    "publishedAt": "2026-12-09T23:57:15Z",
+    "releaseUrl": "https://github.com/openclaw/openclaw/releases/tag/v2026.12.7",
+    "tagUrl": "https://github.com/openclaw/openclaw/releases/tag/v2026.12.7",
+    "mismatches": [],
+    "missingEvidence": [],
+    "status": "verified",
+    "identityHash": "1f66365dd483553bce7dacc2bb2591bd7e8d10f0dfd1da73d2ac8c8872186416"
+  },
+  "contractDiff": {
+    "status": "safe",
+    "source": "agentos-server-method-diff",
+    "fromVersion": "2026.12.7",
+    "targetVersion": "2026.12.7",
+    "currentMethodCount": null,
+    "targetMethodCount": null,
+    "currentRegisteredMethodCount": null,
+    "targetRegisteredMethodCount": null,
+    "changedFiles": [],
+    "changedServerMethodFiles": [],
+    "changedProtocolFiles": [],
+    "methodChanges": [],
+    "methodsAdded": [],
+    "methodsRemoved": [],
+    "eventsAdded": [],
+    "eventsRemoved": [],
+    "scopesChanged": [],
+    "requestSchemasChanged": [],
+    "responseSchemasChanged": [],
+    "requiredFieldsAdded": [],
+    "requiredFieldsRemoved": [],
+    "enumValuesAdded": [],
+    "enumValuesRemoved": [],
+    "configKeysAdded": [],
+    "configKeysRemoved": [],
+    "configDefaultsChanged": [],
+    "protocolChanged": false,
+    "updateContractChanged": false,
+    "sessionContractChanged": false,
+    "securitySensitiveChanges": [],
+    "domainsChanged": [],
+    "evidenceGaps": [],
+    "summary": "The target is already installed; no server-method contract change is expected."
+  },
+  "runtimeAudit": {
+    "status": "unavailable",
+    "reason": "Installed npm package did not match official identity."
+  },
+  "releaseNotes": {
+    "sourceUrl": "https://raw.githubusercontent.com/openclaw/openclaw/v2026.12.7/CHANGELOG/2026.12.7.md",
+    "excerpt": "## 2026.12.7\n\n### Highlights\n\n- **Start the Gateway on SQLite 3.55.** Restore FTS5 database startup on hosts using the newer SQLite runtime (#216358; related #216202) Thanks @wr-web, @daniel-lxs, and @KelTech-Services.\n- **Recover from a failed system-service update.** Restore the previous package if the updated service fails to start, and check the installed Gateway’s configured port after a restart (#215144, #212809; related #212802) Thanks @obviyus and @daniel-lxs.\n- **Keep saved Codex work in backups.** Backups now preserve committed Codex data (#216213; related #216173) Thanks @daniel-lxs.\n- **Keep chat turns running during plugin reloads.** Reloading plugins no longer interrupts turns the Gateway already accepted (#213470) Thanks @hannesrudolph.\n- **Keep scheduled work moving after interruptions.** Automations resume when a database lock clears, one-shot retries survive a restart, and recurring watchers keep undelivered alerts queued (#215949, #215480, #215614, #215642; related #215846, #215450, #215621) Authored by @steipete. Thanks @daniel-lxs and @jaimeehenry.\n- **Keep Slack Agent View conversations separate.** Batches stay within their originating conversation (#215793; related #215771) Thanks @daniel-lxs.\n- **Honor WhatsApp group sender rules on approvals.** Approvals now follow the same sender restrictions as other group actions (#215131; related #215000) Thanks @daniel-lxs and @anmol0b.\n- **Sign in to Google AI Ultra on your phone.** The iOS and Android apps can now finish sign-in without pasting a callback URL, even when the Gateway runs on another computer (#210556) Thanks @daniel-lxs and @obviyus.\n\n### Changes\n\n- **Codex:** Update the bundled app-server to 0.175.0 (#216570) Thanks @RomneyDa.\n\n### Fixes\n\n- **Workspace and tool permissions:** Honor file-read policy when loading media, keep sandboxed boot checks in the workspace, keep private Gateway files out of worker results, apply role restrictions to agent workspace and memory lookups, stop a denied write rule from implicitly allowing patch edits, and require the installed Gateway’s own CLI for agent commands that reach it (#214182, #214178, #214172, #214395, #215656, #214637) Thanks @joshavant, @obviyus, @Alix-007, and @daniel-lxs.\n- **Chat and plugin boundaries:** Keep private fallback notices and protected X posts out of guest chats, restrict collaborative steering to human callers, honor the plugin allowlist for helper inference, strengthen Code Mode isolation, and update OpenClaw’s HTTP client (#214369, #213896, #214275, #214342, #214349, #214115; related #92473) Thanks @obviyus, @guscamara, @joshavant, and @daniel-lxs.\n- **Session transcripts:** Keep rewritten history readable, bound scans of compressed transcripts, resume browser chats with cold history, and keep legacy chats usable after a reset (#213441, #215479, #212717, #214662; related #211961, #214565) Authored by @steipete. Thanks @sukhdeepjohar, @NOVA-Openclaw, @obviyus, @vincentkoc, @daniel-lxs, and @dabase.\n- **Active sessions:** Keep queued input when aborting by session key, end blocking waits when steering arrives, retain accepted peer reports after a yield, and prevent repeated wakes after tool completion (#214446, #215022, #215111, #214710; related #214995) Thanks @obviyus and @daniel-lxs.\n- **Subagent replies:** A finished child can still deliver its answer when the Gateway pauses new work, and the parent waits for pending children before reporting a missing answer (#209831, #214660) Thanks @freeqaz-openai, @freeqaz, and @obviyus.\n- **Gateway and Workboard recovery:** Restart a macOS Gateway stalled during native shutdown, keep recovery alive after a failed reload, recover deferred agents after a database failure, and clean up Workboard workspaces after their workers finish (#213744, #214657, #214684, #214056, #214703; related #214659, #214691) Thanks @daniel-lxs, @ceckert, and @etzelm.\n- **Recurring work:** Keep idle automations alive while waiting for work, and let cron finish maintenance safely when agent databases are closing or being deleted (#204513, #211123; related #204291) Thanks @SunnyShu0925, @etzelm, @seriouslysean, and @ceckert.\n- **Matrix and Telegram:** Keep permitted Matrix room messages moving after an unreadable event, prevent an inherited reply target from blocking cron-triggered Telegram sends, and preserve photos in batched Telegram replies (#213771, #213619, #215108, #215338; related #213592, #215103, #215334) Thanks @joshavant, @SunnyShu0925, @etzelm, @obviyus, @alexph-dev, and @daniel-lxs.\n- **Slack:** Start configured ACP sessions only for permitted messages, deliver unrelated messages past a blocked message, and keep forwarded images and complete rich-text messages in replies (#214096, #213832, #214827, #214408; related #214753, #214355) Thanks @joshavant and @daniel-lxs.\n- **Discord:** Keep slash replies visible when they are long, contain many attachments, or include a file over the upload limit (#214635, #215075, #215225, #215287, #215643; related #214634, #215068, #215212, #215286, #215627) Thanks @xinxuxin and @daniel-lxs.\n- **Chat routing:** Route Feishu direct chats to the sender’s session and Google Chat DMs to the agent bound to the contact (#205795, #214426; related #205708) Thanks @SunnyShu0925, @etzelm, @q1941962279, and @obviyus.\n- **Talk and Voice Call:** Keep Twilio calls answering after reload, preserve saved ElevenLabs choices, keep Talk ready when an inactive provider has an unresolved secret, and send final Gemini Live transcripts to the agent (#215449, #215163, #215019, #213216; related #215352, #215145, #214992) Thanks @daniel-lxs, @ccboteful, @griswomw2, and @mcdax.\n- **Google AI Ultra:** Keep plan models visible in the picker after access expires, and show paste instructions only when needed (#213412, #212141) Thanks @hannesrudolph and @obviyus.\n- **Google AI Ultra monthly allowance:** Stop retrying once the shared Gemini plan allowance is exhausted, show the reset time when Google provides it, and suggest using a Gemini API key in the meantime (#217063) Thanks @obviyus.\n- **Model connection checks:** Test the account you named, choose a compatible model for Google accounts, and clean up temporary files if the check cannot start (#215070, #214795, #215554; related #214998, #214442, #215538) Thanks @daniel-lxs, @alexph-dev, @Alix-007, and @yjhannis.\n- **Gemini Decision:** Report an invalid API key as an authentication failure rather than unsupported input (#213946; related #213929) Thanks @daniel-lxs.\n- **Gemini tool history:** Keep previous tool calls working when switching to Gemini 2.5 Flash, and retain encrypted tool reasoning on follow-up turns with Gemini through OpenRouter (#212919, #211799; related #211798) Thanks @daniel-lxs, @ReidTait, and @jalehman.\n- **Provider requests:** Keep tool results linked to their original calls when replaying Responses history, preserve reasoning across tool calls on quantized DeepSeek V4.1 Flash, and restore Anthropic prompt-cache validation (#213146, #213683, #214535; related #213113) Thanks @daniel-lxs, @hkfires, and @etzelm.\n- **Provider routing:** Send Ollama chats to each model’s configured server, let keyless local models use their default API, and make Kimi work after Moonshot China setup in both packaged and source installs (#214699, #212003, #214455, #214544; related #214680, #211898, #214330, #214504) Thanks @daniel-lxs, @anmol0b, and @Lian-Hu-Agent.\n- **Model switching and fallback:** Try a backup account for same-model fallback, retry the backup after an idle model selection, keep other ClawRouter models usable after a policy denial, and avoid a false error after a live model switch (#214855, #215248, #215142, #213041; related #215220, #184733) Thanks @daniel-lxs, @hannesrudolph, @Alix-007, and @jjkaye.\n- **Fallback accounts and partial replies:** Use the named account for a fallback model and try the next configured model when a failed attempt produced only an undelivered draft and is safe to replay (#214049,\n\n[Release notes excerpt truncated by AgentOS.]",
+    "signals": [
+      "security",
+      "sessions",
+      "updates",
+      "models",
+      "gateway-lifecycle"
+    ]
+  },
+  "manifest": {
+    "status": "blocked",
+    "exactEntry": true,
+    "reason": "Official distribution requires fresh production certification and a passing dependency audit."
+  },
+  "lifecycle": {
+    "currentStage": "certification",
+    "nonMutating": true,
+    "stages": [
+      {
+        "id": "discovered",
+        "label": "Discovered",
+        "status": "complete",
+        "evidence": [
+          "Selected from official upstream release discovery."
+        ]
+      },
+      {
+        "id": "intake",
+        "label": "Intake",
+        "status": "complete",
+        "evidence": [
+          "Structured compatibility intake generated."
+        ]
+      },
+      {
+        "id": "audit",
+        "label": "Audit",
+        "status": "blocked",
+        "evidence": [
+          "Installed npm package did not match official identity."
+        ]
+      },
+      {
+        "id": "certification",
+        "label": "Certification",
+        "status": "blocked",
+        "evidence": [
+          "Installed npm package did not match official identity."
+        ]
+      },
+      {
+        "id": "promotion",
+        "label": "Promotion",
+        "status": "pending",
+        "evidence": [
+          "No manifest promotion was performed by intake."
+        ]
+      },
+      {
+        "id": "intake-certified-closed",
+        "label": "Intake certified/closed",
+        "status": "pending",
+        "evidence": [
+          "The intake remains open until certification and promotion are complete."
+        ]
+      },
+      {
+        "id": "version-policy-updated",
+        "label": "Version policy updated",
+        "status": "pending",
+        "evidence": [
+          "No AgentOS version policy was changed."
+        ]
+      },
+      {
+        "id": "production-pin-consistency",
+        "label": "Production pin consistency",
+        "status": "pending",
+        "evidence": [
+          "No production or deployment pin was changed or verified by intake."
+        ]
+      }
+    ]
+  },
+  "impact": {
+    "severity": "critical",
+    "classifications": [
+      "BEHAVIOR_CHANGE",
+      "SECURITY_CRITICAL"
+    ],
+    "affectedAgentOsModules": [],
+    "changedDomains": [],
+    "requiredChecks": [
+      {
+        "id": "static-compatibility",
+        "label": "Run static OpenClaw contract compatibility",
+        "reason": "Confirm the bounded upstream contract diff and AgentOS normalizers remain interpretable.",
+        "commands": [
+          "pnpm test -- tests/openclaw-update-contract-diff.test.ts tests/openclaw-gateway-first-contract.test.ts"
+        ]
+      },
+      {
+        "id": "session-security",
+        "label": "Run session and multi-user security certification",
+        "reason": "Session visibility, transcript reachability, users, tools, or authorization evidence changed.",
+        "commands": [
+          "pnpm test -- tests/openclaw-session-security-policy.test.ts tests/openclaw-multi-user-boundary.test.ts tests/openclaw-multi-user-identity.test.ts",
+          "pnpm openclaw:multi-user-e2e"
+        ]
+      },
+      {
+        "id": "shared-gateway-trust-review",
+        "label": "Review shared-Gateway trust boundary",
+        "reason": "The shared Gateway must remain a trusted-team boundary unless upstream identity policy proves stronger tenant isolation.",
+        "commands": [
+          "docs/openclaw-2026.12.7-compatibility-audit.md"
+        ]
+      }
+    ],
+    "rationale": [
+      "Security-sensitive authorization, session, config, or runtime behavior requires explicit review.",
+      "Operational behavior or default semantics may have changed beyond the static method list.",
+      "The exact target is blocked by the AgentOS compatibility manifest."
+    ]
+  },
+  "certification": {
+    "status": "not-certified",
+    "normalUpdateAllowed": false,
+    "requiredChecks": [
+      {
+        "id": "static-compatibility",
+        "label": "Run static OpenClaw contract compatibility",
+        "reason": "Confirm the bounded upstream contract diff and AgentOS normalizers remain interpretable.",
+        "commands": [
+          "pnpm test -- tests/openclaw-update-contract-diff.test.ts tests/openclaw-gateway-first-contract.test.ts"
+        ]
+      },
+      {
+        "id": "session-security",
+        "label": "Run session and multi-user security certification",
+        "reason": "Session visibility, transcript reachability, users, tools, or authorization evidence changed.",
+        "commands": [
+          "pnpm test -- tests/openclaw-session-security-policy.test.ts tests/openclaw-multi-user-boundary.test.ts tests/openclaw-multi-user-identity.test.ts",
+          "pnpm openclaw:multi-user-e2e"
+        ]
+      },
+      {
+        "id": "shared-gateway-trust-review",
+        "label": "Review shared-Gateway trust boundary",
+        "reason": "The shared Gateway must remain a trusted-team boundary unless upstream identity policy proves stronger tenant isolation.",
+        "commands": [
+          "docs/openclaw-2026.12.7-compatibility-audit.md"
+        ]
+      }
+    ],
+    "automaticActionsPerformed": [
+      "No AgentOS version policy was changed.",
+      "No compatibility manifest entry was written.",
+      "No Gateway or runtime mutation was performed.",
+      "No Docker or Railway pin was changed.",
+      "No deployment, publish, or merge was performed."
+    ]
+  },
+  "intakeHash": "e5bbd1a9a9deb41e5ee6a0bbf4fd5ed8059d7e971f2f0d77e6a8f981e8b3d7fa"
+}
