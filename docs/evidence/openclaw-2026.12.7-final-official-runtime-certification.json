@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-12T22:26:05.557Z",
+  "generatedAt": "2026-12-12T23:06:09.806Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "agentosHead": "30bf59ef522676f6ab62f5e5ba5b4f771be4defb",
-    "certifiedCodeHead": "30bf59ef522676f6ab62f5e5ba5b4f771be4defb",
+    "agentosHead": "33191fe47999d87de94bbae0bc4c37d6326acd73",
+    "certifiedCodeHead": "33191fe47999d87de94bbae0bc4c37d6326acd73",
     "branch": "main",
     "workingTreeClean": true,
     "repositoryDirtyFilesCount": 0,
-    "gitDescribe": "archive/branches/2026-12-07/codex/reuse-gateway-snapshot-inventory-49-g30bf59ef",
+    "gitDescribe": "archive/branches/2026-12-07/codex/reuse-gateway-snapshot-inventory-55-g33191fe4",
     "openClaw": {
       "version": "2026.12.7",
       "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
@@ -126,8 +126,8 @@
       "talk-session-close-disposition",
       "update-run-consent-identity-v1"
     ],
-    "connectionId": "d8333e7f-4876-40bf-9416-f1cf112c044c",
-    "deviceId": "0557bd588394ad32dd39448063ba66746f9f2c5ac1b9ee622dcfd146e0f3a5db"
+    "connectionId": "8b8528c0-e20d-4de7-a64a-b88e0343b14f",
+    "deviceId": "ebed0795d21652b65d5f28cf9edc42db416fc88b93c72f49fa31bce467e7d8f4"
   },
   "auth": {
     "defaultSharedStateMode": "managed-write",
@@ -190,7 +190,8 @@
       "operation": "update status",
       "method": "update.status",
       "status": "SKIPPED",
-      "reason": "OpenClaw CLI is not installed or could not be resolved."
+      "reason": "AgentOS CLI fallback was used; native official production proof is unavailable for this operation.",
+      "fallbackTotal": 1
     },
     {
       "surface": "agents",
@@ -198,7 +199,7 @@
       "method": "agents.list",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "sessions",
@@ -206,7 +207,7 @@
       "method": "sessions.list",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "tasks",
@@ -221,7 +222,7 @@
       "method": "models.list",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "models",
@@ -229,7 +230,7 @@
       "method": "models.status",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "channels",
@@ -237,7 +238,7 @@
       "method": "channels.status",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "config",
@@ -245,7 +246,7 @@
       "method": "config.get",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "config",
@@ -253,7 +254,7 @@
       "method": "config.schema",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "config",
@@ -261,7 +262,7 @@
       "method": "config.schema.lookup",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "cron",
@@ -269,7 +270,7 @@
       "method": "cron.status",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "cron",
@@ -277,7 +278,7 @@
       "method": "cron.list",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "skills",
@@ -285,7 +286,7 @@
       "method": "skills.list",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "plugins",
@@ -293,7 +294,7 @@
       "method": "plugins.list",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "protocol",
@@ -308,7 +309,7 @@
       "method": "models.status",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "agents",
@@ -316,7 +317,7 @@
       "method": "agents.add",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "agents",
@@ -324,7 +325,7 @@
       "method": "agents.update",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "agents",
@@ -465,7 +466,7 @@
       "method": "config.set",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "config",
@@ -473,7 +474,7 @@
       "method": "config.unset",
       "status": "PASS",
       "reason": "Native production-selected Gateway operation completed.",
-      "fallbackTotal": 2
+      "fallbackTotal": 1
     },
     {
       "surface": "cron",
@@ -669,8 +670,8 @@
     }
   ],
   "observations": {
-    "firstConnectionId": "d8333e7f-4876-40bf-9416-f1cf112c044c",
-    "reconnectConnectionId": "4d5ba39c-546b-44e9-adc4-b61ee06affcb",
+    "firstConnectionId": "8b8528c0-e20d-4de7-a64a-b88e0343b14f",
+    "reconnectConnectionId": "e090030b-edca-4454-af44-b9bcbf8f3811",
     "deviceIdStableAcrossRestart": true,
     "eventBridgeStarted": true,
     "eventBridgeReconnected": true,
