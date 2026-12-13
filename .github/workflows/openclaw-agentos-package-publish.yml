@@ -157,7 +157,8 @@ jobs:
           npm pack ./packages/agentos --pack-destination "$RUNNER_TEMP/agentos-core"
           archives=("$RUNNER_TEMP"/agentos-core/*.tgz)
           node packages/agentos/scripts/smoke-package.mjs --tarball "${archives[0]}"
-          tar -xzf "${archives[0]}" -C "$RUNNER_TEMP/agentos-core"
+          # A relative archive path prevents GNU tar treating a Windows drive letter as a remote host.
+          (cd "$RUNNER_TEMP/agentos-core" && tar -xzf ./*.tgz)
       - name: Install exact OpenClaw and verified AgentOS fixture
         run: |
           npm install --prefix "$RUNNER_TEMP/openclaw-runtime" --no-audit --no-fund "openclaw@$OPENCLAW_VERSION"
