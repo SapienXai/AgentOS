@@ -1,8 +1,8 @@
 {
-  "candidateCommit": "4b05a8688e2594259721002a212608a3b1726351",
+  "candidateCommit": "d698e9847c0b07461c6bd80cf71817e9229d5cd0",
   "productionReady": false,
   "tests": {
-    "passed": 2379,
+    "passed": 2380,
     "skipped": 1,
     "failed": 0
   },
@@ -55,5 +55,7 @@
       ],
       "blockingAdvisoryCount": 25
     }
-  ]
+  ],
+  "desktopRustTestsPassed": 13,
+  "concurrentNotesRepetitions": 10
 }
