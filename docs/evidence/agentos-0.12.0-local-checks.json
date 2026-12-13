@@ -1,0 +1,59 @@
+{
+  "candidateCommit": "4b05a8688e2594259721002a212608a3b1726351",
+  "productionReady": false,
+  "tests": {
+    "passed": 2379,
+    "skipped": 1,
+    "failed": 0
+  },
+  "openClawAudits": [
+    {
+      "version": "2026.12.7",
+      "status": "blocked",
+      "packageIntegrity": "sha512-2PIeN4XoEa9xzHh+mg2XX54uxaLUzpnbSysDePqxVC1Cipr+T3/lRWMNNlmlQDjZEhKHbHtrU7l3NBMo4i6CVQ==",
+      "auditedAt": "2026-12-13T08:03:23.904Z",
+      "graphSha256": "bc78dab2692f76e66ccd56eb66cc986d518cb422f58af6acbc809add7d4bc509",
+      "lockSha256": "c74b28e09b940be409d8278f27ce2acd93726df63d8d3b653c93c63b1e60fdea",
+      "platform": "darwin/arm64",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 12,
+        "high": 5,
+        "critical": 0,
+        "total": 17
+      },
+      "blockingPackages": [
+        "npm",
+        "openclaw",
+        "tar",
+        "undici",
+        "ws"
+      ],
+      "blockingAdvisoryCount": 26
+    },
+    {
+      "version": "2026.12.10",
+      "status": "blocked",
+      "packageIntegrity": "sha512-oERunOShJYs4NPndCVGsui/QwZAKuDCgTC8UprOh4tC6Ifk9ZutMIqHVVHlEb8zyBKUyI+MZiyZdmE0V4WEliQ==",
+      "auditedAt": "2026-12-13T08:03:41.454Z",
+      "graphSha256": "9b8ea1539fb10299b346f5b8a5cd0834d274020029bd9582cacf8b9f52a8791b",
+      "lockSha256": "c31215da65a06655ea35a20de4822186f1d53b7782ab253e1863e6b602788001",
+      "platform": "darwin/arm64",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 13,
+        "high": 3,
+        "critical": 0,
+        "total": 16
+      },
+      "blockingPackages": [
+        "npm",
+        "tar",
+        "undici"
+      ],
+      "blockingAdvisoryCount": 25
+    }
+  ]
+}
