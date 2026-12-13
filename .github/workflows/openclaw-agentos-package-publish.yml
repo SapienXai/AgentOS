@@ -145,10 +145,25 @@ jobs:
         with:
           name: openclaw-agentos-clawpack
           path: clawhub-package-artifact
+      - uses: pnpm/action-setup@v4
+        if: ${{ !inputs.publish }}
+        with:
+          version: 10.30.3
+      - name: Build the matching Core CLI before its first public release
+        if: ${{ !inputs.publish }}
+        run: |
+          pnpm install --frozen-lockfile
+          mkdir -p "$RUNNER_TEMP/agentos-core"
+          npm pack ./packages/agentos --pack-destination "$RUNNER_TEMP/agentos-core"
+          archives=("$RUNNER_TEMP"/agentos-core/*.tgz)
+          node packages/agentos/scripts/smoke-package.mjs --tarball "${archives[0]}"
+          tar -xzf "${archives[0]}" -C "$RUNNER_TEMP/agentos-core"
       - name: Install exact OpenClaw and verified AgentOS fixture
         run: |
           npm install --prefix "$RUNNER_TEMP/openclaw-runtime" --no-audit --no-fund "openclaw@$OPENCLAW_VERSION"
-          node packages/openclaw-agentos/scripts/download-core-fixture.mjs "$RUNNER_TEMP/agentos-core"
+      - name: Require the public checksummed Core for publication
+        if: inputs.publish
+        run: node packages/openclaw-agentos/scripts/download-core-fixture.mjs "$RUNNER_TEMP/agentos-core"
       - name: Test fresh install, upgrade, CLI, and skill discovery
         run: |
           artifacts=(clawhub-package-artifact/*.tgz)
@@ -160,7 +175,12 @@ jobs:
           ' "${artifacts[0]}"
           node --test packages/openclaw-agentos/tests/*.test.mjs
           args=("$RUNNER_TEMP/openclaw-runtime/node_modules/openclaw/openclaw.mjs" "${artifacts[0]}" "$RUNNER_TEMP/agentos-core/package/bin/agentos.js")
-          if [[ "$OPENCLAW_VERSION" == "$STABLE" ]]; then args+=("$PREVIOUS"); fi
+          if [[ "$OPENCLAW_VERSION" == "$STABLE" ]]; then
+            previous_host=$(node -p "require('./packages/openclaw-agentos/release.json').previousOpenClawVersion")
+            [[ "$previous_host" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            npm install --prefix "$RUNNER_TEMP/previous-runtime" --no-audit --no-fund "openclaw@$previous_host"
+            args+=("$PREVIOUS" "$RUNNER_TEMP/previous-runtime/node_modules/openclaw/openclaw.mjs")
+          fi
           node packages/openclaw-agentos/tests/native-smoke.mjs "${args[@]}"
 
   dry-run:

@@ -30,10 +30,10 @@ The current Core CLI is distributed through [GitHub Releases](https://github.com
    node packages/openclaw-agentos/scripts/check-artifact.mjs /path/to/clawpack.tgz
    node packages/openclaw-agentos/tests/native-smoke.mjs \
      /path/to/openclaw/openclaw.mjs /path/to/clawpack.tgz \
-     /path/to/agentos/package/bin/agentos.js 0.1.2
+     /path/to/agentos/package/bin/agentos.js 0.1.3 /path/to/previous-openclaw/openclaw.mjs
    ```
 
-   Pass the public previous version as the final argument to also test a public-to-candidate upgrade and standalone skill discovery. Exercise the skill in an isolated OpenClaw agent session with a local model and limited tools. Confirm it reads the skill, recommends the actual diagnostic command, and reports unavailable evidence as unknown.
+   Pass the public previous version and its compatible OpenClaw entry point to also test a public-to-candidate upgrade and standalone skill discovery. Exercise the skill in an isolated OpenClaw agent session with a local model and limited tools. Confirm it reads the skill, recommends the actual diagnostic command, and reports unavailable evidence as unknown.
 
 4. Check local and Actions evidence before publication. Both release workflows default to dry-run and every pull request stays dry-run-only. The plugin workflow checks manifest/SDK compatibility, the packaged boundary, upstream runtime lint, and native installation on Linux, macOS, and Windows. The standalone workflow validates metadata, exact bundle parity, and native skill installation. The OpenClaw watcher probes newer stable releases and reports registry drift without advancing a dependency or publishing. The Core release workflow reports this evaluation independently.
 

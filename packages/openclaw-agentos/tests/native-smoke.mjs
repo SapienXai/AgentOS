@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-const [, , cliPath, artifact, corePath, previousVersion] = process.argv;
+const [, , cliPath, artifact, corePath, previousVersion, previousCli] = process.argv;
 assert.ok(cliPath && artifact && corePath, "Pass the OpenClaw entry, ClawPack artifact, and AgentOS CLI entry.");
 const temp = mkdtempSync(path.join(os.tmpdir(), "agentos-native-smoke-"));
 const upstream = path.resolve(cliPath);
@@ -51,8 +51,8 @@ function profile(name, gatewayPort) {
   };
 }
 
-function openclaw(env, args, expectedCode = 0) {
-  const run = spawnSync(process.execPath, [upstream, ...args], {
+function openclaw(env, args, expectedCode = 0, entry = upstream) {
+  const run = spawnSync(process.execPath, [entry, ...args], {
     env, cwd: env.HOME, encoding: "utf8", timeout: 120_000, windowsHide: true
   });
   assert.ifError(run.error);
@@ -75,11 +75,12 @@ try {
   const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH";
   const runtimeVersion = openclaw(env, ["--version"]).stdout.trim();
   if (previousVersion) {
+    const previousRuntime = previousCli ? path.resolve(previousCli) : upstream;
     const upgrade = profile("upgrade", await unusedPort());
     openclaw(upgrade, [
       "plugins", "install", `clawhub:@sapienx/openclaw-agentos@${previousVersion}`, "--accept-capabilities"
-    ]);
-    openclaw(upgrade, ["config", "set", "plugins.entries.agentos.config", "{}"]);
+    ], 0, previousRuntime);
+    openclaw(upgrade, ["config", "set", "plugins.entries.agentos.config", "{}"], 0, previousRuntime);
     const before = JSON.parse(readFileSync(upgrade.OPENCLAW_CONFIG_PATH));
     openclaw(upgrade, ["plugins", "install", path.resolve(artifact), "--force", "--no-enable", "--accept-capabilities"]);
     const after = JSON.parse(readFileSync(upgrade.OPENCLAW_CONFIG_PATH));

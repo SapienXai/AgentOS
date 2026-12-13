@@ -23,7 +23,11 @@ for (const file of [core, plugin + "/package.json", plugin + "/openclaw.plugin.j
 }
 update(plugin + "/release.json", text => {
   const release = JSON.parse(text);
-  if (version !== current) release.previousPluginVersion = JSON.parse(read(plugin + "/package.json")).version;
+  if (version !== current) {
+    const previous = JSON.parse(read(plugin + "/package.json"));
+    release.previousPluginVersion = previous.version;
+    release.previousOpenClawVersion = previous.openclaw.build.openclawVersion;
+  }
   release.skill.version = release.agentOsSmokeVersion = version;
   return JSON.stringify(release, null, 2) + "\n";
 });

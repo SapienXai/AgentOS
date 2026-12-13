@@ -420,6 +420,12 @@ export async function appendWorkspaceNote(workspacePath: string, note: MemoryNot
   if (!text || text.length > 600 || redactSecretText(text) !== text || /[\p{Cc}\p{Cf}]/u.test(text)) {
     throw new Error("Use a short, plain text note without credentials.");
   }
+  // Enqueue before async path resolution so simultaneous notes keep their submission order.
+  // The canonical file lock below also serializes aliases and ordinary editor saves.
+  return queueWorkspaceWrite("notes:" + path.resolve(workspacePath), () => appendValidatedNote(workspacePath, note.category, text));
+}
+
+async function appendValidatedNote(workspacePath: string, category: MemoryNote["category"], text: string) {
   const { file, absolutePath, workspaceRealPath } = await resolveWorkspaceManagedFileForPath(workspacePath, "memory/decisions.md");
   if (!file.editable) throw new Error("Shared memory is not editable.");
   return queueWorkspaceWrite(path.join(workspaceRealPath, file.path), async () => {
@@ -433,7 +439,7 @@ export async function appendWorkspaceNote(workspacePath: string, note: MemoryNot
       }
       await assertExistingFileSafe(absolutePath, workspaceRealPath);
       const current = await handle.readFile("utf8");
-      const line = "- **" + note.category + "** · " + text;
+      const line = "- **" + category + "** · " + text;
       if (current.split(/\r?\n/).includes(line)) return { added: false };
       const entry = (current && !current.endsWith("\n") ? "\n" : "") + line + "\n";
       if (stat.size + Buffer.byteLength(entry) > WORKSPACE_MANAGED_FILE_MAX_BYTES) {
