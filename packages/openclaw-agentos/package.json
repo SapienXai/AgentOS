@@ -1,6 +1,6 @@
 {
   "name": "@sapienx/openclaw-agentos",
-  "version": "0.1.3",
+  "version": "0.12.0",
   "description": "Native OpenClaw CLI bridge for launching and inspecting the AgentOS control plane",
   "type": "module",
   "license": "MIT",

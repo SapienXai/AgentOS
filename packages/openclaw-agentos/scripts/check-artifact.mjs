@@ -22,7 +22,7 @@ assert.equal(pkg.name, "@sapienx/openclaw-agentos");
 assert.equal(pkg.openclaw.build.openclawVersion, pkg.devDependencies.openclaw);
 assert.equal(pkg.openclaw.build.pluginSdkVersion, pkg.devDependencies.openclaw);
 assert.equal(release.openClawTestVersions.at(-1), pkg.devDependencies.openclaw);
-assert.equal(pkg.openclaw.compat.pluginApi, `>=${release.openClawTestVersions[0]} <=${pkg.devDependencies.openclaw}`);
+assert.equal(pkg.openclaw.compat.pluginApi, release.openClawTestVersions.length === 1 ? pkg.devDependencies.openclaw : `>=${release.openClawTestVersions[0]} <=${pkg.devDependencies.openclaw}`);
 assert.equal(pkg.peerDependencies.openclaw, release.openClawTestVersions.join(" || "));
 assert.match(release.agentOsSmokeVersion, /^\d+\.\d+\.\d+$/);
 assert.deepEqual(manifest.activation, { onStartup: false, onCommands: ["agentos"] });

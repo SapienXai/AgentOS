@@ -6,13 +6,14 @@ SapienX publishes the [AgentOS Plugin](https://clawhub.ai/plugins/@sapienx/openc
 
 OpenClaw owns plugin discovery, demand-loading for the `agentos` CLI command, skill discovery, Gateway state, permissions, and workforce execution. The bridge delegates to the separately installed AgentOS CLI. It resolves an absolute `AGENTOS_BIN`, an installed package, or an executable on PATH, in that order. The bridge runs shell-free, ships without runtime dependencies or lifecycle scripts, and only forwards known CLI operations. Exit 127 means the executable is absent.
 
-The 0.1.3 bridge targets OpenClaw 2026.11.5 (AgentOS Core's recommended version), 2026.11.10 (previous bridge build target), and 2026.12.1 (SDK build and latest stable at preparation). OpenClaw's installer supports a bounded range. The API range uses `>=2026.11.5 <=2026.12.1`; only the versions in `release.json` run through the native matrix. This matrix certifies the plugin boundary. AgentOS Core has its own runtime and release certification.
+The 0.12.0 bridge targets the exact OpenClaw 2026.12.7 SDK. The native matrix follows `openClawTestVersions` in `release.json`. Core runtime certification remains a separate gate.
 
 The current Core CLI is distributed through [GitHub Releases](https://github.com/SapienXai/AgentOS/releases), with per-platform SHA-256 checksums. The Core package on npm has its own release history. Use the published CLI pinned by `agentOsSmokeVersion` in `release.json` when reproducing the native checks below.
 
 ## Prepare a release
 
-1. Check the public plugin and skill versions and the latest stable OpenClaw release. Maintain their independent versions. Update the plugin package, manifest, SDK pin, lockfile, compatibility range, README, and changelog together. Set the standalone skill version and its release note in `packages/openclaw-agentos/release.json`. Set `previousPluginVersion` to the actual public plugin version for the upgrade test.
+1. Run `pnpm release:sync X.Y.Z` from the last released checkout. This updates the Core version, desktop metadata, plugin, standalone skill and CLI fixture together. Verify `previousPluginVersion` against ClawHub. Update release notes, plugin changelog and skill change description. Run `pnpm check:release`.
+   Build the candidate with Release AgentOS. Record exact archive, runtime, image, rollback and installer evidence before dispatching Publish all AgentOS channels on main with the certified version. It checks the production gate, publishes accepted GitHub assets, publishes npm and waits for both ClawHub workflows. If interrupted after publication, verify existing versions and resume only missing channels with their individual workflows. Never overwrite an existing version.
 2. Run these checks from the repository root after installing the ClawHub CLI version pinned in `release.json`.
 
    ```sh

@@ -1,0 +1,68 @@
+name: Publish all AgentOS channels
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Exact certified AgentOS version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: agentos-all-channels
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'SapienXai/AgentOS' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: agentos-public-release
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.30.3
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.12.1
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Require all CLI proofs before publication
+        run: |
+          test "$VERSION" = "$(node -p "require('./packages/agentos/package.json').version")"
+          pnpm check:release
+          pnpm check:production-release
+          pnpm --silent check:production-release --plan | jq -e '.cliProofs | length == 4'
+          npm install -g "clawhub@$(jq -r .clawHubVersion packages/openclaw-agentos/release.json)"
+          pnpm --filter @sapienx/openclaw-agentos test
+          pnpm --filter @sapienx/openclaw-agentos pack:clawhub
+          node packages/openclaw-agentos/scripts/check-artifact.mjs
+          node packages/openclaw-agentos/scripts/check-drift.mjs plugin
+          node packages/openclaw-agentos/scripts/check-drift.mjs skill
+      - name: Check registry access
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm whoami > /dev/null
+      - name: Publish verified CLI and accepted desktop platforms
+        run: bash scripts/dispatch-channel.sh publish-agentos.yml
+      - name: Publish the accepted npm archive
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          pnpm publish:agentos
+          test "$(npm view @sapienx/agentos dist-tags.latest)" = "$VERSION"
+      - name: Publish and verify the plugin and standalone skill
+        run: |
+          bash scripts/dispatch-channel.sh openclaw-agentos-package-publish.yml
+          bash scripts/dispatch-channel.sh openclaw-agentos-skill-publish.yml
+          test "$(gh api repos/$GITHUB_REPOSITORY/releases/latest --jq .tag_name)" = "agentos-v$VERSION"

@@ -7,7 +7,9 @@ metadata: { "openclaw": { "emoji": "🧭", "homepage": "https://agentos.sapienx.
 
 # AgentOS operator guide
 
-**Run AI agents like a company.** AgentOS is the human operating layer above OpenClaw. Use it when an operator needs to onboard a workforce, see what workers are doing, review outputs, or decide what to recover or approve. OpenClaw owns the Gateway, execution, agents, sessions, tasks, memory, permissions, models, tools, accounts, channels, plugins, and skills.
+**Run AI agents like a company.** Before updating, compare the CLI and plugin versions with the release notes and check the supported OpenClaw version. Verify completion in Update Center before retrying interrupted tasks.
+
+AgentOS is the human operating layer above OpenClaw. Use it when an operator needs to onboard a workforce, see what workers are doing, review outputs, or decide what to recover or approve. OpenClaw owns the Gateway, execution, agents, sessions, tasks, memory, permissions, models, tools, accounts, channels, plugins, and skills.
 
 [![AgentOS Mission Control](https://raw.githubusercontent.com/SapienXai/AgentOS/main/public/readme/agentos-core.webp)](https://youtu.be/ribFHZuKRos)
 

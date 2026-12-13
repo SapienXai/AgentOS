@@ -681,6 +681,7 @@ function parseCliArgs(argv) {
 if (path.resolve(process.argv[1] || "") === scriptPath) {
   try {
     const args = parseCliArgs(process.argv.slice(2));
+    if (!process.argv.slice(2).length) await import("../../../scripts/sync-release.mjs");
     const result = checkReleaseConsistency(args);
     const output = formatReleaseConsistencyResult(result);
 

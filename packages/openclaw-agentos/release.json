@@ -3,10 +3,10 @@
   "openClawTestVersions": [
     "2026.12.7"
   ],
-  "agentOsSmokeVersion": "0.11.1",
-  "previousPluginVersion": "0.1.2",
+  "agentOsSmokeVersion": "0.12.0",
+  "previousPluginVersion": "0.1.3",
   "skill": {
-    "version": "0.1.3",
+    "version": "0.12.0",
     "name": "AgentOS Skill",
     "topics": "agentos,operator-control-plane,workforce",
     "changelog": "Update Mission Control, onboarding, capability diagnostics, and supported recovery guidance."

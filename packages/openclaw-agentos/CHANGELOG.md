@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0
+
+- Match the AgentOS CLI and skill release and target OpenClaw 2026.12.7.
+
 ## 0.1.3
 
 - Build against OpenClaw 2026.12.1 and declare exact bridge compatibility.

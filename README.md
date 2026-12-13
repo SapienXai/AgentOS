@@ -179,18 +179,18 @@ Windows PowerShell:
 iwr https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.ps1 | iex
 ```
 
-When the [AgentOS 0.11.1 release](https://github.com/SapienXai/AgentOS/releases/tag/agentos-v0.11.1) becomes available, use these commands to pin the GitHub CLI install to that version.
+When the [AgentOS 0.12.0 release](https://github.com/SapienXai/AgentOS/releases/tag/agentos-v0.12.0) becomes available, use these commands to pin the GitHub CLI install to that version.
 
 macOS or Linux:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.sh | AGENTOS_VERSION=0.11.1 bash
+curl -fsSL https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.sh | AGENTOS_VERSION=0.12.0 bash
 ```
 
 Windows PowerShell:
 
 ```powershell
-$env:AGENTOS_VERSION='0.11.1'; iwr https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.ps1 | iex
+$env:AGENTOS_VERSION='0.12.0'; iwr https://raw.githubusercontent.com/SapienXai/AgentOS/main/install.ps1 | iex
 ```
 
 ### Start AgentOS
@@ -371,7 +371,7 @@ Several operations spawn local processes, inspect transcript files, or write to 
 
 ## Compatibility
 
-AgentOS `0.11.1` is the engineering candidate. Start with a clean AgentOS
+AgentOS `0.12.0` is the engineering candidate. Start with a clean AgentOS
 installation and keep any existing OpenClaw files and workspaces in place.
 
 OpenClaw development target: [exact stable version](lib/openclaw/runtime-target.json). When OpenClaw is absent, clean setup discovers the latest stable release on npm and installs the exact version the owner approves. Existing installations stay under their owner’s control. Production release eligibility is checked separately.

@@ -149,3 +149,25 @@ function readPackageVersion(repoRoot: string) {
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("unified release checks the plugin, skill, CLI fixture and desktop lock", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "agentos-sync-"));
+  t.after(async () => (await import("node:fs/promises")).rm(dir, { recursive: true, force: true }));
+  for (const file of ["packages/agentos/package.json", "packages/openclaw-agentos/package.json",
+    "packages/openclaw-agentos/openclaw.plugin.json", "packages/openclaw-agentos/release.json",
+    "apps/desktop/src-tauri/tauri.conf.json", "apps/desktop/src-tauri/Cargo.toml", "apps/desktop/src-tauri/Cargo.lock",
+    "README.md", "packages/agentos/README.md", "packages/openclaw-agentos/README.md"]) {
+    await cp(path.join(rootDir, file), path.join(dir, file));
+  }
+  const run = (...args: string[]) => spawnSync(process.execPath, [path.join(rootDir, "scripts/sync-release.mjs"), ...args], { cwd: dir, encoding: "utf8" });
+  assert.equal(run("invalid").status, 1);
+  assert.equal(run("9.8.7").status, 0);
+  const metadata = path.join(dir, "packages/openclaw-agentos/release.json");
+  const release = JSON.parse(await readFile(metadata, "utf8"));
+  assert.equal(release.skill.version, "9.8.7");
+  assert.equal(release.agentOsSmokeVersion, "9.8.7");
+  assert.match(await readFile(path.join(dir, "apps/desktop/src-tauri/Cargo.lock"), "utf8"), /agentos-desktop"\nversion = "9\.8\.7"/);
+  release.skill.version = "0.0.1";
+  await writeFile(metadata, JSON.stringify(release));
+  assert.match(run().stderr, /Version drift.*release.json/);
+});
