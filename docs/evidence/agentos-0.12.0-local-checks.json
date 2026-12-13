@@ -1,5 +1,5 @@
 {
-  "candidateCommit": "d698e9847c0b07461c6bd80cf71817e9229d5cd0",
+  "candidateCommit": "e5222f039e066a6b8b98100537b4c79077eedf87",
   "productionReady": false,
   "tests": {
     "passed": 2380,
@@ -57,5 +57,45 @@
     }
   ],
   "desktopRustTestsPassed": 13,
-  "concurrentNotesRepetitions": 10
+  "concurrentNotesRepetitions": 10,
+  "linuxOpenClawAudits": [
+    {
+      "version": "2026.12.7",
+      "integrity": "sha512-2PIeN4XoEa9xzHh+mg2XX54uxaLUzpnbSysDePqxVC1Cipr+T3/lRWMNNlmlQDjZEhKHbHtrU7l3NBMo4i6CVQ==",
+      "platform": "linux/x64",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 12,
+        "high": 5,
+        "critical": 0,
+        "total": 17
+      },
+      "blocked": [
+        "npm",
+        "openclaw",
+        "tar",
+        "undici",
+        "ws"
+      ]
+    },
+    {
+      "version": "2026.12.10",
+      "integrity": "sha512-oERunOShJYs4NPndCVGsui/QwZAKuDCgTC8UprOh4tC6Ifk9ZutMIqHVVHlEb8zyBKUyI+MZiyZdmE0V4WEliQ==",
+      "platform": "linux/x64",
+      "counts": {
+        "info": 0,
+        "low": 0,
+        "moderate": 13,
+        "high": 3,
+        "critical": 0,
+        "total": 16
+      },
+      "blocked": [
+        "npm",
+        "tar",
+        "undici"
+      ]
+    }
+  ]
 }
