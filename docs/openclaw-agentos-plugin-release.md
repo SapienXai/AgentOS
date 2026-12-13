@@ -13,7 +13,7 @@ The current Core CLI is distributed through [GitHub Releases](https://github.com
 ## Prepare a release
 
 1. Run `pnpm release:sync X.Y.Z` from the last released checkout. This updates the Core version, desktop metadata, plugin, standalone skill and CLI fixture together. Verify `previousPluginVersion` against ClawHub. Update release notes, plugin changelog and skill change description. Run `pnpm check:release`.
-   Build the candidate with Release AgentOS. Record exact archive, runtime, image, rollback and installer evidence before dispatching Publish all AgentOS channels on main with the certified version. It checks the production gate, publishes accepted GitHub assets, publishes npm and waits for both ClawHub workflows. If interrupted after publication, verify existing versions and resume only missing channels with their individual workflows. Never overwrite an existing version.
+   Build the candidate with Release AgentOS. Run Publish AgentOS with the candidate run ID in `candidate_run` for verification only. This checks all four CLI archives and launches the Windows and Debian installers without a publication job. Record exact archive, runtime, image, rollback and installer evidence before dispatching Publish all AgentOS channels on main with the certified version. It checks the production gate, publishes accepted GitHub assets, publishes npm and waits for both ClawHub workflows. If interrupted after publication, verify existing versions and resume only missing channels with their individual workflows. Never overwrite an existing version.
 2. Run these checks from the repository root after installing the ClawHub CLI version pinned in `release.json`.
 
    ```sh

@@ -2,6 +2,12 @@ name: Publish AgentOS
 
 on:
   workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: "Test only. Enter a candidate run ID to verify installers without publishing. Leave blank for gated publication."
+        type: string
+        required: false
+        default: ""
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -15,8 +21,40 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  candidate:
+    if: inputs.candidate_run != '' && github.ref == 'refs/heads/main' && github.repository == 'SapienXai/AgentOS'
+    runs-on: ubuntu-latest
+    outputs:
+      source_run: ${{ steps.verify.outputs.source_run }}
+      cli_smokes: ${{ steps.verify.outputs.cli_smokes }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.12.1
+          package-manager-cache: false
+      - name: Require the certified commit and a successful release build
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.candidate_run }}
+        run: |
+          [[ "$RUN" =~ ^[1-9][0-9]+$ ]]
+          node scripts/check-certification-freshness.mjs
+          node packages/agentos/scripts/check-release-consistency.mjs
+          version=$(jq -r .targetVersion lib/openclaw/runtime-target.json)
+          commit=$(jq -r .provenance.certifiedCodeHead "docs/evidence/openclaw-$version-pre-merge-final-certification.json")
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e --arg sha "$commit" '
+            .head_sha == $sha and .path == ".github/workflows/release-agentos.yml" and
+            .conclusion == "success" and .event == "workflow_dispatch"'
+          echo "source_run=$RUN" >> "$GITHUB_OUTPUT"
+          echo 'cli_smokes=[{"target":"darwin-arm64","runner":"macos-15"},{"target":"darwin-x64","runner":"macos-15-intel"},{"target":"linux-x64","runner":"ubuntu-latest"},{"target":"win32-x64","runner":"windows-latest"}]' >> "$GITHUB_OUTPUT"
+
   production-gate:
-    if: github.ref == 'refs/heads/main' && github.repository == 'SapienXai/AgentOS'
+    if: inputs.candidate_run == '' && github.ref == 'refs/heads/main' && github.repository == 'SapienXai/AgentOS'
     runs-on: ubuntu-latest
     outputs:
       source_run: ${{ steps.plan.outputs.source_run }}
@@ -68,12 +106,12 @@ jobs:
 
   cli-smoke:
     name: Verify CLI (${{ matrix.target }})
-    needs: production-gate
-    if: needs.production-gate.outputs.cli_smokes != '[]'
+    needs: [production-gate, candidate]
+    if: "!cancelled() && (needs.candidate.result == 'success' || (needs.production-gate.result == 'success' && needs.production-gate.outputs.cli_smokes != '[]'))"
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.production-gate.outputs.cli_smokes) }}
+        include: ${{ fromJSON(needs.candidate.outputs.cli_smokes || needs.production-gate.outputs.cli_smokes || '[]') }}
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
@@ -84,7 +122,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ needs.production-gate.outputs.source_run }}
+          run-id: ${{ needs.candidate.outputs.source_run || needs.production-gate.outputs.source_run }}
           name: agentos-${{ matrix.target }}
           path: verified
       - name: Check the archive, clean install and read-only update check
@@ -102,8 +140,8 @@ jobs:
           if-no-files-found: error
 
   windows-installer:
-    needs: production-gate
-    if: needs.production-gate.outputs.windows_asset != ''
+    needs: [production-gate, candidate]
+    if: "!cancelled() && (needs.candidate.result == 'success' || (needs.production-gate.result == 'success' && needs.production-gate.outputs.windows_asset != ''))"
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -114,7 +152,7 @@ jobs:
       - uses: actions/download-artifact@v5
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ needs.production-gate.outputs.source_run }}
+          run-id: ${{ needs.candidate.outputs.source_run || needs.production-gate.outputs.source_run }}
           name: agentos-desktop-windows-x64
           path: desktop
       - name: Install NSIS package and launch the installed app
@@ -175,14 +213,14 @@ jobs:
           if-no-files-found: error
 
   debian-installer:
-    needs: production-gate
-    if: needs.production-gate.outputs.debian_asset != ''
+    needs: [production-gate, candidate]
+    if: "!cancelled() && (needs.candidate.result == 'success' || (needs.production-gate.result == 'success' && needs.production-gate.outputs.debian_asset != ''))"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v5
         with:
           github-token: ${{ github.token }}
-          run-id: ${{ needs.production-gate.outputs.source_run }}
+          run-id: ${{ needs.candidate.outputs.source_run || needs.production-gate.outputs.source_run }}
           name: agentos-desktop-linux
           path: desktop
       - name: Install the Debian package and check the embedded server
@@ -227,7 +265,11 @@ jobs:
 
   publish:
     needs: [production-gate, cli-smoke, windows-installer, debian-installer]
-    if: '!cancelled() && needs.production-gate.result == ''success'''
+    if: >-
+      !cancelled() && inputs.candidate_run == '' && needs.production-gate.result == 'success' &&
+      (needs.production-gate.outputs.cli_smokes == '[]' || needs.cli-smoke.result == 'success') &&
+      (needs.production-gate.outputs.windows_asset == '' || needs.windows-installer.result == 'success') &&
+      (needs.production-gate.outputs.debian_asset == '' || needs.debian-installer.result == 'success')
     runs-on: ubuntu-latest
     environment: agentos-public-release
     permissions:
