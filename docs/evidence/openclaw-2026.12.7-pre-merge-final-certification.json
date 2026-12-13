@@ -2,9 +2,9 @@
   "schemaVersion": 2,
   "artifactType": "openclaw-2026.12.7-pre-merge-final-certification",
   "phase": "pre-merge-final-certification",
-  "generatedAt": "2026-12-12T23:08:57.184Z",
-  "certifiedAt": "2026-12-12T23:08:57.184Z",
-  "agentosHead": "33191fe47999d87de94bbae0bc4c37d6326acd73",
+  "generatedAt": "2026-12-13T08:06:17.546Z",
+  "certifiedAt": "2026-12-13T08:06:17.546Z",
+  "agentosHead": "4b05a8688e2594259721002a212608a3b1726351",
   "openclawVersion": "2026.12.7",
   "openclawSourceSha": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
   "upstreamEvidenceHashes": {},
@@ -17,8 +17,8 @@
   "knownExceptions": [],
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "certifiedCodeHead": "33191fe47999d87de94bbae0bc4c37d6326acd73",
-    "evidenceCommit": "0fbe5e77623229471274cf4e831256ee6e8e018d",
+    "certifiedCodeHead": "4b05a8688e2594259721002a212608a3b1726351",
+    "evidenceCommit": "ce5066c8050e5f6f26852cadd4d008b0957bf293",
     "branch": "main",
     "node": "v24.22.1",
     "openClaw": {
