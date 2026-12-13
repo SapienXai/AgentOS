@@ -1,0 +1,97 @@
+{
+  "version": "0.12.0",
+  "candidateCommit": "e5222f039e066a6b8b98100537b4c79077eedf87",
+  "runtime": {
+    "packageIntegrity": "sha512-2PIeN4XoEa9xzHh+mg2XX54uxaLUzpnbSysDePqxVC1Cipr+T3/lRWMNNlmlQDjZEhKHbHtrU7l3NBMo4i6CVQ==",
+    "lockSha256": "c74b28e09b940be409d8278f27ce2acd93726df63d8d3b653c93c63b1e60fdea",
+    "platform": "linux/x64",
+    "imageDigest": "sha256:130ce30aa55de9bd93d766fdfe6a11fc551515c5fd138a1cf2812f668e374cb0"
+  },
+  "desktopPreviewCandidates": [
+    "windows-x64",
+    "linux-x64-deb"
+  ],
+  "releaseArtifact": {
+    "runId": 49086121707,
+    "id": 16664694464,
+    "sha256": "5b20fb99d275ea0469cbee330708cab572a03abac22d1d0022e068666dc69f8d",
+    "cliArchiveProofs": {
+      "linux-x64": "f2711117a7c1a6ba3a161e38b8362d563890980f815717ce38f016ed54851023",
+      "win32-x64": "738378b6b5697541012b0735986ff626d28ee418fe089dc9d601cbf9a410ba6c",
+      "darwin-arm64": "fe99568bdf1073391d507554b59bd2859b7eebb1eefb1705c6671571d7a6abf0",
+      "darwin-x64": "94fee4157ef7b718623bd0880650199b87ff66ff15e2dd51e642dd541b99d194"
+    }
+  },
+  "checks": {
+    "production-runtime": {
+      "artifactApproval": {
+        "status": "BLOCKED",
+        "evidence": "https://github.com/SapienXai/AgentOS/blob/921f9b23f1c4dcbc1efaf5bd0fdbfcb6b1b42105/docs/evidence/agentos-0.12.0-local-checks.json"
+      },
+      "rollback": {
+        "status": "BLOCKED",
+        "evidence": "https://github.com/SapienXai/AgentOS/blob/921f9b23f1c4dcbc1efaf5bd0fdbfcb6b1b42105/docs/evidence/agentos-0.12.0-local-checks.json"
+      },
+      "imageSecurity": {
+        "status": "BLOCKED",
+        "evidence": "https://github.com/SapienXai/AgentOS/blob/921f9b23f1c4dcbc1efaf5bd0fdbfcb6b1b42105/docs/evidence/agentos-0.12.0-local-checks.json"
+      },
+      "railwayAcceptance": {
+        "status": "BLOCKED",
+        "evidence": "https://github.com/SapienXai/AgentOS/blob/921f9b23f1c4dcbc1efaf5bd0fdbfcb6b1b42105/docs/evidence/agentos-0.12.0-local-checks.json"
+      }
+    },
+    "cli-linux-x64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311526"
+      },
+      "updateCheck": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311526"
+      }
+    },
+    "cli-windows-x64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311459"
+      },
+      "updateCheck": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311459"
+      }
+    },
+    "cli-macos-arm64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311542"
+      },
+      "updateCheck": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311542"
+      }
+    },
+    "cli-macos-x64": {
+      "cleanInstall": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311509"
+      },
+      "updateCheck": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311509"
+      }
+    },
+    "windows-x64": {
+      "packagedLaunch": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311467"
+      }
+    },
+    "linux-x64-deb": {
+      "packagedLaunch": {
+        "status": "PASS",
+        "evidence": "https://github.com/SapienXai/AgentOS/actions/runs/49087795925/job/150997311466"
+      }
+    }
+  }
+}
