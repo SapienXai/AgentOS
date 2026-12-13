@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { strict as assert } from "node:assert";
 
-const read = file => readFileSync(file, "utf8");
+const read = file => readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 const core = "packages/agentos/package.json";
 const plugin = "packages/openclaw-agentos";
 const current = JSON.parse(read(core)).version;
@@ -42,7 +42,10 @@ if (process.argv[2]) {
   for (const file of ["README.md", "packages/agentos/README.md", plugin + "/README.md"]) {
     update(file, text => text.replaceAll(current, version));
   }
-  for (const [file, content] of changes) writeFileSync(file, content);
+  for (const [file, content] of changes) {
+    const crlf = readFileSync(file, "utf8").includes("\r\n");
+    writeFileSync(file, crlf ? content.replaceAll("\n", "\r\n") : content);
+  }
 } else {
   assert.equal(changes.size, 0, "Version drift in " + [...changes.keys()].join(", "));
   assert.ok(read(plugin + "/CHANGELOG.md").includes("## " + version + "\n"));
