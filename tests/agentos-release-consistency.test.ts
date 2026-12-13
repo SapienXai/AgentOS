@@ -171,3 +171,10 @@ test("unified release checks the plugin, skill, CLI fixture and desktop lock", a
   await writeFile(metadata, JSON.stringify(release));
   assert.match(run().stderr, /Version drift.*release.json/);
 });
+
+test("npm prepack can validate release versions from the CLI package directory", () => {
+  const result = spawnSync(process.execPath, [releaseCheckScript], {
+    cwd: path.join(rootDir, "packages/agentos"), encoding: "utf8"
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
