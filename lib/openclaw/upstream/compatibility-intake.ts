@@ -198,9 +198,6 @@ export function renderOpenClawCompatibilityIssueAutoSection(
         ...check.commands.map((command) => `  - Command/reference: \`${sanitizeIssueText(command).replace(/`/g, "'")}\``)
       ].join("\n")).join("\n")
     : "- [ ] Decide the reduced certification scope from the static evidence.";
-  const notes = intake.releaseNotes.excerpt
-    ? `<details>\n<summary>Bounded upstream release-note excerpt</summary>\n\n${formatReleaseNoteExcerpt(intake.releaseNotes.excerpt)}\n\n</details>`
-    : "No release-note body was available from the official GitHub release.";
   const drift = options.identityDrift
     ? [
         "## Integrity warning",
@@ -260,7 +257,7 @@ export function renderOpenClawCompatibilityIssueAutoSection(
     `- Gateway protocol package: \`${sanitizeIssueText(intake.upstream.gatewayProtocolPackage ?? "unavailable")}\``,
     `- Gateway client package: \`${sanitizeIssueText(intake.upstream.gatewayClientPackage ?? "unavailable")}\``,
     `- Published: \`${sanitizeIssueText(intake.upstream.publishedAt ?? "unavailable")}\``,
-    `- Release: ${sanitizeIssueText(intake.upstream.releaseUrl ?? "unavailable")}`,
+    `- Release: ${getOfficialReleaseLink(intake) ?? "unavailable"}`,
     `- Identity verification: **${intake.identity.status}**`,
     ...(intake.identity.mismatches.length > 0 ? ["- Identity mismatches:", ...intake.identity.mismatches.map((value) => `  - ${sanitizeIssueText(value)}`)] : []),
     ...(intake.identity.missingEvidence.length > 0 ? ["- Missing evidence:", ...intake.identity.missingEvidence.map((value) => `  - ${sanitizeIssueText(value)}`)] : []),
@@ -303,7 +300,7 @@ export function renderOpenClawCompatibilityIssueAutoSection(
     "",
     "## Release-note signals",
     `- Signals: ${formatValues(intake.releaseNotes.signals)}`,
-    notes,
+    renderOpenClawReleaseNotesLink(intake),
     "",
     "## Required certification",
     checks,
@@ -343,11 +340,16 @@ function formatValues(values: string[]) {
   return values.length > 0 ? values.map((value) => `\`${sanitizeIssueText(value).replace(/`/g, "'")}\``).join(", ") : "none observed";
 }
 
-function formatReleaseNoteExcerpt(value: string) {
-  return value
-    .split("\n")
-    .map((line) => `> ${sanitizeIssueText(line)}`)
-    .join("\n");
+export function renderOpenClawReleaseNotesLink(intake: OpenClawCompatibilityIntake) {
+  const url = getOfficialReleaseLink(intake);
+  return url ? `- Upstream release notes: ${url}` : "- The official upstream release link was unavailable.";
+}
+
+function getOfficialReleaseLink(intake: OpenClawCompatibilityIntake) {
+  const url = intake.upstream.releaseUrl;
+  return url && url === url.trim() && /^https:\/\/github\.com\/openclaw\/openclaw\/releases\/tag\/v\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?$/i.test(url)
+    ? url
+    : null;
 }
 
 function stableStringify(value: unknown): string {

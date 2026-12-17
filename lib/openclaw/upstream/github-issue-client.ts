@@ -1,7 +1,8 @@
 import type { OpenClawCompatibilityIntake, OpenClawIssueSyncResult } from "@/lib/openclaw/upstream/types";
 import {
   renderOpenClawCompatibilityIssue,
-  renderOpenClawCompatibilityIssueAutoSection
+  renderOpenClawCompatibilityIssueAutoSection,
+  renderOpenClawReleaseNotesLink
 } from "@/lib/openclaw/upstream/compatibility-intake";
 
 const GITHUB_API_URL = "https://api.github.com";
@@ -114,7 +115,12 @@ export async function syncOpenClawCompatibilityIssue(input: {
   const existingHash = readMarker(existing.body, "agentos-openclaw-intake-hash");
   const existingIdentityHash = readMarker(existing.body, "agentos-openclaw-identity-hash");
   const identityDrift = Boolean(existingIdentityHash && existingIdentityHash !== input.intake.identity.identityHash);
-  if (!identityDrift && existingHash === input.intake.intakeHash && existingIdentityHash === input.intake.identity.identityHash) {
+  const sameEvidence = !identityDrift && existingHash === input.intake.intakeHash &&
+    existingIdentityHash === input.intake.identity.identityHash;
+  const existingBody = existing.body ?? "";
+  // With matching evidence, migrate only the obsolete excerpt to leave the rest of the issue intact.
+  const cleanedBody = sameEvidence ? replaceLegacyReleaseNoteExcerpt(existingBody, input.intake) : existingBody;
+  if (sameEvidence && cleanedBody === existingBody) {
     return {
       action: "unchanged",
       metadataStatus: "current",
@@ -124,11 +130,16 @@ export async function syncOpenClawCompatibilityIssue(input: {
     };
   }
 
-  const autoSection = renderOpenClawCompatibilityIssueAutoSection(input.intake, {
-    identityDrift,
-    previousIdentityHash: existingIdentityHash
-  });
-  const body = replaceAutoSection(existing.body ?? "", autoSection, renderOpenClawCompatibilityIssue(input.intake));
+  const body = sameEvidence
+    ? cleanedBody
+    : replaceAutoSection(
+        existingBody,
+        renderOpenClawCompatibilityIssueAutoSection(input.intake, {
+          identityDrift,
+          previousIdentityHash: existingIdentityHash
+        }),
+        renderOpenClawCompatibilityIssue(input.intake)
+      );
   if (input.dryRun) {
     return {
       action: identityDrift ? "identity-drift" : "would-update",
@@ -137,7 +148,9 @@ export async function syncOpenClawCompatibilityIssue(input: {
       issueUrl: existing.html_url,
       message: identityDrift
         ? "Existing issue has identity drift; dry-run would surface an integrity warning without reopening it."
-        : "Existing issue metadata is stale; dry-run would refresh only the generated section."
+        : sameEvidence
+          ? "Dry-run would replace the legacy generated release-note excerpt with a link."
+          : "Existing issue metadata is stale; dry-run would refresh only the generated section."
     };
   }
   const updated = await input.client.updateIssue(existing.number, { body });
@@ -148,8 +161,22 @@ export async function syncOpenClawCompatibilityIssue(input: {
     issueUrl: updated.html_url,
     message: identityDrift
       ? "Updated the existing issue with an upstream identity-drift warning; issue state was not changed."
-      : "Refreshed stale generated evidence metadata on the existing issue."
+      : sameEvidence
+        ? "Replaced the legacy generated release-note excerpt with a link; evidence was not changed."
+        : "Refreshed stale generated evidence metadata on the existing issue."
   };
+}
+
+function replaceLegacyReleaseNoteExcerpt(body: string, intake: OpenClawCompatibilityIntake) {
+  const start = body.indexOf("<!-- agentos-intake:auto:start -->");
+  const end = body.indexOf("<!-- agentos-intake:auto:end -->", start);
+  if (start < 0 || end < 0) return body;
+  const section = body.slice(start, end);
+  const cleaned = section.replace(
+    /^<details>\r?\n<summary>Bounded upstream release-note excerpt<\/summary>\r?\n[\s\S]*?^<\/details>(?=\r?$)/m,
+    renderOpenClawReleaseNotesLink(intake)
+  );
+  return `${body.slice(0, start)}${cleaned}${body.slice(end)}`;
 }
 
 function replaceAutoSection(existingBody: string, autoSection: string, fallback: string) {

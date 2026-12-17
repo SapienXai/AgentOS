@@ -832,6 +832,76 @@ test("intake fingerprint excludes volatile generation time and leaves the manife
   assert.deepEqual(LOCAL_OPENCLAW_COMPATIBILITY_MANIFEST, manifestBefore);
 });
 
+test("issue sync links upstream release notes without publishing copied mentions", async () => {
+  const input = intakeInput();
+  const intake = buildOpenClawCompatibilityIntake({
+    ...input,
+    releaseNotes: buildOpenClawReleaseNotesEvidence({
+      body: "Gateway fix by @example-contributor in openclaw/openclaw#123. Thanks @example-org/example-team.",
+      sourceUrl: input.identity.releaseUrl
+    })
+  });
+  const releaseLine = `- Upstream release notes: ${input.identity.releaseUrl}`;
+  const cleanBody = renderOpenClawCompatibilityIssue(intake);
+  assert.ok(intake.releaseNotes.excerpt.includes("@example-contributor"));
+  assert.ok(cleanBody.includes(releaseLine));
+  assert.match(cleanBody, /Signals: .*gateway-lifecycle/);
+  assert.match(cleanBody, /NOT CERTIFIED/);
+  assert.doesNotMatch(cleanBody, /@example-|openclaw\/openclaw#123/);
+
+  const legacy = [
+    "<details>",
+    "<summary>Bounded upstream release-note excerpt</summary>",
+    "",
+    `> ${intake.releaseNotes.excerpt}`,
+    "",
+    "</details>"
+  ].join("\n");
+  // A similarly formatted manual section outside the generated markers remains untouched.
+  const manualSuffix = `\n\n## Manual review\nKeep these notes verbatim.\n${legacy}\n`;
+  const reviewedBody = cleanBody.replace("- [ ] ", "- [x] ");
+  assert.notEqual(reviewedBody, cleanBody);
+  const issue = {
+    number: 42,
+    html_url: "https://github.com/SapienXai/AgentOS/issues/42",
+    title: "review",
+    body: reviewedBody.replace(releaseLine, legacy) + manualSuffix,
+    state: "closed" as const
+  };
+  let updateCount = 0;
+  const client: GitHubIssueClient = {
+    listIssues: async () => [issue],
+    createIssue: async () => { throw new Error("create should not run"); },
+    updateIssue: async (number, update) => {
+      assert.equal(number, issue.number);
+      updateCount += 1;
+      issue.body = update.body;
+      return issue;
+    }
+  };
+
+  assert.equal((await syncOpenClawCompatibilityIssue({ intake, client, dryRun: true })).action, "would-update");
+  assert.equal(updateCount, 0);
+  assert.equal((await syncOpenClawCompatibilityIssue({ intake, client })).action, "updated");
+  assert.equal(issue.body, reviewedBody + manualSuffix);
+  assert.equal(issue.state, "closed");
+  assert.equal((await syncOpenClawCompatibilityIssue({ intake, client })).action, "unchanged");
+  assert.equal(updateCount, 1);
+
+  const created = await syncOpenClawCompatibilityIssue({
+    intake,
+    client: {
+      ...client,
+      listIssues: async () => [],
+      createIssue: async ({ title, body }) => {
+        assert.equal(body, cleanBody);
+        return { ...issue, title, body, state: "open" };
+      }
+    }
+  });
+  assert.equal(created.action, "created");
+});
+
 test("issue rendering is deduplicated across open and closed issues and surfaces identity drift", async () => {
   const intake = buildOpenClawCompatibilityIntake(intakeInput());
   const body = renderOpenClawCompatibilityIssue(intake);
