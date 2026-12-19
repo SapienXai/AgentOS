@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, CircleAlert, CircleHelp, LoaderCircle, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -32,6 +32,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const params = useSearchParams();
   const section = params.get("view") === "all" ? "catalog" : params.get("view") === "providers" ? "providers" : "models";
   const sourceMission = params.get("mission");
+  const catalogProvider = params.get("provider") || "";
   const connectTarget = params.get("connect");
   const requestedAgentId = params.get("agent");
   const scope = snapshot.agents.find((agent) => agent.id === requestedAgentId);
@@ -48,7 +49,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const connectTriggerRef = useRef<HTMLElement | null>(null);
   const headerConnectRef = useRef<HTMLButtonElement>(null);
 
-  const setLocation = (updates: { view?: string | null; connect?: string | null }) => {
+  const setLocation = (updates: { view?: string | null; provider?: string | null; connect?: string | null }) => {
     const url = new URL(window.location.href);
     for (const [key, value] of Object.entries(updates)) {
       if (value) url.searchParams.set(key, value);
@@ -105,24 +106,35 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
     }
   };
 
-  const loadCatalog = async (force = false) => {
+  const openCatalog = (provider: string) => {
+    setSelectedModelId(null);
+    setInspectedCatalogModel(null);
+    setAgentModelPicker(null);
+    setLocation({ view: "all", provider, connect: null });
+  };
+
+  const loadCatalog = useCallback(async (force = false) => {
     const read = ++catalogReadRef.current;
     setCatalogLoading(true);
     setCatalogError(null);
     try {
-      const payload = await readManagement({ view: "all", force });
+      const payload = await readManagement({ view: "all", force, agentId: scopedAgentId });
       if (read === catalogReadRef.current) setCatalog(payload.models);
     } catch (cause) {
       if (read === catalogReadRef.current) setCatalogError(readClientError(cause));
     } finally {
       if (read === catalogReadRef.current) setCatalogLoading(false);
     }
-  };
+  }, [scopedAgentId]);
 
   useEffect(() => { void loadManagement(); }, []);
   useEffect(() => {
-    if (section === "catalog") void loadCatalog();
-  }, [section]);
+    setCatalog([]);
+    setCatalogLoading(false);
+    setCatalogError(null);
+    if (section === "catalog" && (!requestedAgentId || scopedAgentId)) void loadCatalog();
+    return () => { catalogReadRef.current += 1; };
+  }, [section, requestedAgentId, scopedAgentId, loadCatalog]);
   const connectionPermissionsLoaded = management?.permissions !== undefined;
   useEffect(() => {
     if (!scopedAgentId || !connectionPermissionsLoaded) return;
@@ -234,7 +246,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
         <Tabs value={section} onValueChange={(value) => {
           setSelectedModelId(null);
           setInspectedCatalogModel(null);
-          setLocation({ view: value === "catalog" ? "all" : value === "providers" ? "providers" : null });
+          setLocation({ provider: null, view: value === "catalog" ? "all" : value === "providers" ? "providers" : null });
         }}>
           <TabsList aria-label="Models sections" className="grid h-auto w-full grid-cols-3 rounded-xl p-1 sm:w-fit">
             <TabsTrigger value="models" className="min-h-10 sm:px-5">Models</TabsTrigger>
@@ -288,17 +300,25 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
                 providers.length === 0 ? <EmptyState title="No providers found" description="OpenClaw has not reported any providers." /> :
                 <div className="grid gap-2 p-3 sm:grid-cols-2">
                   {providers.map((provider) => <ProviderCard key={provider.id} provider={provider} canManageSecrets={canManageSecrets}
-                    onManage={(trigger) => openConnection(provider.id, trigger)} />)}
+                    onBrowse={() => openCatalog(provider.id)} onManage={(trigger) => openConnection(provider.id, trigger)} />)}
                 </div>}
             </SectionCard>
           </TabsContent>
           <TabsContent value="catalog">
-            <ModelCatalogPanel models={catalog} loading={catalogLoading} error={catalogError} saving={Boolean(saving)}
+            <ModelCatalogPanel key={JSON.stringify([scopedAgentId, catalogProvider])}
+              providerId={catalogProvider} onProviderChange={(id) => setLocation({ provider: id || null })}
+              agentName={scope?.name} currentModel={shownModel}
+              onUse={scope && canManageAgentModels ? (id) => setAgentModelPicker({ initialModelId: id }) : undefined}
+              onConnect={canManageSecrets ? (id) => openConnection(id) : undefined}
+              models={catalog} loading={catalogLoading} error={catalogError} saving={Boolean(saving)}
               canAdd={canManageModels} onRefresh={() => void loadCatalog(true)}
               onInspect={(model) => { setSelectedModelId(null); setInspectedCatalogModel(model); }}
               onAdd={async (provider, modelIds) => {
-                const saved = await mutate({ action: "add-models", provider, modelIds }, modelIds.length === 1 ? "Model added." : "Models added.");
-                if (saved) await loadCatalog();
+                const saved = await mutate({ action: "add-models", provider, modelIds, agentId: scopedAgentId }, modelIds.length === 1 ? "Model added." : "Models added.");
+                if (saved) {
+                  invalidateModelCatalogCache();
+                  await Promise.all([loadCatalog(true), scopedAgentId && readEmployee(scopedAgentId, true)]);
+                }
                 return saved;
               }} />
           </TabsContent>
@@ -323,7 +343,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
       onRefresh={async () => { await Promise.all([refresh(), readEmployee(scope.id, true), loadManagement()]); }}
       onOpenAddModels={(provider) => provider ? openConnection(provider) : setLocation({ view: "all" })}
     /> : null}
-    {showConnection && modalProviders ? <ConnectProviderDialog key={connectTarget} open providers={modalProviders}
+    {showConnection && modalProviders ? <ConnectProviderDialog key={connectTarget} open providers={modalProviders} onBrowse={openCatalog}
       initialProviderId={connectTarget === "all" ? undefined : connectTarget ?? undefined}
       agentId={scope?.id} agentName={scope?.name} affectedModels={affectedModels}
       onOpenChange={(open) => { if (!open) closeConnection(); }}
@@ -336,7 +356,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
           loadManagement(true),
           scopedAgentId ? readEmployee(scopedAgentId, true) : null
         ]);
-        if (section === "catalog") await loadCatalog();
+        if (section === "catalog") await loadCatalog(true);
         await refresh();
         const projection = scopedAgentId ? employee : global;
         return modelRef && projection ? projection.models.some((model) =>
@@ -369,7 +389,8 @@ function ModelRow({ model, selected, onSelect, defaultModel, fallbackPosition }:
   return <button type="button" onClick={onSelect} aria-pressed={selected} className={cn("flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/45 sm:px-4", selected && "bg-primary/10")}><ProviderLogo provider={modelLogoProvider(model.id, model.provider)} fallback className="size-9 rounded-lg" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-foreground">{model.name}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{model.providerName}{role !== modelAvailabilityLabel(model.availability) && model.availability !== "ready" ? ` · ${modelAvailabilityLabel(model.availability)}` : ""}</span></span><span className="hidden text-xs text-muted-foreground md:block">{model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k context` : "Context —"}</span><StatusBadge label={role} tone={role === "Default" ? "info" : role.startsWith("Fallback") ? "purple" : modelStatusTone(model.availability)} dot={false} /><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" /></button>;
 }
 
-function ProviderCard({ provider, canManageSecrets, onManage }: {
+function ProviderCard({ provider, canManageSecrets, onManage, onBrowse }: {
+  onBrowse: () => void;
   provider: ModelManagementProvider;
   canManageSecrets: boolean;
   onManage: (trigger: HTMLElement) => void;
@@ -393,10 +414,13 @@ function ProviderCard({ provider, canManageSecrets, onManage }: {
         <StatusBadge label={status} tone={tone} />
       </div>
       {accountNotice ? <p className="text-xs text-muted-foreground">{accountNotice}</p> : null}
+      <div className="flex flex-wrap gap-2">
+      {provider.availableModelCount > 0 && <Button size="sm" className="min-h-10" onClick={onBrowse}>View models</Button>}
       {canManageSecrets && (canConnect || provider.profiles.length || provider.customConnection) ? <Button variant="secondary" size="sm"
         aria-label={`${action} ${provider.name}`} className="min-h-10 self-start" onClick={(event) => onManage(event.currentTarget)}>
         {action}
       </Button> : null}
+      </div>
     </article>
   );
 }

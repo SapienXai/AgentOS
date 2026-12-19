@@ -212,7 +212,8 @@ test("the Models catalog keeps its own results while providers refresh", () => {
   const source = readFileSync(path.join(rootDir, "components/operations/models/models-page-content.tsx"), "utf8");
   const management = source.slice(source.indexOf("const loadManagement"), source.indexOf("const loadCatalog"));
   assert.doesNotMatch(management, /setCatalog\(/);
-  assert.match(source, /readManagement\(\{ view: "all", force \}\)/);
+  assert.match(source, /readManagement\(\{ view: "all", force, agentId: scopedAgentId \}\)/);
+  assert.match(source, /action: "add-models", provider, modelIds, agentId: scopedAgentId/);
   assert.match(source, /setCatalog\(payload\.models\)/);
 });
 

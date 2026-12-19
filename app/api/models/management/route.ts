@@ -53,7 +53,7 @@ const activationKindSchema = z.string().trim().min(1).max(256).refine(
 );
 
 const actionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("add-models"), provider: providerIdSchema, modelIds: z.array(modelRefSchema).min(1).max(32) }),
+  z.object({ action: z.literal("add-models"), agentId: z.string().trim().min(1).max(128).optional(), provider: providerIdSchema, modelIds: z.array(modelRefSchema).min(1).max(32) }),
   z.object({ action: z.literal("set-default"), modelId: modelRefSchema }),
   z.object({ action: z.literal("set-fallbacks"), modelIds: z.array(modelRefSchema).max(32) }),
   z.object({ action: z.literal("set-policy"), allow: z.array(modelRefSchema).max(128).nullable() }),
@@ -175,7 +175,7 @@ export async function POST(request: Request) {
     let message = "OpenClaw model settings updated.";
     switch (input.action) {
       case "add-models":
-        await addModelManagementCatalogEntries(input.provider, input.modelIds);
+        await addModelManagementCatalogEntries(input.provider, input.modelIds, input.agentId);
         message = "Models added to OpenClaw.";
         break;
       case "set-default":

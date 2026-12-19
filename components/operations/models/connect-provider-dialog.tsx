@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, Copy, KeyRound, Link2, LoaderCircle, Plus, Settings2, X } from "lucide-react";
 
 import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
@@ -20,8 +20,15 @@ import {
   type ModelSetupWizardStep
 } from "@/lib/openclaw/domains/model-setup-wizard";
 import { presentModelProviderSetupHint, type ModelManagementProvider } from "@/lib/openclaw/domains/model-management";
-import { validateOpenClawSiwcAuthorizationUrl } from "@/lib/openclaw/siwc-onboarding";
+import { chatGptAccountAnswer, validateOpenClawSiwcAuthorizationUrl } from "@/lib/openclaw/siwc-onboarding";
+import { isTauriDesktopRuntime, openExternalAuthUrl } from "@/lib/desktop/open-external-auth-url";
 import { cn } from "@/lib/utils";
+
+const chatGptChoice = "openai-token-sharing";
+
+function chatGptUrl(step?: ModelSetupWizardStep) {
+  return step?.externalUrl ? validateOpenClawSiwcAuthorizationUrl(step.externalUrl) : null;
+}
 
 type ActiveWizard = {
   sessionId: string;
@@ -61,6 +68,7 @@ export function ConnectProviderDialog({
   initialProviderId,
   agentId,
   agentName,
+  onBrowse,
   onCloseAutoFocus,
   affectedModels = []
 }: {
@@ -73,6 +81,7 @@ export function ConnectProviderDialog({
   initialProviderId?: string;
   agentId?: string;
   agentName?: string;
+  onBrowse?: (provider: string) => void;
   onCloseAutoFocus?: (event: Event) => void;
   affectedModels?: Array<{ name: string; provider: string; linkedAgents: number; isDefault: boolean; isFallback: boolean }>;
 }) {
@@ -82,6 +91,11 @@ export function ConnectProviderDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<ActiveWizard | null>(null);
+  const pendingTab = useRef<Window | null>(null);
+  const closePendingTab = () => {
+    pendingTab.current?.close();
+    pendingTab.current = null;
+  };
   const wizardSessionRef = useRef<string | null>(null);
   const wizardGenerationRef = useRef(0);
   const [wizardValue, setWizardValue] = useState<unknown>("");
@@ -106,6 +120,7 @@ export function ConnectProviderDialog({
 
   useEffect(() => {
     if (!open) {
+      closePendingTab();
       setSelectedProviderId(null);
       setAuthChoice(null);
       setApiKey("");
@@ -123,6 +138,7 @@ export function ConnectProviderDialog({
   }, [open]);
 
   useEffect(() => () => {
+    closePendingTab();
     const sessionId = wizardSessionRef.current;
     wizardGenerationRef.current += 1;
     wizardSessionRef.current = null;
@@ -149,6 +165,14 @@ export function ConnectProviderDialog({
 
   const finishSuccessfulWizard = async (active: ActiveWizard, state: Extract<ModelSetupWizardState, { phase: "done" }>) => {
     if (wizardSessionRef.current !== active.sessionId) return;
+    if (!state.ready && active.flow === "auth") {
+      await onComplete();
+      if (wizardSessionRef.current !== active.sessionId) return;
+      wizardSessionRef.current = null;
+      setWizard(null);
+      setError("OpenClaw finished sign-in without confirming a model. Check the saved account and available models below.");
+      return;
+    }
     if (!state.ready) {
       setWizard({ ...active, state: { phase: "error", message: active.flow === "prepare" ? "OpenClaw prepared this model, but live activation has not completed." : "OpenClaw did not verify this provider connection yet." } });
       return;
@@ -167,7 +191,8 @@ export function ConnectProviderDialog({
       toast.info("Sign-in saved.", { description: modelReady === false ?
         "OpenClaw still reports this model as unavailable." : "Model availability could not be verified." });
     }
-    onOpenChange(false);
+    if (selectedProvider && onBrowse) onBrowse(selectedProvider.id);
+    else onOpenChange(false);
   };
 
   const applyWizardResult = async (active: ActiveWizard, result: ModelSetupWizardResult) => {
@@ -213,9 +238,14 @@ export function ConnectProviderDialog({
     await finishSuccessfulWizard(nextActive, nextState);
   };
 
-  const startWizard = async (flow: ActiveWizard["flow"], body: Record<string, unknown>, choice: string) => {
+  const startWizard = async (flow: ActiveWizard["flow"], body: Record<string, unknown>, choice: string, chatGpt?: { profileId?: string }) => {
     const generation = ++wizardGenerationRef.current;
     try {
+      if (chatGpt && !isTauriDesktopRuntime()) {
+        const tab = window.open("/onboarding/chatgpt", "_blank");
+        if (tab) tab.opener = null;
+        pendingTab.current = tab;
+      }
       const payload = await runAction({ ...body, ...(agentId ? { agentId } : {}) });
       if (wizardGenerationRef.current !== generation) {
         if (payload.sessionId) {
@@ -228,13 +258,50 @@ export function ConnectProviderDialog({
         return;
       }
       wizardSessionRef.current = payload.sessionId;
+      const sessionId = payload.sessionId;
+      let result = payload.wizard;
+      const step = result.step;
+      const answer = chatGpt && step && !result.done && !result.error
+        ? chatGptAccountAnswer(step, chatGpt.profileId) : undefined;
+      if (answer) {
+        const next = await runAction({ action: "wizard-next", sessionId, answer });
+        if (wizardSessionRef.current !== sessionId) return;
+        if (!next.wizard) throw new Error("Missing wizard step");
+        result = next.wizard;
+      }
+      const url = chatGpt && !result.done && !result.error && result.step?.type === "note"
+        ? chatGptUrl(result.step) : null;
+      if (url) {
+        try {
+          if (isTauriDesktopRuntime()) await openExternalAuthUrl(url);
+          else if (pendingTab.current && !pendingTab.current.closed) {
+            pendingTab.current.location.replace(url);
+            pendingTab.current = null;
+          }
+        } catch {
+          // The validated link remains available in the dialog.
+        }
+      }
       await applyWizardResult(
-        { sessionId: payload.sessionId, authChoice: choice, flow, state: { phase: "starting", authChoice: choice } },
-        payload.wizard
+        { sessionId, authChoice: choice, flow, state: { phase: "starting", authChoice: choice } },
+        result
       );
     } catch {
-      // The actionable error remains visible inside the dialog.
+      if (chatGpt && wizardGenerationRef.current === generation && wizardSessionRef.current) {
+        const sessionId = wizardSessionRef.current;
+        wizardSessionRef.current = null;
+        void requestProviderAction({ action: "wizard-cancel", sessionId }).catch(() => undefined);
+        setError(previous => previous || "Could not start sign-in. Try again.");
+      }
+    } finally {
+      if (wizardGenerationRef.current === generation) closePendingTab();
     }
+  };
+
+  const startChatGpt = (profileId?: string) => {
+    setApiKey("");
+    setAuthChoice(null);
+    void startWizard("auth", { action: "start-auth", authChoice: chatGptChoice }, chatGptChoice, { profileId });
   };
 
   const connectWithApiKey = async () => {
@@ -285,6 +352,7 @@ export function ConnectProviderDialog({
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
+      closePendingTab();
       if (wizard && wizard.state.phase !== "done") {
         void cancelWizard();
       } else {
@@ -361,6 +429,9 @@ export function ConnectProviderDialog({
   const fallbackImpact = providerImpact.filter((model) => model.isFallback).length;
   const activeStep = wizard?.state.phase === "step" && wizard.state.step ? wizard.state.step : undefined;
 
+  const signInUrl = wizard?.authChoice === chatGptChoice && wizard.flow === "auth" &&
+    activeStep?.executor !== "gateway" && (activeStep?.type === "note" || activeStep?.type === "text") ? chatGptUrl(activeStep) : null;
+
   return (
     <MissionControlDialogShell open={open} onOpenChange={handleOpenChange}
       onCloseAutoFocus={onCloseAutoFocus} variant="quiet" surfaceTheme={surfaceTheme}
@@ -418,9 +489,12 @@ export function ConnectProviderDialog({
                 <Button type="button" variant="destructive" onClick={() => void disconnect()} disabled={busy}>{busy ? "Disconnecting…" : "Disconnect"}</Button>
               </div>
             </div>
-          ) : wizard ? <WizardStepView busy={busy} error={error} providerId={selectedProvider?.id} hasDeviceCodeLogin={selectedProvider?.authMethods.some((method) => method.kind === "device-code") ?? false} state={wizard.state} value={wizardValue} onValueChange={setWizardValue} onBack={() => void cancelWizard()} onAnswer={(value, includeValue = true) => { if (!activeStep) return; if (activeStep.executor === "gateway") { void advanceWizard(); return; } const normalized = answerForModelSetupWizardStep(activeStep, value); void advanceWizard({ stepId: activeStep.id, ...(includeValue ? { value: normalized } : {}) }); }} /> : advanced ? <CustomProviderForm busy={busy} providerId={customProviderId} baseUrl={customBaseUrl} apiKey={customApiKey} modelId={customModelId} onChange={{ setProviderId: setCustomProviderId, setBaseUrl: setCustomBaseUrl, setApiKey: setCustomApiKey, setModelId: setCustomModelId }} onSave={() => void saveCustomProvider()} onBack={() => setAdvanced(false)} /> : selectedProvider ? <ProviderAuthChooser provider={selectedProvider} busy={busy} authChoice={authChoice} apiKey={apiKey} error={error} onBack={() => { setSelectedProviderId(null); setAuthChoice(null); setError(null); }} onAuthChoice={setAuthChoice} onApiKey={setApiKey} onConnectApiKey={() => void connectWithApiKey()} onStartInteractive={() => void startInteractiveAuth()} onStartPrepare={(option) => void startPrepare(option)} onDisconnect={(profileId) => { setError(null); setDisconnectTarget({ profileId }); }}
+          ) : signInUrl && activeStep && wizard?.state.phase === "step" ? (
+            <ChatGptHandoff url={signInUrl} step={activeStep} busy={busy}
+              error={error || wizard.state.validationError} advance={advanceWizard} />
+          ) : wizard ? <WizardStepView busy={busy} error={error} providerId={selectedProvider?.id} hasDeviceCodeLogin={selectedProvider?.authMethods.some((method) => method.kind === "device-code") ?? false} state={wizard.state} value={wizardValue} onValueChange={setWizardValue} onBack={() => void cancelWizard()} onAnswer={(value, includeValue = true) => { if (!activeStep) return; if (activeStep.executor === "gateway") { void advanceWizard(); return; } const normalized = answerForModelSetupWizardStep(activeStep, value); void advanceWizard({ stepId: activeStep.id, ...(includeValue ? { value: normalized } : {}) }); }} /> : advanced ? <CustomProviderForm busy={busy} providerId={customProviderId} baseUrl={customBaseUrl} apiKey={customApiKey} modelId={customModelId} onChange={{ setProviderId: setCustomProviderId, setBaseUrl: setCustomBaseUrl, setApiKey: setCustomApiKey, setModelId: setCustomModelId }} onSave={() => void saveCustomProvider()} onBack={() => setAdvanced(false)} /> : selectedProvider ? <ProviderAuthChooser provider={selectedProvider} busy={busy} authChoice={authChoice} apiKey={apiKey} error={error} onBack={() => { setSelectedProviderId(null); setAuthChoice(null); setError(null); }} onAuthChoice={setAuthChoice} onApiKey={setApiKey} onConnectApiKey={() => void connectWithApiKey()} onStartChatGpt={startChatGpt} onStartInteractive={() => void startInteractiveAuth()} onStartPrepare={(option) => void startPrepare(option)} onDisconnect={(profileId) => { setError(null); setDisconnectTarget({ profileId }); }}
             onSaveCustom={saveCustomConnection} onReviewRemoval={() => void reviewCustomRemoval()}
-            onResumeSignIn={(profileId) => void startWizard("activation", { action: "resume-chatgpt-sign-in", profileId }, "openai-token-sharing")} /> : <div className="space-y-4">
+            onBrowse={onBrowse} onResumeSignIn={(profileId) => void startWizard("activation", { action: "resume-chatgpt-sign-in", profileId }, "openai-token-sharing")} /> : <div className="space-y-4">
             {error ? <ErrorNotice message={error} /> : null}
             {!canManageSecrets ? <p className="rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">You can view provider availability, but an owner must manage provider credentials.</p> : null}
             {initialProviderId && initialProviderId !== "custom" && !selectedProvider && !providers.some((provider) => provider.id === initialProviderId)
@@ -442,20 +516,44 @@ export function ConnectProviderDialog({
   );
 }
 
-function ProviderAuthChooser({ provider, busy, authChoice, apiKey, error, onBack, onAuthChoice, onApiKey, onConnectApiKey, onStartInteractive, onStartPrepare, onDisconnect, onSaveCustom, onReviewRemoval, onResumeSignIn }: { provider: ModelManagementProvider; busy: boolean; authChoice: string | null; apiKey: string; error: string | null; onBack: () => void; onAuthChoice: (value: string) => void; onApiKey: (value: string) => void; onConnectApiKey: () => void; onStartInteractive: () => void; onStartPrepare: (option: ModelManagementProvider["prepareOptions"][number]) => void; onDisconnect: (profileId?: string) => void;
+function ProviderAuthChooser({ provider, busy, authChoice, apiKey, error, onBack, onAuthChoice, onApiKey, onConnectApiKey, onStartChatGpt, onStartInteractive, onStartPrepare, onDisconnect, onSaveCustom, onReviewRemoval, onBrowse, onResumeSignIn }: { provider: ModelManagementProvider; busy: boolean; authChoice: string | null; apiKey: string; error: string | null; onBack: () => void; onAuthChoice: (value: string) => void; onApiKey: (value: string) => void; onConnectApiKey: () => void; onStartChatGpt: (profileId?: string) => void; onStartInteractive: () => void; onStartPrepare: (option: ModelManagementProvider["prepareOptions"][number]) => void; onDisconnect: (profileId?: string) => void;
   onSaveCustom: (action: Record<string, unknown>, message: string) => Promise<boolean>;
   onReviewRemoval: () => void;
+  onBrowse?: (provider: string) => void;
   onResumeSignIn: (profileId: string) => void;
 }) {
+  const chatGpt = provider.id === "openai" && provider.authMethods.some(method =>
+    method.id === chatGptChoice && method.kind !== "other");
+  const methods = provider.authMethods.filter(method => !chatGpt || method.id !== chatGptChoice);
+  const hasRegistration = provider.profiles.some(profile => profile.id.startsWith("openai:token-sharing:"));
+  const failedRegistration = provider.profiles.some(profile =>
+    profile.id.startsWith("openai:token-sharing:") && profile.reasonCode === "refresh_failed");
+  const showModels = provider.availableModelCount > 0 || provider.status === "connected" ||
+    provider.profiles.some(profile => profile.status === "ok" && !profile.reasonCode);
   const selectedMethod = provider.authMethods.find((method) => method.id === authChoice);
   return <div className="space-y-5"><button type="button" onClick={onBack} className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3.5 w-3.5" />All providers</button><div className="flex items-center gap-3">
     <ProviderLogo provider={provider.id} fallback className="size-11 rounded-xl" />
     <h3 className="text-xl font-semibold">{provider.name}</h3>
   </div>
+  {showModels && onBrowse && <Button type="button" className="w-full" disabled={busy} onClick={() => onBrowse(provider.id)}>
+    View {provider.name} models <ChevronRight className="ml-2 size-4" aria-hidden="true" />
+  </Button>}
+  {chatGpt && <div className="space-y-2">
+    <Button type="button" variant={showModels ? "secondary" : "default"} className="w-full" disabled={busy} onClick={() => onStartChatGpt()}>
+      {busy ? <LoaderCircle className="mr-2 size-4 animate-spin" /> : <Link2 className="mr-2 size-4" />}
+      {failedRegistration ? "Start a new ChatGPT sign-in" : hasRegistration || showModels ? "Use another ChatGPT account" : "Sign in with ChatGPT"}
+      <span className="sr-only"> (opens in a new tab)</span>
+    </Button>
+    <p className="text-xs text-muted-foreground">{failedRegistration ? "A saved connection failed to refresh. A new sign-in works with the same or a different account and keeps your saved connections." : "Use your ChatGPT plan for eligible Responses API requests. Sign in on the computer running OpenClaw."}</p>
+  </div>}
   {provider.profiles.length ? <div className="space-y-2 rounded-xl border border-border p-3">
     <p className="text-sm font-semibold">Saved accounts</p>
     {provider.profiles.map((profile) => <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs" key={profile.id}>
-      <div className="min-w-0"><span className="block truncate font-medium">{profile.id}</span><span className="text-muted-foreground">{profile.reasonCode === "setup_inactive" ? "Sign-in saved · activation pending" : profile.reasonCode === "refresh_failed" ? "Session refresh failed" : profile.status}</span></div>
+      <div className="min-w-0"><span className="block truncate font-medium">{profile.id.startsWith("openai:token-sharing:") ? `ChatGPT · …${profile.id.slice(-6)}` : profile.id.startsWith("openai:setup-") ? `OpenAI · …${profile.id.slice(-6)}` : profile.id}</span><span className="text-muted-foreground">{profile.reasonCode === "setup_inactive" ? "Sign-in saved · activation pending" : profile.reasonCode === "refresh_failed" ? "Session refresh failed" : profile.status === "ok" ? "Signed in" : profile.status}</span></div>
+      {chatGpt && profile.reasonCode !== "refresh_failed" && profile.id.startsWith("openai:token-sharing:") &&
+        <Button type="button" size="sm" disabled={busy} onClick={() => onStartChatGpt(profile.id)}>
+          Reconnect ChatGPT<span className="sr-only"> (opens in a new tab)</span>
+        </Button>}
       {provider.id === "openai" && profile.reasonCode === "setup_inactive" && profile.id.startsWith("openai:setup-") ?
         <Button type="button" size="sm" onClick={() => onResumeSignIn(profile.id)} disabled={busy}>Activate sign-in</Button> : null}
       {profile.logoutSupported ? <Button type="button" variant="ghost" size="sm" onClick={() => onDisconnect(profile.id)} disabled={busy}>Disconnect</Button> : null}
@@ -464,7 +562,7 @@ function ProviderAuthChooser({ provider, busy, authChoice, apiKey, error, onBack
   </div> : null}
   {error ? <ErrorNotice message={error} /> : null}
   {provider.customConnection ? <CustomConnectionSettings key={provider.id} connection={provider.customConnection} busy={busy} onSave={onSaveCustom} onReviewRemoval={onReviewRemoval} /> : null}
-  {!provider.customConnection && !provider.authMethods.length && !provider.prepareOptions.length ? <p className="text-sm text-muted-foreground">OpenClaw has not reported a connection method for this provider.</p> : null}{provider.prepareOptions.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Provider setup</p>{provider.prepareOptions.map((option) => <button key={option.id} type="button" disabled={busy} onClick={() => onStartPrepare(option)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-background px-3 text-left hover:bg-accent disabled:opacity-60"><Settings2 className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{option.actionLabel || option.label}</span>{presentModelProviderSetupHint(option.hint) ? <span className="mt-0.5 block text-xs text-muted-foreground">{presentModelProviderSetupHint(option.hint)}</span> : null}</span><ChevronRight className="h-4 w-4 text-muted-foreground" /></button>)}</div> : null}{provider.authMethods.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Authentication</p>{provider.authMethods.map((method) => <button key={method.id} type="button" disabled={method.kind === "other" || busy} onClick={() => onAuthChoice(method.id)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 text-left disabled:cursor-not-allowed disabled:opacity-60", authChoice === method.id ? "border-primary bg-primary/10" : "border-border bg-background hover:bg-accent")}>{method.kind === "api-key" ? <KeyRound className="h-4 w-4 text-primary" /> : <Link2 className="h-4 w-4 text-primary" />}<span className="min-w-0 flex-1"><span className="block text-sm font-medium">{method.label}</span><span className="text-xs text-muted-foreground">{presentModelProviderSetupHint(method.hint) || (method.kind === "api-key" ? "Stored and validated by OpenClaw" : method.kind === "device-code" ? "Continue with OpenClaw device sign-in" : method.kind === "other" ? "Managed by OpenClaw" : "Continue with OpenClaw")}</span></span>{authChoice === method.id ? <Check className="h-4 w-4 text-primary" /> : null}</button>)}</div> : null}{selectedMethod?.kind === "api-key" ? <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-4"><Label htmlFor="provider-api-key">API key or token</Label><Input id="provider-api-key" type="password" autoComplete="new-password" value={apiKey} onChange={(event) => onApiKey(event.target.value)} placeholder="Paste your credential" onKeyDown={(event) => { if (event.key === "Enter") onConnectApiKey(); }} /><Button type="button" className="w-full" disabled={busy || !apiKey.trim()} onClick={onConnectApiKey}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}{busy ? "Connecting..." : "Connect provider"}</Button></div> : selectedMethod && selectedMethod.kind !== "other" ? <Button type="button" className="w-full" disabled={busy} onClick={onStartInteractive}>{busy ? <LoaderCircle className="mr-2 h-4 w-4" /> : <Link2 className="mr-2 h-4 w-4" />}{busy ? "Starting OpenClaw sign-in..." : selectedMethod.kind === "device-code" ? "Get sign-in code" : "Continue"}</Button> : null}</div>;
+  {!provider.customConnection && !provider.authMethods.length && !provider.prepareOptions.length ? <p className="text-sm text-muted-foreground">OpenClaw has not reported a connection method for this provider.</p> : null}{provider.prepareOptions.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Provider setup</p>{provider.prepareOptions.map((option) => <button key={option.id} type="button" disabled={busy} onClick={() => onStartPrepare(option)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-background px-3 text-left hover:bg-accent disabled:opacity-60"><Settings2 className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0 flex-1"><span className="block text-sm font-medium">{option.actionLabel || option.label}</span>{presentModelProviderSetupHint(option.hint) ? <span className="mt-0.5 block text-xs text-muted-foreground">{presentModelProviderSetupHint(option.hint)}</span> : null}</span><ChevronRight className="h-4 w-4 text-muted-foreground" /></button>)}</div> : null}{methods.length ? <div className="space-y-2"><p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">Authentication</p>{methods.map((method) => <button key={method.id} type="button" disabled={method.kind === "other" || busy} onClick={() => onAuthChoice(method.id)} className={cn("flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 text-left disabled:cursor-not-allowed disabled:opacity-60", authChoice === method.id ? "border-primary bg-primary/10" : "border-border bg-background hover:bg-accent")}>{method.kind === "api-key" ? <KeyRound className="h-4 w-4 text-primary" /> : <Link2 className="h-4 w-4 text-primary" />}<span className="min-w-0 flex-1"><span className="block text-sm font-medium">{method.label}</span><span className="text-xs text-muted-foreground">{presentModelProviderSetupHint(method.hint) || (method.kind === "api-key" ? "Stored and validated by OpenClaw" : method.kind === "device-code" ? "Continue with OpenClaw device sign-in" : method.kind === "other" ? "Managed by OpenClaw" : "Continue with OpenClaw")}</span></span>{authChoice === method.id ? <Check className="h-4 w-4 text-primary" /> : null}</button>)}</div> : null}{selectedMethod?.kind === "api-key" ? <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-4"><Label htmlFor="provider-api-key">API key or token</Label><Input id="provider-api-key" type="password" autoComplete="new-password" value={apiKey} onChange={(event) => onApiKey(event.target.value)} placeholder="Paste your credential" onKeyDown={(event) => { if (event.key === "Enter") onConnectApiKey(); }} /><Button type="button" className="w-full" disabled={busy || !apiKey.trim()} onClick={onConnectApiKey}>{busy ? <LoaderCircle className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}{busy ? "Connecting..." : "Connect provider"}</Button></div> : selectedMethod && selectedMethod.kind !== "other" ? <Button type="button" className="w-full" disabled={busy} onClick={onStartInteractive}>{busy ? <LoaderCircle className="mr-2 h-4 w-4" /> : <Link2 className="mr-2 h-4 w-4" />}{busy ? "Starting OpenClaw sign-in..." : selectedMethod.kind === "device-code" ? "Get sign-in code" : "Continue"}</Button> : null}</div>;
 }
 
 function CustomConnectionSettings({ connection, busy, onSave, onReviewRemoval }: {
@@ -507,6 +605,54 @@ function CustomConnectionSettings({ connection, busy, onSave, onReviewRemoval }:
         <Button type="submit" variant="secondary" disabled={busy || !key.trim()}>Replace credential</Button>
       </form>
       <Button type="button" variant="ghost" className="text-destructive" disabled={busy} onClick={onReviewRemoval}>Remove custom provider</Button>
+    </div>
+  );
+}
+
+function ChatGptHandoff({ url, step, busy, error, advance }: {
+  url: string;
+  step: ModelSetupWizardStep;
+  busy: boolean;
+  error: string | null;
+  advance: (answer?: { stepId: string; value?: unknown }) => Promise<void>;
+}) {
+  const [manual, setManual] = useState(false);
+  const [address, setAddress] = useState("");
+  const check = useEffectEvent(() => {
+    // Acknowledge the informational note. Never submit an empty callback.
+    if (!manual && !busy && !error) void advance(step.type === "note" ? { stepId: step.id } : undefined);
+  });
+  useEffect(() => {
+    if (manual || busy || error) return;
+    const timer = window.setTimeout(check, step.type === "note" ? 0 : 1000);
+    return () => window.clearTimeout(timer);
+  }, [step, manual, busy, error]);
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-lg font-semibold">Sign in with ChatGPT</h3>
+      {!error && <p role="status" className="text-sm text-muted-foreground">
+        {manual ? "Paste the final address from the sign-in tab." :
+          "Finish signing in on the computer running OpenClaw. This dialog updates automatically."}
+      </p>}
+      {error && <ErrorNotice message={error} />}
+      <Button asChild className="w-full">
+        <a href={url} target="_blank" rel="noopener noreferrer">Open ChatGPT sign-in<span className="sr-only"> (opens in a new tab)</span></a>
+      </Button>
+      {step.type === "text" && <details onToggle={event => setManual(event.currentTarget.open)}>
+        <summary className="cursor-pointer py-2 text-sm">Sign-in didn’t return?</summary>
+        <form className="space-y-3" onSubmit={event => {
+          event.preventDefault();
+          if (busy || !address.trim()) return;
+          void advance({ stepId: step.id, value: address.trim() });
+          setAddress("");
+        }}>
+          <Label htmlFor="chatgpt-callback">Callback address</Label>
+          <Input id="chatgpt-callback" type="password" autoComplete="off" value={address}
+            onChange={event => setAddress(event.target.value)} />
+          <Button disabled={busy || !address.trim()} type="submit">Complete sign-in</Button>
+        </form>
+      </details>}
     </div>
   );
 }

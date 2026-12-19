@@ -291,9 +291,9 @@ export async function readModelManagementState(
   };
 }
 
-export async function addModelManagementCatalogEntries(provider: string, modelIds: string[]) {
+export async function addModelManagementCatalogEntries(provider: string, modelIds: string[], agentId?: string) {
   if (!isAddModelsProviderId(provider)) throw new Error("OpenClaw does not support this provider.");
-  const catalog = await listOpenClawModels({ view: "all", provider }, { timeoutMs: 20_000 });
+  const catalog = await listOpenClawModels({ view: "all", provider, ...(agentId ? { agentId } : {}) }, { timeoutMs: 20_000 });
   const selectable = new Set(catalog.models.filter((model) =>
     model.available === true && !model.missing && !model.disabled && !model.deprecated
   ).map((model) => normalizeOpenAiModelId(model.key)));

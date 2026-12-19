@@ -29,13 +29,17 @@ test("provider and catalog entry points preserve a safe employee context", () =>
 });
 
 test("Models registers only ready native catalog models from the selected provider", async (context) => {
+  const reads: unknown[] = [];
   const writes: Array<{ key: string; value: unknown }> = [];
   setOpenClawAdapterForTesting({
-    listModels: async () => ({ models: [
-      { key: "openai/test-ready", available: true },
-      { key: "openai/test-disabled", available: true, disabled: true },
-      { key: "anthropic/test-other", available: true }
-    ] }),
+    listModels: async (input: unknown) => {
+      reads.push(input);
+      return { models: [
+        { key: "openai/test-ready", available: true },
+        { key: "openai/test-disabled", available: true, disabled: true },
+        { key: "anthropic/test-other", available: true }
+      ] };
+    },
     getConfig: async () => ({ model: { primary: "openai/existing" } }),
     setConfig: async (key: string, value: unknown) => { writes.push({ key, value }); }
   } as unknown as OpenClawAdapter);
@@ -43,7 +47,11 @@ test("Models registers only ready native catalog models from the selected provid
 
   await assert.rejects(() => addModelManagementCatalogEntries("openai", ["openai/test-disabled", "anthropic/test-other"]), /could not verify/);
   assert.deepEqual(writes, []);
-  await addModelManagementCatalogEntries("openai", ["openai/test-ready"]);
+  await addModelManagementCatalogEntries("openai", ["openai/test-ready"], "growth");
+  assert.deepEqual(reads, [
+    { view: "all", provider: "openai" },
+    { view: "all", provider: "openai", agentId: "growth" }
+  ]);
   assert.deepEqual(writes, [{
     key: "agents.defaults",
     value: { model: { primary: "openai/existing" }, models: { "openai/test-ready": {} } }

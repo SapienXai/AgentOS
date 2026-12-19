@@ -11,8 +11,15 @@ import type { ModelManagementModel } from "@/lib/openclaw/domains/model-manageme
 const pageSize = 20;
 
 export function ModelCatalogPanel({
-  models, loading, error, saving, canAdd, onRefresh, onInspect, onAdd
+  models, loading, error, saving, canAdd, onRefresh, onInspect, onAdd,
+  providerId, onProviderChange, agentName, currentModel, onUse, onConnect
 }: {
+  providerId: string;
+  onProviderChange: (id: string) => void;
+  agentName?: string;
+  currentModel?: string | null;
+  onUse?: (id: string) => void;
+  onConnect?: (id: string) => void;
   models: ModelManagementModel[];
   loading: boolean;
   error: string | null;
@@ -23,7 +30,7 @@ export function ModelCatalogPanel({
   onAdd: (provider: string, ids: string[]) => Promise<boolean>;
 }) {
   const [query, setQuery] = useState("");
-  const [providerId, setProviderId] = useState("");
+  const [addError, setAddError] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [limit, setLimit] = useState(pageSize);
   const providers = [...new Map(models.map((model) => [model.provider, model.providerName]))]
@@ -32,14 +39,18 @@ export function ModelCatalogPanel({
   const entries = models.filter((model) =>
     (!providerId || model.provider === providerId) &&
     (!search || `${model.name} ${model.id} ${model.providerName}`.toLowerCase().includes(search)));
+  const addable = entries.filter(canAddModel);
+  const providerName = providers.find(([id]) => id === providerId)?.[1] ?? providerId;
   const readyIds = selectedIds.filter((id) => entries.some((model) => model.id === id && canAddModel(model)));
 
   const add = async (provider: string, ids: string[]) => {
+    setAddError(false);
     if (await onAdd(provider, ids)) setSelectedIds((current) => current.filter((id) => !ids.includes(id)));
+    else setAddError(true);
   };
 
   return (
-    <SectionCard title="OpenClaw catalog" action={
+    <SectionCard title={providerId ? `${providerName} models` : "OpenClaw catalog"} action={
       <Button variant="ghost" size="sm" className="min-h-10" onClick={onRefresh} disabled={loading}>
         <RefreshCw aria-hidden="true" className="mr-1.5 size-3.5" />Refresh
       </Button>
@@ -47,13 +58,25 @@ export function ModelCatalogPanel({
       <div className="space-y-3 border-b border-border p-3 sm:p-4">
         <SearchToolbar search={query} onSearchChange={(value) => { setQuery(value); setLimit(pageSize); setSelectedIds([]); }} searchPlaceholder="Search the catalog">
           <select aria-label="Filter by provider" value={providerId} disabled={saving}
-            onChange={(event) => { setProviderId(event.target.value); setSelectedIds([]); setLimit(pageSize); }}
+            onChange={(event) => { onProviderChange(event.target.value); setSelectedIds([]); setLimit(pageSize); }}
             className="min-h-11 w-full rounded-xl border border-border bg-background px-3 text-sm sm:w-auto">
             <option value="">All providers</option>
+            {providerId && !providers.some(([id]) => id === providerId) && <option value={providerId}>{providerName}</option>}
             {providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </SearchToolbar>
+        {providerId && !loading && !error && <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+            <p role="status">{addable.length} ready to add · {entries.filter(model => model.tags.includes("configured")).length} added</p>
+            {agentName && <p>Adding saves models to the workspace. Choose Use to assign one to {agentName}.</p>}
+          </div>
+          {canAdd && addable.length > 1 && <Button type="button" size="sm" variant="secondary" disabled={saving}
+            onClick={() => setSelectedIds(addable.slice(0, 32).map(model => model.id))}>
+            {addable.length > 32 ? "Select first 32" : "Select all ready"}
+          </Button>}
+        </div>}
       </div>
+      {addError && <p role="alert" className="p-3 text-sm text-destructive">Could not add models. Refresh the catalog and check your connection.</p>}
       {error ? <p role="alert" className="border-b border-border px-4 py-3 text-sm text-destructive">{error}</p> : null}
       {loading && !models.length ? (
         <p role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
@@ -83,10 +106,18 @@ export function ModelCatalogPanel({
                   </span>
                   <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                 </button>
-                {configured ? <StatusBadge label="Added" tone="muted" /> : canAdd && canAddModel(model) ? (
+                {configured && model.id === currentModel ? <StatusBadge label="In use" tone="success" /> :
+                  configured && onUse && isReady(model) ? (
+                    <Button type="button" size="sm" disabled={saving || loading} aria-label={`Use ${model.name} for ${agentName}`}
+                      onClick={() => onUse(model.id)}>Use</Button>
+                  ) : !isReady(model) ? (
+                    onConnect && (model.availability === "needs-auth" || model.availability === "auth-failed")
+                      ? <Button type="button" variant="secondary" size="sm" disabled={saving || loading} onClick={() => onConnect(model.provider)}>Connect</Button>
+                      : <StatusBadge label={model.availability === "unknown" ? "Unverified" : "Unavailable"} tone="muted" />
+                  ) : configured ? <StatusBadge label="Added" tone="muted" /> : canAdd && canAddModel(model) ? (
                   <Button type="button" variant="secondary" size="sm" aria-label={`Add ${model.name}`} disabled={saving || loading}
                     className="min-h-10 shrink-0" onClick={() => void add(model.provider, [model.id])}>
-                    <Plus aria-hidden="true" className="size-3.5 sm:mr-1" /><span className="hidden sm:inline">Add</span>
+                    <Plus aria-hidden="true" className="size-3.5 sm:mr-1" /><span>Add</span>
                   </Button>
                 ) : null}
               </li>
@@ -113,6 +144,10 @@ export function ModelCatalogPanel({
 }
 
 function canAddModel(model: ModelManagementModel) {
-  return model.availability === "ready" && !model.tags.includes("configured") && !model.missing &&
+  return !model.tags.includes("configured") && isReady(model);
+}
+
+function isReady(model: ModelManagementModel) {
+  return model.availability === "ready" && !model.missing &&
     !model.advanced.disabled && !model.advanced.deprecated;
 }

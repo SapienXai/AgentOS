@@ -1,3 +1,16 @@
+import type { ModelSetupWizardStep } from "./domains/model-setup-wizard";
+
+// Only replay a choice the operator already made against a matching native prompt.
+export function chatGptAccountAnswer(step: ModelSetupWizardStep, profileId?: string) {
+  if (step.type !== "select" || step.executor === "gateway" ||
+      !step.message?.startsWith("Reconnect a ChatGPT account")) return undefined;
+  const matches = step.options?.filter(option => profileId
+    ? option.value === profileId
+    : option.label === "Connect a different ChatGPT account or workspace");
+  if (matches?.length !== 1 || typeof matches[0].value !== "string" || !matches[0].value) return undefined;
+  return { stepId: step.id, value: matches[0].value };
+}
+
 export type SiwcOnboardingState =
   | { phase: "checking" | "preparing" | "verifying" | "restarting" }
   | { phase: "authorize"; flowId: string; browserRedirected?: boolean }

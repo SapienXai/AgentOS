@@ -8,7 +8,7 @@ import {
   applySiwcModel, cancelSiwcFlow, classifySiwcFailure, getSiwcAuthorizationUrl, readSiwcFlow,
   readSiwcModelCatalog, retrySavedSiwcFlow, selectSiwcAccount, startSiwcFlow
 } from "@/lib/openclaw/application/siwc-onboarding-service";
-import { validateOpenClawSiwcAuthorizationUrl, type SiwcOnboardingState } from "@/lib/openclaw/siwc-onboarding";
+import { chatGptAccountAnswer, validateOpenClawSiwcAuthorizationUrl, type SiwcOnboardingState } from "@/lib/openclaw/siwc-onboarding";
 
 const syntheticUrl = "https://auth.openai.com/api/accounts/authorize?" +
   "response_type=code&code_challenge_method=S256&client_id=fixture&state=unique&nonce=fresh&code_challenge=fixture-value" +
@@ -376,4 +376,20 @@ test("distinguishes identity-only, policy, quota and timeout from verification",
   assert.equal(classifySiwcFailure("Unavailable because of workspace policy", "verification"), "policy");
   assert.equal(classifySiwcFailure("429 rate limit", "verification"), "quota");
   assert.equal(classifySiwcFailure("Browser sign-in expired", "verification"), "timeout");
+});
+
+test("ChatGPT shortcuts replay only a unique explicit account choice", () => {
+  const saved = { value: "openai:token-sharing:test", label: "Sign in with ChatGPT" };
+  const other = { value: "fresh", label: "Connect a different ChatGPT account or workspace" };
+  const step = {
+    type: "select" as const, id: "account", options: [saved, other], initialValue: saved.value,
+    message: "Reconnect a ChatGPT account or connect a different account/workspace?"
+  };
+  assert.deepEqual(chatGptAccountAnswer(step, saved.value), { stepId: "account", value: saved.value });
+  assert.deepEqual(chatGptAccountAnswer(step), { stepId: "account", value: "fresh" });
+  assert.equal(chatGptAccountAnswer(step, "missing"), undefined);
+  assert.equal(chatGptAccountAnswer({ ...step, options: [other, other] }), undefined);
+  assert.equal(chatGptAccountAnswer({ ...step, message: "Choose a model" }), undefined);
+  assert.equal(chatGptAccountAnswer({ ...step, executor: "gateway" }), undefined);
+  assert.equal(chatGptAccountAnswer({ ...step, type: "confirm" }), undefined);
 });
