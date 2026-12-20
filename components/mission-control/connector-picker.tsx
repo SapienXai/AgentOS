@@ -7,7 +7,7 @@ import { AccountIcon } from "@/components/mission-control/account-icon";
 import { SurfaceIcon } from "@/components/mission-control/surface-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { connectorCategories, type ConnectorCategory, type ConnectorEntry } from "@/lib/agentos/integrations/connector-catalog";
+import { connectorCategories, hasConnectorConnection, type ConnectorCategory, type ConnectorEntry } from "@/lib/agentos/integrations/connector-catalog";
 import { cn } from "@/lib/utils";
 
 export function ConnectorPicker({ apps, loading, catalogError, onRetry, onSelect }: {
@@ -25,7 +25,7 @@ export function ConnectorPicker({ apps, loading, catalogError, onRetry, onSelect
   const matches = apps.filter((app) => (category === "All" || app.category === category) &&
     (!search || [app.name, app.id, app.category].some((field) => field.toLowerCase().includes(search))));
   const featuredOnly = !expanded && !search && category === "All";
-  const displayed = featuredOnly ? matches.filter((app) => app.featured || app.status === "Ready") : matches;
+  const displayed = featuredOnly ? matches.filter((app) => app.featured || hasConnectorConnection(app)) : matches;
 
   return (
     <>
@@ -52,7 +52,7 @@ export function ConnectorPicker({ apps, loading, catalogError, onRetry, onSelect
                   <AccountIcon localOnly serviceId={app.id} serviceName={app.name} className="size-9 bg-transparent shadow-none" />}
                 <span className="max-w-full break-words text-xs font-semibold leading-tight sm:text-sm">{app.name}</span>
                 <span id={`${pickerId}-${app.id}`} className={cn("text-[10px] leading-tight text-muted-foreground",
-                  (app.status === "Ready" || app.status === "Running") && "text-emerald-700 dark:text-emerald-300")}>{app.status}</span>
+                  (hasConnectorConnection(app) || app.status === "Running") && "text-emerald-700 dark:text-emerald-300")}>{app.status}</span>
               </button>
             </li>
           ))}

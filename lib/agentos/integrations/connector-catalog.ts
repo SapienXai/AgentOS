@@ -56,10 +56,14 @@ export const inlineChannelIds = new Set(["telegram", "discord", "slack", "whatsa
 
 export type ConnectorEntry = Omit<FriendlyConnector, "kind"> & {
   kind: FriendlyConnector["kind"] | "channel" | "built-in";
-  status: "Ready" | "Running" | "Disconnected" | "Check access" | "Setup needed" | "Install needed" | "Native setup" | "Built in" | "Review setup";
+  status: "Route connected" | "Signed in" | "Access denied" | "Running" | "Disconnected" | "Check access" | "Setup needed" | "Install needed" | "Native setup" | "Built in" | "Review setup";
   featured: boolean;
   channel?: NativeChannelListing;
 };
+
+export function hasConnectorConnection(app: ConnectorEntry) {
+  return app.status === "Route connected" || app.status === "Signed in";
+}
 
 export function getConnectorPresentation(id: string): FriendlyConnector | undefined {
   return Object.hasOwn(connectorPresentations, id) ? connectorPresentations[id] : undefined;
@@ -95,20 +99,27 @@ export function buildConnectorCatalog(input: {
     const channel = channelsById.get(id);
     const route = agentRoutes.find((entry) => entry.provider === id);
     const accounts = snapshot.surfaceRuntime?.accountsByProvider?.[id] ?? {};
-    const ready = route?.accountIds?.some((accountId) => {
+    const connected = agent && route?.accountIds?.some((accountId) => {
       const account = accounts[accountId];
-      return account?.connected && !account.disabled && !account.failed &&
+      return account?.accountId === accountId && account.connected && account.configured !== false && !account.disabled && !account.failed &&
         (account.source === "gateway-probe" || account.source === "gateway-status");
     });
     channels.push({
       id, name: id === "openclaw-weixin" ? "WeChat" : channel?.label ?? getSurfaceCatalogEntry(id).label,
       category: id === "a2a" || id === "reef" ? "More" : "Communication",
       kind: "channel", channel, docsUrl: channel?.docsUrl ?? undefined, featured: featuredConnectorIds.includes(id),
-      status: ready ? "Ready" : route || Object.values(accounts).some(({ configured }) => configured) ? "Check access" :
+      status: connected ? "Route connected" : route || Object.values(accounts).some(({ configured }) => configured) ? "Check access" :
         channel?.origin === "installable" ? "Install needed" : inlineChannelIds.has(id) ? "Setup needed" : "Native setup"
     });
   }
 
+  const denied = isBrowserToolDenied(agent?.toolPolicy?.deny);
+  function browserStatus(account: NonNullable<typeof input.browserAccounts>[number]): ConnectorEntry["status"] {
+    if (denied) return "Access denied";
+    return workspaceId && input.browserDispatchSupported && account.connectionStatus === "connected" &&
+      account.verificationSource === "provider_verified" && account.allowedAgentIds.includes(agentId)
+      ? "Signed in" : "Check access";
+  }
   const apps = Object.values(connectorPresentations).map((app): ConnectorEntry => {
     if (app.id === "chrome") {
       const status = isBrowserToolDenied(agent?.toolPolicy?.deny) ? "Disconnected" :
@@ -118,11 +129,10 @@ export function buildConnectorCatalog(input: {
     }
     const accounts = app.hostname ? input.browserAccounts?.filter((account) =>
       account.workspaceId === workspaceId && account.primaryDomain === app.hostname && account.connectionStatus !== "revoked") : [];
-    const ready = input.browserDispatchSupported && accounts?.some((account) => account.verificationSource === "provider_verified" &&
-      account.connectionStatus === "connected" && account.allowedAgentIds.includes(agentId));
+    const signedIn = accounts?.some(account => browserStatus(account) === "Signed in");
     return {
       ...app, featured: featuredConnectorIds.includes(app.id),
-      status: ready ? "Ready" : accounts?.length ? "Check access" :
+      status: signedIn ? "Signed in" : accounts?.length ? browserStatus(accounts[0]) :
         app.kind === "reference" ? "Review setup" : "Setup needed"
     };
   });
@@ -132,14 +142,12 @@ export function buildConnectorCatalog(input: {
   for (const account of input.browserAccounts ?? []) {
     if (account.workspaceId !== workspaceId || account.connectionStatus === "revoked" || knownDomains.has(account.primaryDomain)) continue;
     const id = `account:${account.primaryDomain}`;
-    const ready = input.browserDispatchSupported && account.connectionStatus === "connected" &&
-      account.verificationSource === "provider_verified" && account.allowedAgentIds.includes(agentId);
-    if (websites.get(id)?.status === "Ready") continue;
+    if (websites.get(id)?.status === "Signed in") continue;
     websites.set(id, { id, name: account.primaryDomain, category: "Browser", kind: "website",
-      hostname: account.primaryDomain, featured: false, status: ready ? "Ready" : "Check access" });
+      hostname: account.primaryDomain, featured: false, status: browserStatus(account) });
   }
   return [...channels, ...apps, ...websites.values(), builtIn].sort((left, right) =>
-    Number(right.status === "Ready") - Number(left.status === "Ready") ||
+    Number(hasConnectorConnection(right)) - Number(hasConnectorConnection(left)) ||
     Number(right.featured) - Number(left.featured) ||
     (left.featured && right.featured ? featuredConnectorIds.indexOf(left.id) - featuredConnectorIds.indexOf(right.id) :
       left.name.localeCompare(right.name))

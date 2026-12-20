@@ -587,7 +587,7 @@ export function AccountsPageContent({
             >
               <div className="flex flex-wrap items-center gap-2">
                 <MiniBadge>Workspace: {activeWorkspace?.name ?? "All workspaces"}</MiniBadge>
-                <MiniBadge>{error ? "Browser unavailable" : loading ? "Checking browser" : "Browser connected"}</MiniBadge>
+                <MiniBadge>{error ? "Browser unavailable" : loading ? "Checking browser" : runningCount ? "Browser running" : "No running profiles"}</MiniBadge>
               </div>
             </PageHeader>
 
@@ -606,7 +606,7 @@ export function AccountsPageContent({
               <StatCard label="Login Targets" value={targetsLoading ? "-" : String(loginTargets.length)} detail="Created through Connect Account" icon={KeyRound} tone={loginTargets.length > 0 ? "success" : "muted"} />
               <StatCard label="Running" value={loading ? "-" : String(runningCount)} detail={`${tabCount} open browser tabs`} icon={Fingerprint} tone={runningCount > 0 ? "success" : "muted"} />
               <StatCard label="Runnable Access" value={accessRulesLoading ? "-" : String(runnableAccessRuleCount)} detail={`${browserAgentCount} browser-capable agents · ${approvalBlockedAccessRuleCount} approval-blocked`} icon={UserCog} tone={runnableAccessRuleCount > 0 ? "success" : "muted"} />
-              <StatCard label="Gateway State" value={error ? "Blocked" : loading ? "Checking" : "Ready"} detail={error ? "OpenClaw browser unavailable" : "Real browser profile API"} icon={Gauge} tone={error ? "warning" : loading ? "muted" : "success"} />
+              <StatCard label="Profile API" value={error ? "Blocked" : loading ? "Checking" : "Responding"} detail={error ? "OpenClaw browser unavailable" : "Real browser profile API"} icon={Gauge} tone={error ? "warning" : loading ? "muted" : "success"} />
               </StatGrid>
             </details>
 
@@ -2011,7 +2011,7 @@ function SecureSelfHostedConnect({
         <div className="rounded-[12px] border border-violet-300/25 bg-violet-500/10 p-3">
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm font-semibold text-[var(--ca-text-strong)]">Secure Self-hosted Browser</p>
-            <MiniBadge>Default · Ready</MiniBadge>
+            <MiniBadge>Default browser</MiniBadge>
           </div>
           <p className="mt-1 text-xs leading-5 text-[var(--ca-text-muted)]">
             A private headed Chromium session runs beside AgentOS. Live View uses a one-time link and a short-lived session cookie; raw VNC and CDP ports are never public.

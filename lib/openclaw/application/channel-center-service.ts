@@ -1,6 +1,7 @@
 import "server-only";
 
 import {
+  channelPluginState,
   getChannelConnectOverview,
   getChannelConnectRuntimeEvidence,
   type ChannelConnectProviderView,
@@ -167,8 +168,7 @@ function buildProviderInventory(
 
     const plugin = plugins.find((candidate) => candidate.id === id || candidate.channelIds?.includes(id));
     const accounts = normalizeChannelConnectAccounts(status, id, configAccounts);
-    const pluginInstalled = Boolean(plugin) || accounts.length > 0;
-    const pluginEnabled = accounts.length > 0 || plugin?.enabled === true || plugin?.status === "loaded" || plugin?.status === "enabled";
+    const { pluginInstalled, pluginEnabled } = channelPluginState(plugin);
 
     return {
       id,
@@ -313,7 +313,7 @@ function buildProviderState(
       ? "not-installed"
       : !configured
         ? "not-configured"
-        : status || provider.pluginEnabled
+        : connected && provider.pluginEnabled
           ? "ready"
           : "unknown";
   const accountIds = accounts.map((account) => account.accountId);

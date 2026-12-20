@@ -1969,3 +1969,10 @@ test("setting the default model surfaces Gateway config rate limits without fall
     "set:agents.defaults"
   ]);
 });
+
+test("an installed Codex package without activation evidence is not ready", async () => {
+  setOpenClawAdapterForTesting({
+    async listPlugins() { return { plugins: [{ id: "codex", name: "Codex", installed: true }] }; }
+  } as unknown as OpenClawAdapter);
+  assert.equal(await readOpenClawCodexPluginReady(), false);
+});

@@ -170,6 +170,7 @@ function AgentConnectionsContent({
               {accounts.map((account) => (
                 <BrowserConnection
                   key={account.id} account={account} agentId={agent.id}
+                  browserDenied={isBrowserToolDenied(agent.toolPolicy?.deny)}
                   memberNames={snapshot.agents.filter(({ id }) => account.allowedAgentIds.includes(id)).map((member) => formatAgentDisplayName(member))}
                   onRefresh={onRefresh}
                 />
@@ -497,7 +498,8 @@ async function updateConnectorTools(agentId: string, toolAssignments: AgentToolA
   return result.pending === true;
 }
 
-function BrowserConnection({ account, agentId, memberNames, onRefresh }: {
+function BrowserConnection({ account, agentId, browserDenied, memberNames, onRefresh }: {
+  browserDenied: boolean;
   account: SecureBrowserAccountView;
   agentId: string;
   memberNames: string[];
@@ -523,7 +525,7 @@ function BrowserConnection({ account, agentId, memberNames, onRefresh }: {
         throw new Error("The account did not confirm the requested access change.");
       }
       await onRefresh();
-      setMessage(allowed ? "Disconnected from this agent." : "Connected to this agent.");
+      setMessage(allowed ? "Account access revoked." : "Account access granted. Website actions remain unverified.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update access.");
     } finally {
@@ -547,12 +549,13 @@ function BrowserConnection({ account, agentId, memberNames, onRefresh }: {
     <section className="rounded-xl border border-border p-3">
       <p className="text-sm font-medium">{account.serviceName}</p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {account.connectionStatus === "connected" && account.verificationSource === "provider_verified" ? "Verified browser account" : "Browser login needs attention"}
+        {account.connectionStatus === "connected" && account.verificationSource === "provider_verified" ? "Sign-in verified · Website actions unverified" : "Open Live View to check sign-in"}
         {memberNames.length ? ` · ${memberNames.join(", ")}` : ""}
+        {browserDenied ? " · Browser blocked by employee policy" : ""}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" onClick={openLiveView}>Open Live View</Button>
-        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void updateAccess()}>
+        <Button type="button" size="sm" variant="ghost" disabled={busy || (browserDenied && !allowed)} onClick={() => void updateAccess()}>
           {busy ? (allowed ? "Disconnecting…" : "Connecting…") : allowed ? "Disconnect" : "Connect to agent"}
         </Button>
       </div>

@@ -184,7 +184,7 @@ test("Railway Gateway control uses supervisor IPC while secure browser login fai
   assert.match(runtimeInbox, /Restart managed gateway/);
   assert.match(runtimeInbox, /Retry connection/);
   assert.match(accounts, /Secure Self-hosted Browser/);
-  assert.match(accounts, /Default · Ready/);
+  assert.match(accounts, /Default browser/);
   assert.match(accounts, /Agent task dispatch/);
   assert.match(accounts, /profile\.driver !== "existing-session"/);
 });

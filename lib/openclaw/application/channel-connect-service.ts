@@ -256,6 +256,22 @@ export async function getChannelConnectRuntimeEvidence(): Promise<ChannelConnect
   };
 }
 
+// Account configuration survives plugin disablement and removal.
+export function channelPluginState(plugin?: {
+  installed?: boolean; enabled?: boolean; status?: string; runtimeState?: string;
+  capabilityConsentRequired?: boolean;
+} | null) {
+  const status = plugin?.status?.trim().toLowerCase();
+  const runtime = plugin?.runtimeState?.trim().toLowerCase();
+  const pluginInstalled = Boolean(plugin && plugin.installed !== false &&
+    !["missing", "uninstalled", "not-installed"].includes(status ?? ""));
+  const pluginEnabled = pluginInstalled && plugin?.enabled !== false && !plugin?.capabilityConsentRequired &&
+    !["disabled", "error", "failed", "blocked", "inactive", "unloaded"].includes(status ?? "") &&
+    (runtime ? ["active", "loaded", "ready"].includes(runtime)
+      : plugin?.enabled === true || status === "enabled" || status === "loaded");
+  return { pluginInstalled, pluginEnabled };
+}
+
 export async function getChannelConnectOverview(runtimeEvidence?: ChannelConnectRuntimeEvidence): Promise<ChannelConnectOverview> {
   const runtime = runtimeEvidence ?? await getChannelConnectRuntimeEvidence();
   const { version, status, plugins, statusError, pluginDiscoveryError, configAccounts } = runtime;
@@ -286,19 +302,7 @@ export async function getChannelConnectOverview(runtimeEvidence?: ChannelConnect
       const bundledInspection = bundledPluginInspections.get(definition.id);
       const inspectedPlugin = bundledInspection?.plugin ?? null;
       const accounts = normalizeChannelConnectAccounts(status, definition.id, configAccounts);
-      // A bundled package id is presentation metadata, not proof that the
-      // runtime plugin is installed. OpenClaw status/plugin inventory or an
-      // existing configured account is the only positive installation signal.
-      const pluginInstalled = Boolean(plugin || inspectedPlugin) || accounts.length > 0;
-      const pluginEnabled = Boolean(
-        accounts.length > 0
-          || plugin?.enabled
-          || plugin?.status === "loaded"
-          || plugin?.status === "enabled"
-          || inspectedPlugin?.enabled
-          || inspectedPlugin?.status === "loaded"
-          || inspectedPlugin?.status === "enabled"
-      );
+      const { pluginInstalled, pluginEnabled } = channelPluginState(plugin ?? inspectedPlugin);
 
       return {
         id: definition.id,

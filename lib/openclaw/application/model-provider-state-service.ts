@@ -1715,8 +1715,10 @@ function isReadyCodexPlugin(plugin: {
 }) {
   const status = plugin.status?.trim().toLowerCase() ?? "";
   const runtimeState = plugin.runtimeState?.trim().toLowerCase() ?? "";
-  const unavailableStates = ["disabled", "missing", "not-installed", "unloaded", "inactive", "error", "failed", "blocked"];
-  const runtimeIsReady = !runtimeState || ["active", "loaded", "ready"].includes(runtimeState);
+  const unavailableStates = ["disabled", "missing", "uninstalled", "not-installed", "unloaded", "inactive", "error", "failed", "blocked"];
+  const runtimeIsReady = runtimeState
+    ? ["active", "loaded", "ready"].includes(runtimeState)
+    : ["active", "loaded", "ready", "enabled"].includes(status);
 
   return isCodexPlugin(plugin) && plugin.installed !== false && plugin.enabled !== false &&
     plugin.capabilityConsentRequired !== true && !unavailableStates.includes(status) &&

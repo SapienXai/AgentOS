@@ -88,3 +88,24 @@ function channelStatus(provider: "whatsapp" | "telegram", account: {
     channelDefaultAccountId: { [provider]: "support" }
   };
 }
+
+test("explicit negative Gateway evidence overrides a previous connected flag", () => {
+  for (const negative of [{ enabled: false }, { configured: false }, { lastError: "authorization expired" }]) {
+    const [account] = normalizeChannelConnectAccounts({ ts: Date.now(), channelOrder: ["whatsapp"], channelLabels: {}, channels: {}, channelDefaultAccountId: {}, channelAccounts: { whatsapp: [
+      { accountId: "support", connected: true, ...negative }
+    ] } }, "whatsapp", [configAccount]);
+    assert.equal(account?.connected, false);
+  }
+});
+
+test("configured channel accounts cannot enable absent or disabled plugins", async () => {
+  const { getChannelConnectOverview } = await import("@/lib/openclaw/application/channel-connect-service");
+  const overview = await getChannelConnectOverview({
+    version: null, status: null, statusError: null, pluginDiscoveryError: null,
+    plugins: ["telegram", "imessage"].map(id => ({ id, name: id, enabled: false, status: "loaded" })),
+    configAccounts: [configAccount, { ...configAccount, type: "telegram" }]
+  });
+  for (const id of ["whatsapp", "telegram"]) {
+    assert.equal(overview.providers.find(p => p.id === id)?.pluginEnabled, false);
+  }
+});

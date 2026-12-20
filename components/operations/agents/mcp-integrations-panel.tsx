@@ -123,7 +123,7 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
       setMessage(result.pending || available === undefined
         ? `Refresh to confirm ${name} access for this agent.`
         : disconnect && !available ? `${name} disconnected from this agent.`
-          : !disconnect && available ? `${name} connected to this agent.`
+          : !disconnect && available ? `OpenClaw lists tools from ${name} for this agent. No tool was run.`
             : `OpenClaw reports ${name} is ${available ? "still available" : "unavailable"} to this session.`);
     } catch (error) {
       setAccessError(error instanceof Error ? error.message : "Could not update this agent’s MCP access.");
@@ -170,7 +170,14 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
                         <p className="break-all text-muted-foreground">
                           {server.host ? `${server.host} · ` : ""}{server.transport} · {server.enabled ? "Enabled" : "Disabled"}
                         </p>
-                        {disconnected ? <p className="text-muted-foreground">Disconnected from this agent</p> : null}
+                        {agentAccess && <p className="text-muted-foreground">
+                          {disconnected ? "Disconnected from this agent"
+                            : !server.enabled ? "Server disabled"
+                            : server.auth === "shared" && server.sharedSignIn !== "authorized" ? "Check shared sign-in before use"
+                            : !effectiveTools ? "Agent access unverified"
+                            : available ? "Tools listed for this agent · Task execution unverified"
+                            : "No available tools reported for this agent"}
+                        </p>}
                         {server.auth === "shared" ? (
                           <>
                             <p className="text-muted-foreground">

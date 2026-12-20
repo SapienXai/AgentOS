@@ -32,7 +32,7 @@ test("normalizes channels.status account health without deriving live status fro
         telegram: [{ accountId: "tg-main", name: "Telegram Main", enabled: true, connected: true }],
         discord: [{ accountId: "discord-bot", enabled: true, running: true }],
         gmail: [{ accountId: "gmail-primary", enabled: true, configured: true }],
-        webhook: [{ accountId: "disabled-hook", enabled: false }],
+        webhook: [{ accountId: "disabled-hook", enabled: false, connected: true }],
         email: [{ accountId: "support", enabled: true, lastError: "Connector failed with token xoxb-secret" }],
         malformed: [{ name: "missing-account-id" } as unknown as Record<string, unknown> & { accountId: string }]
       }
@@ -48,6 +48,7 @@ test("normalizes channels.status account health without deriving live status fro
   assert.equal(runtime.accountsByKey["discord:discord-bot"].status, "running");
   assert.equal(runtime.accountsByKey["gmail:gmail-primary"].status, "stopped");
   assert.equal(runtime.accountsByKey["webhook:disabled-hook"].status, "disabled");
+  assert.equal(runtime.accountsByKey["webhook:disabled-hook"].connected, false);
   assert.equal(runtime.accountsByKey["email:support"].status, "failed");
   assert.equal(runtime.accountsByKey["malformed:missing-account-id"], undefined);
   assert.equal(runtime.accountsByKey["email:support"].errorMessage?.includes("xoxb-secret"), false);

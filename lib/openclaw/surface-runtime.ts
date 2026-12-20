@@ -1,5 +1,7 @@
 import "server-only";
 
+import { hasLiveChannelConnection } from "@/lib/openclaw/domains/channel-connect-status";
+
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import type { OpenClawChannelStatusPayload } from "@/lib/openclaw/client/types";
 import {
@@ -656,7 +658,7 @@ function normalizeSurfaceAccountRuntimeStatus(
   const configured = rawAccount.configured === true;
   const linked = rawAccount.linked === true;
   const running = rawAccount.running === true;
-  const connected = rawAccount.connected === true;
+  const connected = hasLiveChannelConnection(rawAccount);
   const disabled = rawAccount.enabled === false;
   const failed = Boolean(errorMessage);
   const authenticationRequired = provider === "whatsapp" &&

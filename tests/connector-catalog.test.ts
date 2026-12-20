@@ -49,11 +49,11 @@ test("account and browser readiness are scoped to the exact employee and live co
     buildConnectorCatalog({ snapshot, agentId, browserAccounts, browserDispatchSupported }).find((app) => app.id === id)?.status;
   assert.equal(status("manager", "telegram"), "Check access");
   snapshot.surfaceRuntime.accountsByProvider.telegram!["team-bot"]!.source = "gateway-status";
-  assert.equal(status("manager", "telegram"), "Ready");
+  assert.equal(status("manager", "telegram"), "Route connected");
   assert.equal(status("worker", "telegram"), "Check access");
   assert.equal(status("manager", "gmail"), "Check access");
   assert.equal(status("worker", "gmail", false), "Check access");
-  assert.equal(status("worker", "gmail"), "Ready");
+  assert.equal(status("worker", "gmail"), "Signed in");
 });
 
 test("managed Chrome and the extension use separate native status", () => {
@@ -91,4 +91,19 @@ test("managed Chrome and the extension use separate native status", () => {
   assert.equal(status("worker"), "Setup needed");
   snapshot.agents[0]!.toolPolicy = { deny: ["browser"] };
   assert.equal(status("manager"), "Disconnected");
+});
+
+test("a verified sign-in cannot override browser policy for known or custom sites", () => {
+  const snapshot = { agents: [{ id: "worker", workspaceId: "company", toolPolicy: { deny: ["browser"] } }] } as unknown as MissionControlSnapshot;
+  const browserAccounts = ["mail.google.com", "private.example"].map(primaryDomain => ({
+    primaryDomain, allowedAgentIds: ["worker"], workspaceId: "company",
+    connectionStatus: "connected", verificationSource: "provider_verified"
+  }));
+  for (const deny of [["browser"], ["*"]]) {
+    snapshot.agents[0]!.toolPolicy = { deny };
+    const apps = buildConnectorCatalog({ snapshot, agentId: "worker", browserAccounts, browserDispatchSupported: true });
+    for (const id of ["gmail", "account:private.example"]) {
+      assert.equal(apps.find(app => app.id === id)?.status, "Access denied");
+    }
+  }
 });

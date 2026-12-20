@@ -2,6 +2,16 @@ import type { OpenClawChannelStatusPayload } from "@/lib/openclaw/client/types";
 import type { ChannelAccountRecord } from "@/lib/openclaw/types";
 import { redactErrorMessage } from "@/lib/security/redaction";
 
+export function hasLiveChannelConnection(account?: {
+  connected?: boolean;
+  configured?: boolean;
+  enabled?: boolean;
+  lastError?: string;
+} | null) {
+  return account?.connected === true && account.enabled !== false &&
+    account.configured !== false && !account.lastError?.trim();
+}
+
 export function normalizeChannelConnectAccounts(
   status: OpenClawChannelStatusPayload | null,
   provider: string,
@@ -30,7 +40,8 @@ export function normalizeChannelConnectAccounts(
       live.linked === false &&
       live.connected === false &&
       live.running === false;
-    const configured = live?.configured === true || config?.configured === true;
+    const configured = live?.configured ?? config?.configured === true;
+    const enabled = live?.enabled ?? config?.enabled !== false;
     const credentialState = liveStatusAvailable
       ? live?.configured === false
         ? "missing" as const
@@ -47,11 +58,11 @@ export function normalizeChannelConnectAccounts(
       accountId,
       name: live?.name?.trim() || config?.name?.trim() || accountId,
       configured,
-      enabled: live?.enabled ?? config?.enabled !== false,
+      enabled,
       isDefault: defaultAccountId ? defaultAccountId === accountId : config?.isDefault ?? null,
       linked: live?.linked === true,
       running: live?.running === true,
-      connected: live?.connected === true,
+      connected: enabled && hasLiveChannelConnection(live),
       liveStatusAvailable,
       authenticationRequired,
       healthState: typeof live?.healthState === "string" ? live.healthState : null,

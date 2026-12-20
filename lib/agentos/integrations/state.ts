@@ -306,10 +306,10 @@ function resolveIntegrationStatus(input: {
   if (descriptor.providerType === "tool") {
     if (linkedAgents.length > 0) {
       return {
-        status: "connected" as const,
+        status: "configured" as const,
         connectionHealth: {
           label: "Configured on agents",
-          detail: "This state is inferred from real agent tool declarations and runtime tool metadata."
+          detail: "Tool configuration alone does not confirm successful execution."
         },
         missingConfiguration: [],
         errorMessage: null,

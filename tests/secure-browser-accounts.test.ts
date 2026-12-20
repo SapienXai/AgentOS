@@ -516,7 +516,7 @@ test("browser account API and every account modal expose explicit Secure Live Vi
   assert.match(supervisor, /AGENTOS_BROWSER_POLICY_HEARTBEAT_URL/);
   assert.match(supervisor, /notifyBrowserWorkerRestart/);
   assert.match(ui, /Secure Self-hosted Browser/);
-  assert.match(ui, /Default · Ready/);
+  assert.match(ui, /Default browser/);
   assert.match(ui, /Start Secure Browser/);
   assert.match(ui, /Open Live View/);
   assert.match(ui, /Unavailable in this runtime/);
@@ -560,10 +560,23 @@ test("internal browser policy channel denies missing tokens and accepts only the
   }
 });
 
-test("task binding forces a private OpenClaw profile and releases it without persisting CDP", async () => {
+test("task binding forces a private OpenClaw profile and releases it without persisting CDP", async (t) => {
   const root = await useTemporaryRegistry();
   setBrowserTaskBindingRegistryRootForTesting(root);
-  setBrowserProviderForTesting(fakeProvider({}, "verified"));
+  let endpoint = "http://127.0.0.1:19222";
+  const proof = process.env.AGENTOS_BROWSER_TASK_PROOF === "1";
+  if (proof) {
+    const { chromium } = await import("@playwright/test");
+    const dir = path.join(root, "chromium");
+    const context = await chromium.launchPersistentContext(dir, {
+      headless: true, args: ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"]
+    });
+    t.after(() => context.close());
+    const [port] = (await readFile(path.join(dir, "DevToolsActivePort"), "utf8")).split("\n");
+    assert.match(port, /^\d+$/);
+    endpoint = "http://127.0.0.1:" + port;
+  }
+  setBrowserProviderForTesting(fakeProvider({}, "verified", endpoint));
   const mutations: Array<{ operation: string; path: string; value?: unknown }> = [];
   setOpenClawAdapterForTesting({
     async setConfig(path: string, value: unknown) {
@@ -578,6 +591,15 @@ test("task binding forces a private OpenClaw profile and releases it without per
 
   const created = await createBrowserAccount(baseCreateInput());
   await markAccountProviderVerified(created.account.id);
+  await assert.rejects(prepareBrowserTaskBinding({
+    request: { accountId: created.account.id, actorUserId: "owner-a" },
+    workspaceId: "workspace-a",
+    agentId: "agent-denied",
+    dispatchId: "dispatch-denied",
+    openClawSessionId: "e79fef5a-9540-4651-b1c2-f16daa5b89a5"
+  }), (error) => error instanceof BrowserAccountError && error.code === "agent-access-denied");
+  assert.equal(mutations.length, 0);
+  assert.deepEqual(await readBrowserTaskBindingsForTesting(), []);
   const binding = await prepareBrowserTaskBinding({
     request: {
       accountId: created.account.id,
@@ -593,11 +615,27 @@ test("task binding forces a private OpenClaw profile and releases it without per
   assert.equal((await readBrowserTaskBindingsForTesting()).length, 1);
   assert.match(mutations[0].path, /^browser\.profiles\["acct-/);
   assert.deepEqual(mutations[0].value, {
-    cdpUrl: "http://127.0.0.1:19222",
+    cdpUrl: endpoint,
     attachOnly: true,
     color: "#7C3AED"
   });
 
+  if (proof) {
+    const { chromium } = await import("@playwright/test");
+    const browser = await chromium.connectOverCDP((mutations[0].value as { cdpUrl: string }).cdpUrl);
+    try {
+      const page = await browser.contexts()[0].newPage();
+      const nonce = crypto.randomUUID();
+      const url = "https://example.test/record";
+      await page.route("**/*", route => route.request().url() === url
+        ? route.fulfill({ contentType: "text/html", body: `<main>${nonce}</main>` })
+        : route.abort());
+      await page.goto(url);
+      assert.equal(await page.locator("main").textContent(), nonce);
+    } finally {
+      await browser.close();
+    }
+  }
   const serialized = await readFile(path.join(root, "browser-task-bindings.json"), "utf8");
   assert.doesNotMatch(serialized, /cdpUrl|127\.0\.0\.1|19222/);
   assert.match(serialized, /openClawSessionKey/);
@@ -899,7 +937,8 @@ function baseCreateInput() {
 
 function fakeProvider(
   overrides: Partial<Awaited<ReturnType<BrowserProvider["getCapabilities"]>>> = {},
-  authenticationStatus: Awaited<ReturnType<BrowserProvider["verifyAuthentication"]>>["status"] = "unknown"
+  authenticationStatus: Awaited<ReturnType<BrowserProvider["verifyAuthentication"]>>["status"] = "unknown",
+  endpoint = "http://127.0.0.1:19222"
 ): BrowserProvider {
   return {
     async getCapabilities() {
@@ -932,7 +971,7 @@ function fakeProvider(
         state: "active",
         runtimeConnection: {
           kind: "loopback-cdp",
-          cdpUrl: "http://127.0.0.1:19222"
+          cdpUrl: endpoint
         }
       };
     },
