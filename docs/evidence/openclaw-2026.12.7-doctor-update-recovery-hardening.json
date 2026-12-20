@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-native-doctor-update-recovery-hardening-certification",
-  "generatedAt": "2026-12-20T17:53:54.044Z",
-  "certifiedCodeHead": "42a4cc09f023fb78a6ce3c97e7185ef499585ea8",
+  "generatedAt": "2026-12-20T18:57:54.281Z",
+  "certifiedCodeHead": "52b0a199968ac0f68f99c8a102d25a994b636317",
   "openClaw": {
     "release": "2026.12.7",
     "source": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
