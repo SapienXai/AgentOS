@@ -1219,6 +1219,16 @@ export type AttentionItem = {
   updatedAt: string | null;
   availableActions: AttentionAction[];
   status: "pending" | "resolved" | "unavailable";
+  recovery?: {
+    reason: "unconfirmed" | "authorization" | "cooldown" | "gateway" | "doctor" | "review";
+    profile: string | null;
+    activeFallback: string | null;
+    elapsedMs: number | null;
+    humanWaitMs: number | null;
+    cooldownSource: "Gateway" | "Provider";
+    cooldownUntil: string | null;
+    lastProgressAt: string | null;
+  };
   proposal?: { prompt: string };
   question?: Array<{
     questionId: string;
@@ -1247,6 +1257,10 @@ export type HumanControlInboxSummary = {
 };
 
 export type HumanControlInbox = {
+  recheck?: {
+    doctor: "healthy" | "degraded" | "unavailable" | "unknown";
+    task: "confirmed-output" | "active" | "unverified" | "not-requested";
+  };
   items: AttentionItem[];
   summary: HumanControlInboxSummary;
   sources: {

@@ -7,6 +7,7 @@ import {
   getHumanControlInbox,
   listWorkspaceManagerChatAttention,
   projectRuntimeTask,
+  projectRuntimeAttention,
   resolveHumanControlCapabilityCandidates,
   projectApprovalRecord,
   projectCapabilityAttention,
@@ -650,4 +651,115 @@ test("open Human Control reuses the existing live refresh signal and preserves d
   }, [], []);
   assert.deepEqual(preserveQuestionAnswers([question!], { scope: ["US"], resolved: ["old"] }), { scope: ["US"] });
   assert.deepEqual(preserveQuestionAnswers([], { resolved: ["old"] }), {});
+});
+
+test("unconfirmed admission stays visible and requires a decision without a retry", () => {
+  const items = projectRuntimeAttention(snapshot({ tasks: [{ ...task, status: "queued", metadata: { admissionState: "unknown" } }] }));
+  assert.equal(items.length, 1);
+  assert.equal(items[0].recovery?.reason, "unconfirmed");
+  assert.deepEqual(items[0].availableActions.map(a => a.id), ["inspect"]);
+});
+
+test("correlates 40 distinct request and session identities without guessing ambiguous matches", () => {
+  const tasks = Array.from({ length: 40 }, (_, i) => ({
+    ...task, id: "work-" + i, primaryAgentId: "worker-1", sessionIds: ["s-" + i],
+    metadata: { clientRequestId: "req-" + i }
+  }));
+  const runtimeIssues = tasks.map((row, i) => ({
+    id: "incident-" + i, type: "model_auth_required", title: "Sign in", message: "Renew access",
+    requestId: i % 2 ? row.sessionIds[0] : row.metadata.clientRequestId, status: "open", severity: "action_required"
+  }));
+  const items = projectRuntimeAttention(snapshot({tasks, diagnostics: { runtimeIssues }}));
+  assert.equal(items.length, tasks.length);
+  for (const [i, row] of tasks.entries()) {
+    const match = items.find(item => item.source.nativeId === runtimeIssues[i].id);
+    assert.equal(match?.source.taskId, row.id);
+    assert.equal(match?.recovery?.reason, "authorization");
+  }
+  tasks[1].metadata.clientRequestId = "req-0";
+  const conflict = projectRuntimeAttention(snapshot({ tasks, diagnostics: {runtimeIssues: runtimeIssues.slice(0,1)} }));
+  assert.equal(conflict.find(item => item.source.nativeId === "incident-0")?.source.taskId, null);
+});
+
+test("only stalled rate limits escalate and preserve provider delay separately from elapsed time", () => {
+  const at = Date.parse("2026-12-20T00:00:00Z");
+  const stalled = { ...task, updatedAt: at, subtitle: "HTTP 429 retry after 90 seconds", primaryAgentId: "worker-1" };
+  const items = projectRuntimeAttention(snapshot({
+    generatedAt: new Date(at + 30000).toISOString(),
+    tasks: [stalled, {...stalled, id: "live", status: "running", sessionIds: ["other"]}],
+    runtimes: [{ id: "rt", agentId: "worker-1", sessionId: "session-1", modelId: "local/test@local:abcdef123", metadata: {}, status: "stalled" }]
+  }));
+  assert.equal(items.length, 1);
+  assert.equal(items[0].recovery?.cooldownUntil, new Date(at + 90000).toISOString());
+  assert.equal(items[0].recovery?.elapsedMs, 30000);
+  assert.equal(items[0].recovery?.profile, "…def123");
+});
+
+test("Doctor health never confirms delivery or authorizes a mutation", async () => {
+  const reads: string[] = [];
+  const adapter = {
+    async getNativeHealth(options: { allowCliFallback: boolean }) {
+      reads.push("health");
+      assert.equal(options.allowCliFallback, false);
+      return { ok: true };
+    },
+    async runAgentTurn() { reads.push("send"); },
+    async requestNativeGatewayRestart() { reads.push("restart"); }
+  };
+  for (const [status, admissionState, expected] of [
+    ["queued", "unknown", "unverified"], ["completed", "unknown", "unverified"],
+    ["stalled", "accepted", "unverified"], ["completed", "accepted", "confirmed-output"]
+  ]) {
+    const inbox = await getHumanControlInbox({
+      snapshot: snapshot({ mode: "live", diagnostics: { rpcOk: true, runtimeIssues: [] },
+        tasks: [{ ...task, status, primaryAgentId: "worker-1", runIds: ["run-1"],
+          metadata: { admissionState, dispatchResultText: "receipt" } }] }),
+      recheck: true, recheckTaskId: task.id, adapter: adapter as never, capabilities: []
+    });
+    assert.deepEqual(inbox.recheck, { doctor: "healthy", task: expected });
+  }
+  assert.deepEqual(reads, Array(4).fill("health"));
+});
+
+test("a service outage exposes active work without declaring failure or retrying", () => {
+  const items = projectRuntimeAttention(snapshot({
+    diagnostics: { rpcOk: false, runtimeIssues: [] },
+    tasks: [{ ...task, status: "running" }, { ...task, id: "old", status: "completed" }]
+  }));
+  assert.equal(items.length, 1);
+  assert.equal(items[0].recovery?.reason, "gateway");
+  assert.equal(items[0].source.taskId, task.id);
+  assert.deepEqual(items[0].availableActions.map(a => a.id), ["inspect"]);
+});
+
+test("native automatic fallback evidence belongs to the exact worker and session", async () => {
+  const { mapSessionCatalogEntryToRuntime } = await import("@/lib/openclaw/domains/runtime-normalizer");
+  const runtime = mapSessionCatalogEntryToRuntime({
+    agentId: "worker-1", sessionId: "session-1", key: task.key, model: "local/other",
+    authProfileOverride: "local:private-profile-123456",
+    fallbackNotice: { kind: "active", selectedModel: "local/test", activeModel: "local/other" }
+  }, [], []);
+  const items = projectRuntimeAttention(snapshot({ tasks: [task], runtimes: [runtime] }));
+  assert.equal(items[0].recovery?.activeFallback, "local/other");
+  assert.equal(items[0].recovery?.profile, "…123456");
+  assert(!JSON.stringify(items).includes("private-profile"));
+  const other = projectRuntimeAttention(snapshot({ tasks: [task], runtimes: [{ ...runtime, agentId: "worker-2" }] }));
+  assert.equal(other[0].recovery?.profile, null);
+  assert.equal(other[0].recovery?.activeFallback, null);
+});
+
+test("human review time remains part of total elapsed time and Gateway pacing is distinct", () => {
+  const submitted = "2026-12-20T10:00:00Z";
+  const updatedAt = Date.parse(submitted) + 60000;
+  const [item] = projectRuntimeAttention(snapshot({
+    generatedAt: "2026-12-20T10:03:00Z",
+    tasks: [{ ...task, updatedAt, metadata: { admissionState: "unknown", dispatchSubmittedAt: submitted } }]
+  }));
+  assert.equal(item.recovery?.elapsedMs, 180000);
+  assert.equal(item.recovery?.humanWaitMs, 120000);
+  const [paced] = projectRuntimeAttention(snapshot({
+    tasks: [{ ...task, updatedAt, subtitle: "config.patch HTTP 429 retry after 3s" }]
+  }));
+  assert.equal(paced.recovery?.cooldownSource, "Gateway");
+  assert.equal(paced.recovery?.cooldownUntil, new Date(updatedAt + 3000).toISOString());
 });

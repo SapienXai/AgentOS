@@ -11,8 +11,12 @@ export function readGatewayConfigRateLimitRetryAfterMsFromMessage(message: strin
     return null;
   }
 
-  const match = (message ?? "").match(
-    /retry after\s+(\d+(?:\.\d+)?)\s*(ms|msec|millisecond(?:s)?|s|sec|second(?:s)?|m|min|minute(?:s)?)?/i
+  return readRetryAfterMs(message ?? "");
+}
+
+export function readRetryAfterMs(message: string) {
+  const match = message.match(
+    /retry[ -]after:?\s+(\d+(?:\.\d+)?)\s*(ms|msec|millisecond(?:s)?|s|sec|second(?:s)?|m|min|minute(?:s)?)?/i
   );
 
   if (!match) {

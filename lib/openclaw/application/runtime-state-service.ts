@@ -307,6 +307,8 @@ function normalizeSessionRuntime(entry: Record<string, unknown>, context: Runtim
     model: readString(entry.model) ?? readString(entry.modelId) ?? undefined,
     modelProvider: readString(entry.modelProvider) ?? readString(entry.provider) ?? undefined,
     modelOverrideSource: normalizeModelOverrideSource(entry.modelOverrideSource),
+    authProfileOverride: entry.authProfileOverride,
+    fallbackNotice: entry.fallbackNotice,
     kind: readString(entry.kind) ?? "runtime",
     origin: "openclaw-runtime-snapshot",
     mission: readString(entry.mission) ?? readString(entry.prompt) ?? undefined,

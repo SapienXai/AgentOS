@@ -30,9 +30,16 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid Human Control filters." }, { status: 400 });
   }
 
+  const recheck = url.searchParams.get("recheck") === "1";
+  if (recheck) {
+    const probePermission = await requireAgentOsProductPermission(request, "runtime.use");
+    if ("response" in probePermission) return probePermission.response;
+  }
   try {
     const inbox = await getHumanControlInbox({
       ...parsed.data,
+      recheck,
+      recheckTaskId: recheck ? url.searchParams.get("taskId") ?? undefined : undefined,
       directChatActorId: requireOwnerProductPermission(permission.actor, "security.manage") ? permission.actor.actorId : undefined
     });
     return NextResponse.json(redactSecrets(inbox), {

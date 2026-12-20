@@ -244,11 +244,12 @@ export function useMissionControlData(initialSnapshot: ControlPlaneSnapshot) {
       const payload = JSON.parse(event.data) as { revision?: number };
       setAttentionRefreshGeneration((current) =>
         typeof payload.revision === "number" && Number.isFinite(payload.revision)
-          ? Math.max(current, payload.revision)
+          ? Math.max(current + 1, payload.revision)
           : current + 1
       );
     };
 
+    let previousReady: boolean | undefined;
     const status = (event: MessageEvent) => {
       const status = JSON.parse(event.data) as {
         gatewayReachable?: boolean;
@@ -259,6 +260,11 @@ export function useMissionControlData(initialSnapshot: ControlPlaneSnapshot) {
         runtimeWritable?: boolean | null;
         modelStatus?: { checked?: boolean; defaultModelId?: string | null; modelIds?: string[] };
       };
+      const ready = status.gatewayReady ?? status.gatewayReachable;
+      if (ready !== undefined && previousReady !== ready) {
+        if (previousReady !== undefined || !ready) setAttentionRefreshGeneration(current => current + 1);
+        previousReady = ready;
+      }
       setGatewayReachable(status.gatewayReachable === true);
       setGatewayRegistered((current) => preserveConfirmedStatus(current, status.gatewayRegistered ?? null));
       setGatewayConfigured((current) => preserveConfirmedStatus(current, status.gatewayConfigured ?? null));

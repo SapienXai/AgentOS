@@ -80,6 +80,7 @@ export function createGatewaySupervisor(options) {
     generation += 1;
     await waitForReady();
     state = "ready";
+    consecutiveHealthFailures = 0;
     crashRecoveryCycles = 0;
     consecutiveRestartFailures = 0;
     startMonitor();
@@ -176,9 +177,11 @@ export function createGatewaySupervisor(options) {
   }
 
   function startMonitor() {
-    if (monitorPromise || stopping) return;
+    if (monitorPromise || stopping || state !== "ready") return;
     monitorPromise = monitor().finally(() => {
       monitorPromise = null;
+      // Recovery can finish while the old monitor still owns the promise.
+      if (!stopping && state === "ready" && gateway) startMonitor();
     });
   }
 
@@ -186,7 +189,10 @@ export function createGatewaySupervisor(options) {
     while (!stopping) {
       await wait(healthIntervalMs);
       if (stopping || !gateway || gateway.exitCode !== null) return;
-      if (await isLive()) {
+      const observed = gateway;
+      const live = await isLive();
+      if (stopping || gateway !== observed || state !== "ready") return;
+      if (live) {
         consecutiveHealthFailures = 0;
         continue;
       }

@@ -34,6 +34,12 @@ export function mapSessionCatalogEntryToRuntime(
     : undefined;
   const taskId = extractRuntimeKeyToken(session.key, "task");
   const stage = extractRuntimeKeyToken(session.key, "stage");
+  const notice = session.fallbackNotice;
+  const activeFallback = notice && typeof notice === "object" && "kind" in notice && notice.kind === "active" &&
+    "activeModel" in notice && typeof notice.activeModel === "string" &&
+    /^[a-z0-9._/-]{1,128}$/i.test(notice.activeModel.split("@")[0]) ? notice.activeModel.split("@")[0] : null;
+  const profileSuffix = typeof session.authProfileOverride === "string" && /[a-z0-9_-]{7}$/i.test(session.authProfileOverride)
+    ? session.authProfileOverride.slice(-6) : null;
   const modelId = resolveSessionModelId(session, config?.model || agent?.model);
   const parentKey = typeof session.parentSessionKey === "string" ? session.parentSessionKey.trim() : "";
   const spawnedBy = typeof session.spawnedBy === "string" ? session.spawnedBy.trim() : "";
@@ -81,6 +87,8 @@ export function mapSessionCatalogEntryToRuntime(
           }
         : undefined,
     metadata: {
+      ...(activeFallback ? { activeFallback } : {}),
+      ...(profileSuffix ? { profileSuffix } : {}),
       kind: session.kind ?? "direct",
       chatType: session.kind ?? "direct",
       origin: session.origin ?? null,

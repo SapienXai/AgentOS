@@ -93,3 +93,58 @@ async function reservePort() {
     });
   });
 }
+
+test("health monitoring survives repeated recoveries and verifies service progress", async t => {
+  const defaults = process.env.AGENTOS_SUPERVISOR_DEFAULT_TIMING === "1";
+  const detected: number[] = [], verified: number[] = [];
+  const trials = defaults ? 10 : 1;
+  const results = await Promise.allSettled(Array.from({ length: trials }, () =>
+    exerciseOutages(defaults, 20 / trials, detected, verified)
+  ));
+  for (const result of results) if (result.status === "rejected") throw result.reason;
+  assert.equal(verified.length, 20);
+  const p95 = (values: number[]) => values.sort((a,b) => a-b)[Math.ceil(values.length * 0.95)-1];
+  t.diagnostic("Controlled p95 ms: detection " + p95(detected) + ", verified " + p95(verified));
+  assert(p95(detected) <= 30000 && p95(verified) <= 120000);
+});
+
+async function exerciseOutages(defaults: boolean, count: number, detected: number[], verified: number[]) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "aos-probe-"));
+  const binary = path.join(root, "fixture.mjs");
+  const fault = path.join(root, "fault");
+  const port = await reservePort();
+  await writeFile(binary, `
+    import { existsSync, rmSync } from "node:fs";
+    import { createServer } from "node:http";
+    const fault = process.env.FAULT;
+    rmSync(fault, { force: true });
+    createServer((req, res) => {
+      const down = existsSync(fault);
+      res.writeHead(down ? 503 : 200);
+      res.end(down ? "unreachable" : req.url === "/proof" ? String(process.pid) : "ok");
+    }).listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1");
+  `);
+  const supervisor = createGatewaySupervisor({
+    binary, port, stateDir: root, configPath: path.join(root, "config.json"),
+    environment: { HOME: root, FAULT: fault }, socketPath: path.join(root, "probe.sock"),
+    ...(defaults ? {} : { healthIntervalMs: 50, restartFailureLimit: 21, stopTimeoutMs: 1000, readyTimeoutMs: 5000 })
+  });
+  try {
+    await supervisor.start();
+    for (let i = 0; i < count; i++) {
+      const before = supervisor.generation;
+      const start = performance.now();
+      await writeFile(fault, "offline");
+      await waitUntil(async () => supervisor.state !== "ready" || supervisor.generation !== before, defaults ? 35000 : 3000);
+      detected.push(performance.now() - start);
+      await waitUntil(async () => supervisor.state === "ready" && supervisor.generation > before, defaults ? 120000 : 6000);
+      const proof = await fetch("http://127.0.0.1:" + port + "/proof");
+      assert.equal(await proof.text(), String(supervisor.getStatus().pid));
+      assert.equal(supervisor.generation, before + 1);
+      verified.push(performance.now() - start);
+    }
+  } finally {
+    await supervisor.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+}

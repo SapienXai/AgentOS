@@ -14,7 +14,8 @@ import type {
   OpenClawQuestionListPayload,
   OpenClawCommandOptions
 } from "@/lib/openclaw/client/types";
-import { isRuntimeIssueActionRequired, type RuntimeIssue } from "@/lib/openclaw/runtime-issues";
+import { isGatewayConfigRateLimitMessage, readRetryAfterMs } from "@/lib/openclaw/gateway-config-errors";
+import { isOpenRuntimeIssue, isRuntimeIssueActionRequired, type RuntimeIssue } from "@/lib/openclaw/runtime-issues";
 import type {
   AttentionAction,
   AttentionItem,
@@ -51,6 +52,8 @@ export type CapabilityAttentionRelevance = {
 };
 
 export type HumanControlInboxOptions = HumanControlInboxFilter & {
+  recheck?: boolean;
+  recheckTaskId?: string;
   directChatActorId?: string;
   adapter?: OpenClawAdapter;
   snapshot?: MissionControlSnapshot;
@@ -83,13 +86,17 @@ const APPROVAL_DECISIONS = ["allow-once", "allow-always", "deny"] as const;
 
 export async function getHumanControlInbox(options: HumanControlInboxOptions = {}): Promise<HumanControlInbox> {
   const adapter = options.adapter ?? getOpenClawAdapter();
-  const snapshotPromise = options.snapshot ? Promise.resolve(options.snapshot) : getMissionControlSnapshot();
-  const [snapshot, execResult, pluginResult, questionResult, openClawApprovals] = await Promise.all([
+  const snapshotPromise = options.snapshot ? Promise.resolve(options.snapshot) : getMissionControlSnapshot({ force: options.recheck });
+  const [snapshot, execResult, pluginResult, questionResult, openClawApprovals, doctor] = await Promise.all([
     snapshotPromise,
     settle(adapter.listNativeExecApprovals?.({ status: "pending", limit: 100 }, { timeoutMs: 8_000 })),
     settle(adapter.listNativePluginApprovals?.({}, { timeoutMs: 8_000 })),
     settle(adapter.listQuestions?.({ timeoutMs: 8_000 })),
-    snapshotPromise.then((current) => current.agents.some(isWorkspaceManager) ? settle(listOpenClawApprovals(adapter)) : null)
+    snapshotPromise.then((current) => current.agents.some(isWorkspaceManager) ? settle(listOpenClawApprovals(adapter)) : null),
+    options.recheck ? import("@/lib/openclaw/application/native-doctor-service")
+      .then(({ getNativeDoctorSnapshot }) => getNativeDoctorSnapshot({
+        adapter, probe: false, discoverAvailability: false, commandOptions: { allowCliFallback: false, timeoutMs: 5000 }
+      })).catch(() => null) : null
   ]);
 
   const agents = snapshot.agents;
@@ -123,7 +130,18 @@ export async function getHumanControlInbox(options: HumanControlInboxOptions = {
     ...capabilityResolution.issues
   ];
 
+  const checked = options.recheckTaskId ? tasks.find(task => task.id === options.recheckTaskId) : null;
+  const visible = checked && isAttentionItemVisibleToSnapshot(projectRuntimeTask(checked), snapshot, options.directChatActorId);
+  const verified = visible && snapshot.mode === "live" && snapshot.diagnostics.rpcOk && checked &&
+    checked.metadata.admissionState !== "unknown" && checked.sessionIds.length && checked.runIds.length;
   return {
+    ...(options.recheck ? { recheck: {
+      doctor: doctor?.runtime.status ?? "unavailable",
+      task: !options.recheckTaskId ? "not-requested" as const :
+        verified && checked?.status === "completed" && readString(checked.metadata.dispatchResultText)
+          ? "confirmed-output" as const :
+        verified && checked?.status === "running" && checked.liveRunCount > 0 ? "active" as const : "unverified" as const
+    } } : {}),
     items: sortAttentionItems(filtered),
     summary: summarizeAttentionItems(filtered),
     sources: {
@@ -131,7 +149,7 @@ export async function getHumanControlInbox(options: HumanControlInboxOptions = {
       questions: questionResult.status === "fulfilled" ? "available" : "unavailable",
       suggestedWork: snapshot.nativeWork ? "available" : "unavailable",
       capabilities: capabilityResolution.source,
-      runtime: "available"
+      runtime: snapshot.mode === "fallback" || snapshot.diagnostics.rpcOk === false ? "unavailable" : "available"
     },
     generatedAt: new Date().toISOString(),
     ...(issues.length > 0 ? { issues } : {})
@@ -448,13 +466,73 @@ export function buildCapabilityAttentionId(input: {
 }
 
 export function projectRuntimeAttention(snapshot: MissionControlSnapshot, agents: OpenClawAgent[] = snapshot.agents): AttentionItem[] {
-  const items = snapshot.diagnostics.runtimeIssues
-    .filter(isRuntimeIssueActionRequired)
-    .map((issue) => projectRuntimeIssue(issue, agents, snapshot.tasks));
-  const existingTaskIds = new Set(items.map((item) => item.source.taskId).filter((id): id is string => Boolean(id)));
+  const items: AttentionItem[] = [];
+  const covered = new Set<string>();
+  const runtimes = new Map(snapshot.runtimes.map(runtime => [runtime.id, runtime]));
+  const sessions = new Map<string, MissionControlSnapshot["runtimes"]>();
+  for (const runtime of snapshot.runtimes) {
+    if (!runtime.sessionId) continue;
+    const group = sessions.get(runtime.sessionId) ?? [];
+    group.push(runtime);
+    sessions.set(runtime.sessionId, group);
+  }
+  const add = (item: AttentionItem, task?: TaskRecord) => {
+    if (task) covered.add(task.id);
+    const workerId = task?.primaryAgentId ?? (task?.agentIds.length === 1 ? task.agentIds[0] : null);
+    if (workerId && !item.worker.id) item.worker = { id: workerId, label: resolveWorkerLabel(workerId, agents) };
+    const related = task?.sessionIds.flatMap(id => sessions.get(id) ?? [])
+      .filter(row => row.agentId === workerId && (!row.runId || task.runIds.includes(row.runId))) ?? [];
+    const primary = runtimes.get(task?.primaryRuntimeId ?? "");
+    const runtime = primary && primary.agentId === workerId ? primary : related.length === 1 ? related[0] : null;
+    const session = related.find(row => row.source === "session" && row.sessionId === runtime?.sessionId);
+    const suffix = session?.metadata.profileSuffix ?? runtime?.metadata.profileSuffix ??
+      runtime?.modelId?.split("@")[1]?.slice(-6);
+    const fallback = session?.metadata.activeFallback ?? runtime?.metadata.activeFallback;
+    const text = [task?.metadata.dispatchError, task?.metadata.initialAdmissionError, task?.subtitle, item.summary].filter(Boolean).join(" ");
+    const type = item.evidence?.runtimeIssueType;
+    const unconfirmed = task?.metadata.admissionState === "unknown";
+    const authorization = type === "model_auth_required" || type === "scope_upgrade_pending" ||
+      /\b(?:401|403|unauthorized|invalid_grant|auth_failed)\b|credential[s]? expired|session refresh failed/i.test(text);
+    const limited = type === "rate_limit" || /\b429\b|rate.limit|too many requests/i.test(text);
+    const reportedAt = Date.parse(item.createdAt ?? "");
+    const submittedAt = Date.parse(readString(task?.metadata.dispatchSubmittedAt) ?? "");
+    const started = Number.isFinite(submittedAt) && submittedAt <= reportedAt ? submittedAt : reportedAt;
+    const now = Date.parse(snapshot.generatedAt);
+    const delay = limited ? readRetryAfterMs(text) : null;
+    const until = delay === null ? NaN : (task?.updatedAt ?? reportedAt) + delay;
+    item.recovery = {
+      reason: unconfirmed ? "unconfirmed" : authorization ? "authorization" : limited ? "cooldown" :
+        type === "gateway_unreachable" ? "gateway" : type === "openclaw_doctor_warning" ? "doctor" : "review",
+      profile: typeof suffix === "string" && /^[a-z0-9_-]{6}$/i.test(suffix) ? "…" + suffix : null,
+      activeFallback: typeof fallback === "string" && /^[a-z0-9._/-]{1,128}$/i.test(fallback) ? fallback : null,
+      humanWaitMs: (authorization || unconfirmed) && Number.isFinite(now - reportedAt) ? Math.max(0, now - reportedAt) : null,
+      cooldownSource: isGatewayConfigRateLimitMessage(text) ? "Gateway" : "Provider",
+      elapsedMs: Number.isFinite(now - started) ? Math.max(0, now - started) : null,
+      cooldownUntil: Number.isFinite(until) && until < 8.64e15 ? new Date(until).toISOString() : null,
+      lastProgressAt: toIso(runtime?.updatedAt ?? task?.updatedAt)
+    };
+    if (unconfirmed) item.title = "Delivery unconfirmed";
+    items.push(item);
+  };
+  for (const issue of snapshot.diagnostics.runtimeIssues) {
+    const task = findTaskForRuntimeIssue(snapshot.tasks, issue.requestId);
+    if (issue.type === "rate_limit") {
+      // A provider warning alone does not show that native failover was exhausted.
+      if (!isOpenRuntimeIssue(issue) || task?.status !== "stalled") continue;
+    } else if (!isRuntimeIssueActionRequired(issue)) continue;
+    add(projectRuntimeIssue(issue, agents, task ? [task] : []), task);
+  }
   for (const task of snapshot.tasks) {
-    if (!isBlockingTask(task) || existingTaskIds.has(task.id)) continue;
-    items.push(projectRuntimeTask(task));
+    if (covered.has(task.id)) continue;
+    const uncertain = task.metadata.admissionState === "unknown" && task.status !== "cancelled";
+    const disconnected = snapshot.diagnostics.rpcOk === false && task.status === "running";
+    if (disconnected && !uncertain) {
+      const item = projectRuntimeTask(task);
+      item.title = "Task progress unverified";
+      item.summary = "Contact with OpenClaw was lost. The last reported run may still be active.";
+      item.evidence = { runtimeIssueType: "gateway_unreachable" };
+      add(item, task);
+    } else if (isBlockingTask(task) || uncertain) add(projectRuntimeTask(task), task);
   }
   return items;
 }
@@ -499,7 +577,7 @@ export function projectRuntimeTask(task: TaskRecord): AttentionItem {
     mission: projectTaskMission(task),
     severity: "high",
     title: "Execution needs review",
-    summary: truncate(task.subtitle || `${task.title} stopped unexpectedly.`, 280),
+    summary: truncate(redactSecretText(task.subtitle || `${task.title} stopped unexpectedly.`), 280),
     createdAt: toIso(task.updatedAt),
     updatedAt: toIso(task.updatedAt),
     availableActions: [{ id: "inspect", label: "Inspect" }],
@@ -515,6 +593,7 @@ export function dedupeAttentionItems(items: AttentionItem[]): AttentionItem[] {
   }
   const current = [...byId.values()];
   return current.filter((item) => {
+    if (item.recovery?.reason === "unconfirmed" || item.recovery?.reason === "authorization") return true;
     if (item.type !== "blocked" && item.type !== "runtime-issue") return true;
     return !current.some((candidate) =>
       (candidate.type === "approval" || candidate.type === "question") &&
@@ -824,13 +903,17 @@ function findTaskForRuntimeIssue(tasks: TaskRecord[], requestId: string | undefi
   const normalizedRequestId = requestId?.trim();
   if (!normalizedRequestId) return undefined;
 
-  return tasks.find((task) =>
+  const matches = tasks.filter((task) =>
     task.id === normalizedRequestId ||
     task.dispatchId === normalizedRequestId ||
+    task.metadata.clientRequestId === normalizedRequestId ||
+    task.sessionIds.includes(normalizedRequestId) ||
+    resolveTaskSessionKeyForAttention(task) === normalizedRequestId ||
     task.runtimeIds.includes(normalizedRequestId) ||
     task.runIds.includes(normalizedRequestId) ||
     task.metadata.openClawTaskId === normalizedRequestId
   );
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function resolveTaskSessionKeyForAttention(task: TaskRecord) {
