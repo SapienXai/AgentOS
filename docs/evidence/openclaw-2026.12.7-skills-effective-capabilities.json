@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-skills-effective-capabilities-certification",
-  "generatedAt": "2026-12-12T23:06:03.957Z",
+  "generatedAt": "2026-12-20T13:25:46.579Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "main",
-    "certifiedCodeHead": "33191fe47999d87de94bbae0bc4c37d6326acd73",
+    "certifiedCodeHead": "ac9e79a46bf4ba89359c304976875bd64791240f",
     "openClaw": {
       "release": "2026.12.7",
       "source": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
@@ -189,7 +189,7 @@
     },
     "oneRpcPerTool": false,
     "rootDashboardFullResolution": false,
-    "observedTimingMs": 217
+    "observedTimingMs": 247
   },
   "security": {
     "credentialsExposed": false,
