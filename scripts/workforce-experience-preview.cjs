@@ -180,7 +180,17 @@ async function run() {
       await context.addInitScript(({ scopeKey, workspaceId }) => sessionStorage.setItem(scopeKey, workspaceId),
         { scopeKey, workspaceId: first.workspaceId });
       const page = await context.newPage();
-      const history = sessionKey => nativeClient.callNative("chat.history", { sessionKey, limit: 30 }, { timeoutMs: 5000 });
+      async function hasNativeReply(sessionKey, response) {
+        try {
+          const { messages } = await nativeClient.callNative("chat.history", { sessionKey, limit: 30 }, { timeoutMs: 5000 });
+          return messages.some(message => message.role === "assistant" && JSON.stringify(message.content).includes(response));
+        } catch (error) {
+          // OpenClaw can invalidate a history read as the run finishes. Only
+          // retry that read within the original poll deadline, never the send.
+          if (error instanceof Error && error.message.includes("session run changed while reading history")) return false;
+          throw error;
+        }
+      }
       const receipts = async () => (await readFile(mcpReceipt, "utf8").catch(error => {
         if (error.code !== "ENOENT") throw error;
         return "";
@@ -213,8 +223,7 @@ async function run() {
           response = receipt.fact;
         }
         if (via === "gateway") {
-          await expect.poll(async () => (await history(sessionKey)).messages.some(message =>
-            message.role === "assistant" && JSON.stringify(message.content).includes(response)), { timeout: 20000 }).toBe(true);
+          await expect.poll(() => hasNativeReply(sessionKey, response), { timeout: 20000 }).toBe(true);
           assert.equal(await available(sessionKey, transport), permitted);
         } else {
           await expect(page.getByText(response, { exact: true }).last()).toBeVisible({ timeout: 20000 });
@@ -222,8 +231,7 @@ async function run() {
           const chatSession = sessions.find(session => session.key?.includes(":agentos-direct:"));
           assert(chatSession?.key, "Chat did not create its native conversation.");
           assert.equal(await available(chatSession.key, transport), permitted);
-          await expect.poll(async () => (await history(chatSession.key)).messages.some(message =>
-            message.role === "assistant" && JSON.stringify(message.content).includes(response)), { timeout: 12000 }).toBe(true);
+          await expect.poll(() => hasNativeReply(chatSession.key, response), { timeout: 12000 }).toBe(true);
         }
         assert.equal((await receipts()).filter(row => row.requestId === requestId).length, permitted ? 1 : 0);
         rows.push({ phase, via, transport, effective: permitted, correlatedCallbacks: permitted ? 1 : 0, nativeReply: response });
