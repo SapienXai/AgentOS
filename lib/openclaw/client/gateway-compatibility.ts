@@ -486,7 +486,7 @@ export const OPENCLAW_GATEWAY_COMPATIBILITY_OPERATIONS: OpenClawGatewayCompatibi
   {
     id: "deviceApproval",
     label: "Device access repair",
-    methods: ["device.pair.approve", "device.pair.reject", "device.pair.remove", "devices.approve", "gateway.devices.approve"],
+    methods: ["device.pair.approve", "devices.approve", "gateway.devices.approve"],
     baseline: "optional"
   },
   { id: "deviceToken", label: "Device token lifecycle", methods: ["device.token.rotate", "device.token.revoke"], baseline: "optional" },

@@ -1,13 +1,49 @@
 # AgentOS / OpenClaw Ownership Matrix
 
 Status: repository decision record, originally aligned to the locally certified
-OpenClaw `2026.9.4` target as of `2026-09-13`. This branch targets OpenClaw
-`2026.10.6` as the native contract candidate, keeps `2026.9.7` as the certified
-recommendation, and retains supported baseline `2026.9.1`; see the
+OpenClaw `2026.9.4` target as of `2026-09-13`. The historical review used OpenClaw
+`2026.10.6` as the native contract candidate, `2026.9.7` as the certified
+recommendation and `2026.9.1` as the supported baseline. See the
 [2026.10.6 upgrade and audit report](openclaw-2026.10.6-upgrade-plan.md) and
 its versioned evidence under `docs/evidence/`.
 This is a bounded ownership index, not a replacement for the compatibility
 audit or live Gateway status.
+
+## Phase 8 ownership decisions
+
+The [runtime target](../lib/openclaw/runtime-target.json) pins the reviewed contract
+to OpenClaw `2026.12.7`. These rules cover normal operations and first-start
+recovery. They do not certify other versions or imply a successful live handshake.
+
+- **Telegram routing.** [Surface reconciliation](../lib/openclaw/application/channel-service.ts)
+  applies the reviewed binding and channel configuration through the adapter.
+  OpenClaw owns historical session delivery, account and origin fields. The pinned
+  session patch contract cannot reassign those fields. Existing sessions may keep
+  their original routes. Inspect the route in OpenClaw before resuming delivery.
+- **Tool controls.** [Shared tool settings](../lib/openclaw/application/tool-settings-service.ts)
+  require Gateway access. A toggle submits just its changed field. A native
+  `config.get` supplies the revision for `config.patch`. Read back before
+  reporting success. Refresh after an uncertain write. Never replay it over CLI.
+- **Device access.** [Repair](../lib/openclaw/application/settings-service.ts)
+  checks the SDK identity, selects exactly one matching pending operator request
+  and sends only its request ID. A fresh handshake must confirm the same device
+  and required access. An already authorized device needs no approval.
+  Review ambiguous requests in OpenClaw. The official SDK host handles rotation.
+- **Local installation.** Before the Gateway can authenticate, the
+  [bootstrap client](../lib/openclaw/client/local-gateway-bootstrap.ts) uses
+  OpenClaw CLI batch configuration with private temporary input. Existing
+  explicit tool settings survive token repair. Unauthenticated managed local
+  setup may also use CLI device listing and targeted approval. A failed device
+  approval never triggers a token reset.
+- **Smoke tests.** [Model preflight](../lib/openclaw/application/model-auth-service.ts)
+  reads native profile state. OpenClaw selects the credential and executes the
+  turn. An unrelated cooldown cannot override a confirmed healthy effective profile.
+
+The [CI boundary checks](../tests/openclaw-boundary-safety.test.ts) flag source
+files combining known store paths with filesystem mutations. They are a static
+guard, not a data-flow proof. Exceptions cover the fenced SDK host, migration
+snapshots, explicit reset and rollback restore. Changes to these paths require
+separate lifecycle and data-preservation review.
 
 ## Reading the matrix
 

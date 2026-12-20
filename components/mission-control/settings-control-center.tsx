@@ -967,12 +967,10 @@ export function SettingsControlCenter(
       webFetchEnabled: webFetchToolEnabled,
       webSearchEnabled: webSearchToolEnabled
     };
-    const nextSettings = {
-      ...previousSettings,
-      ...(settingId === "browser" ? { browserEnabled: enabled } : {}),
-      ...(settingId === "web-fetch" ? { webFetchEnabled: enabled } : {}),
-      ...(settingId === "web-search" ? { webSearchEnabled: enabled } : {})
-    };
+    const change = settingId === "browser"
+      ? { browserEnabled: enabled }
+      : settingId === "web-fetch" ? { webFetchEnabled: enabled } : { webSearchEnabled: enabled };
+    const nextSettings = { ...previousSettings, ...change };
     const applyToolSettings = (settings: typeof previousSettings) => {
       setBrowserToolEnabled(settings.browserEnabled);
       setWebFetchToolEnabled(settings.webFetchEnabled);
@@ -988,7 +986,7 @@ export function SettingsControlCenter(
       const response = await fetch("/api/settings/tools", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(nextSettings)
+        body: JSON.stringify(change)
       });
       const payload = await response.json() as {
         error?: string;

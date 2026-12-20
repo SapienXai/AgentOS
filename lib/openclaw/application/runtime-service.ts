@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
-import { ensureOpenAiAuthOrderForAgent } from "@/lib/openclaw/application/model-auth-service";
+import { checkOpenAiRuntimeAuth } from "@/lib/openclaw/application/model-auth-service";
 import { stringifyCommandFailure } from "@/lib/openclaw/command-failure";
 import {
   clearMissionControlRuntimeHistoryCache,
@@ -142,7 +142,7 @@ export async function ensureOpenClawRuntimeSmokeTest(options: {
   await assertOpenClawRuntimeStateAccess(agentId, smokeAgent?.agentDir);
 
   try {
-    await ensureOpenAiAuthOrderForAgent({
+    await checkOpenAiRuntimeAuth({
       agentId,
       modelId: smokeAgent?.modelId
     });

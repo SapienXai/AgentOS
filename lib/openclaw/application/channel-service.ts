@@ -1,7 +1,6 @@
 import "server-only";
 
-import { access, readFile, readdir } from "node:fs/promises";
-import os from "node:os";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
@@ -66,10 +65,6 @@ type OpenClawConfigPatch = Record<string, unknown>;
 type OpenClawConfigCommandResult = {
   stdout: string;
   stderr?: string;
-};
-type TelegramSettingsPatchPlan = {
-  patch: OpenClawConfigPatch | null;
-  defaultAccountId: string | null;
 };
 type SurfaceReconcileConfigBackupValues = Record<string, unknown>;
 
@@ -305,15 +300,15 @@ export async function reconcileWorkspaceSurfaceBindings(input: {
   const managedChannels = registry.channels.filter(
     (channel) => isPlannerChannelTypeValue(channel.type) && channel.type !== "internal"
   );
-  const telegramPatchPlan = scope === "all"
+  const telegramPatch = scope === "all"
     ? await measureTiming(timings, "surface-reconcile.telegram-settings-plan", () =>
         buildManagedTelegramSettingsPatch(
           managedChannels.filter((channel) => channel.type === "telegram"),
           timings
         )
       )
-    : { patch: null, defaultAccountId: null };
-  const reconcilePatch = mergeConfigPatches({ bindings: nextBindings }, telegramPatchPlan.patch);
+    : null;
+  const reconcilePatch = mergeConfigPatches({ bindings: nextBindings }, telegramPatch);
   const plannedConfigPaths = reconcilePatch
     ? flattenSurfaceConfigRepairPatch(reconcilePatch).map((write) => write.path)
     : [];
@@ -367,13 +362,7 @@ export async function reconcileWorkspaceSurfaceBindings(input: {
         applySurfaceConfigRepairPatch(reconcilePatch!, timings)
       );
 
-  if (scope === "all" && !dryRun) {
-    const telegramChannels = managedChannels.filter((channel) => channel.type === "telegram");
-    await measureTiming(timings, "surface-reconcile.telegram-settings-side-effects", () =>
-      reconcileManagedTelegramSettingsSideEffects(telegramChannels, telegramPatchPlan.defaultAccountId, timings)
-    );
-  }
-
+  // OpenClaw owns historical session routing. Only reconcile prospective channel defaults and bindings.
   const configuredAccounts = await measureTiming(timings, "surface-reconcile.accounts-read", () => readChannelAccounts());
   const surfaceRuntime = createConfigOnlySurfaceRuntimeSnapshot(configuredAccounts, registry);
   const drift = buildSurfaceDriftSnapshot({
@@ -1397,7 +1386,7 @@ async function saveChannelRegistry(registry: ChannelRegistry) {
 async function buildManagedTelegramSettingsPatch(
   managedChannels: WorkspaceChannelSummary[],
   timings?: TimingCollector
-): Promise<TelegramSettingsPatchPlan> {
+): Promise<OpenClawConfigPatch | null> {
   const nextEnabled = managedChannels.length > 0;
   const currentEnabled = await measureTiming(timings, "telegram-settings.read-enabled", () =>
     getOpenClawAdapter().getConfig<boolean>("channels.telegram.enabled")
@@ -1421,172 +1410,7 @@ async function buildManagedTelegramSettingsPatch(
     telegramPatch.defaultAccount = null;
   }
 
-  return {
-    patch: Object.keys(telegramPatch).length > 0
-      ? {
-          channels: {
-            telegram: telegramPatch
-          }
-        }
-      : null,
-    defaultAccountId
-  };
-}
-
-async function reconcileManagedTelegramSettingsSideEffects(
-  managedChannels: WorkspaceChannelSummary[],
-  defaultAccountId: string | null,
-  timings?: TimingCollector
-) {
-  if (!defaultAccountId) {
-    return;
-  }
-
-  await measureTiming(timings, "telegram-settings.reconcile-session-stores", () =>
-    reconcileManagedTelegramSessionStores(managedChannels, defaultAccountId, timings)
-  );
-}
-
-function collectManagedTelegramSessionStoreRoots(managedChannels: WorkspaceChannelSummary[]) {
-  return uniqueStrings([
-    path.join(os.homedir(), ".openclaw", "agents"),
-    ...managedChannels.flatMap((channel) =>
-      channel.workspaces.map((workspace) => path.join(workspace.workspacePath, ".openclaw", "agents"))
-    )
-  ]);
-}
-
-function isTelegramSessionStoreEntry(value: unknown): value is Record<string, unknown> {
-  if (!isObjectRecord(value)) {
-    return false;
-  }
-
-  if (value.channel === "telegram" || value.lastChannel === "telegram") {
-    return true;
-  }
-
-  const deliveryContext = isObjectRecord(value.deliveryContext) ? value.deliveryContext : null;
-  if (deliveryContext?.channel === "telegram") {
-    return true;
-  }
-
-  const origin = isObjectRecord(value.origin) ? value.origin : null;
-  return origin?.provider === "telegram";
-}
-
-function resolveTelegramSessionStoreAccountId(value: Record<string, unknown>) {
-  const lastAccountId = normalizeOptionalValue(typeof value.lastAccountId === "string" ? value.lastAccountId : null);
-  if (lastAccountId) {
-    return lastAccountId;
-  }
-
-  const deliveryContext = isObjectRecord(value.deliveryContext) ? value.deliveryContext : null;
-  const deliveryAccountId = normalizeOptionalValue(
-    typeof deliveryContext?.accountId === "string" ? deliveryContext.accountId : null
-  );
-  if (deliveryAccountId) {
-    return deliveryAccountId;
-  }
-
-  const origin = isObjectRecord(value.origin) ? value.origin : null;
-  return normalizeOptionalValue(typeof origin?.accountId === "string" ? origin.accountId : null);
-}
-
-async function reconcileTelegramSessionStoreFile(
-  filePath: string,
-  preferredAccountId: string,
-  knownAccountIds: Set<string>,
-  timings?: TimingCollector
-) {
-  try {
-    const raw = await measureTiming(timings, `telegram-settings.read-session-store.${path.basename(filePath)}`, () =>
-      readFile(filePath, "utf8")
-    );
-    const parsed = JSON.parse(raw);
-    if (!isObjectRecord(parsed)) {
-      return false;
-    }
-
-    let changed = false;
-
-    for (const entry of Object.values(parsed)) {
-      if (!isTelegramSessionStoreEntry(entry)) {
-        continue;
-      }
-
-      const currentAccountId = resolveTelegramSessionStoreAccountId(entry);
-      if (currentAccountId && knownAccountIds.has(currentAccountId)) {
-        continue;
-      }
-
-      if (entry.lastAccountId !== preferredAccountId) {
-        entry.lastAccountId = preferredAccountId;
-        changed = true;
-      }
-
-      if (isObjectRecord(entry.deliveryContext) && entry.deliveryContext.accountId !== preferredAccountId) {
-        entry.deliveryContext.accountId = preferredAccountId;
-        changed = true;
-      }
-
-      if (isObjectRecord(entry.origin) && entry.origin.accountId !== preferredAccountId) {
-        entry.origin.accountId = preferredAccountId;
-        changed = true;
-      }
-    }
-
-    if (!changed) {
-      return false;
-    }
-
-    await measureTiming(timings, `telegram-settings.write-session-store.${path.basename(filePath)}`, () =>
-      writeTextFileEnsured(filePath, `${JSON.stringify(parsed, null, 2)}\n`)
-    );
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-// Compatibility reconciliation for legacy AgentOS workspace bindings; this is not Telegram directory discovery.
-async function reconcileManagedTelegramSessionStores(
-  managedChannels: WorkspaceChannelSummary[],
-  preferredAccountId: string,
-  timings?: TimingCollector
-) {
-  const knownAccountIds = new Set(
-    (await readChannelAccounts())
-      .filter((account) => account.type === "telegram")
-      .map((account) => account.id)
-  );
-  knownAccountIds.add(preferredAccountId);
-
-  for (const root of collectManagedTelegramSessionStoreRoots(managedChannels)) {
-    let entries;
-
-    try {
-      entries = await measureTiming(timings, `telegram-settings.read-agent-root.${path.basename(root)}`, () =>
-        readdir(root, { withFileTypes: true })
-      );
-    } catch {
-      continue;
-    }
-
-    for (const entry of entries) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-
-      const sessionsPath = path.join(root, entry.name, "sessions", "sessions.json");
-      try {
-        await access(sessionsPath);
-      } catch {
-        continue;
-      }
-
-      await reconcileTelegramSessionStoreFile(sessionsPath, preferredAccountId, knownAccountIds, timings);
-    }
-  }
+  return Object.keys(telegramPatch).length ? { channels: { telegram: telegramPatch } } : null;
 }
 
 async function resolveManagedTelegramDefaultAccountId(

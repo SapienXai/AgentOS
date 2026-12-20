@@ -296,7 +296,7 @@ test("runtime state reuses the Gateway inventory and uses adapter event subscrip
   assert.doesNotMatch(eventBridgeSource, /new NativeWsOpenClawGatewayClient/);
 });
 
-test("model auth repair and planner runtime turns stay behind the OpenClaw adapter", () => {
+test("model auth preflight and planner runtime turns stay behind the OpenClaw adapter", () => {
   const modelAuthSource = readFileSync(
     path.join(rootDir, "lib/openclaw/application/model-auth-service.ts"),
     "utf8"
@@ -304,7 +304,7 @@ test("model auth repair and planner runtime turns stay behind the OpenClaw adapt
   const plannerSource = readFileSync(path.join(rootDir, "lib/openclaw/planner.ts"), "utf8");
 
   assert.match(modelAuthSource, /getOpenClawAdapter\(\)\.getAgentModelStatus/);
-  assert.match(modelAuthSource, /getOpenClawAdapter\(\)\.setModelAuthOrder/);
+  assert.doesNotMatch(modelAuthSource, /setModelAuthOrder/);
   assert.doesNotMatch(modelAuthSource, /runOpenClaw(Json)?/);
   assert.match(plannerSource, /getOpenClawAdapter\(\)\.runAgentTurn/);
   assert.doesNotMatch(plannerSource, /runOpenClaw(Json)?/);
@@ -372,7 +372,7 @@ test("surface reconcile dry-run skips OpenClaw config writes and provider side e
   assert.match(source, /const backup = redactSecrets/);
   assert.match(source, /const audit = redactSecrets/);
   assert.match(source, /const configMutations = dryRun\s+\?\s+undefined\s+:\s+await measureTiming\([\s\S]*?applySurfaceConfigRepairPatch/);
-  assert.match(source, /if \(scope === "all" && !dryRun\)/);
+  assert.doesNotMatch(source, /surface-reconcile\.telegram-settings-side-effects/);
   assert.match(source, /if \(!dryRun\) \{\s+invalidateSnapshotCache\(\);/);
   assert.match(source, /writeSurfaceReconcileAudit/);
   assert.match(route, /surfaceReconcileApplyConfirmation = "apply-surface-reconcile"/);
@@ -425,8 +425,8 @@ test("system onboarding repairs Gateway auth before runtime state verification",
   assert.match(source, /Preparing Gateway auth for AgentOS before first start/);
   assert.match(source, /needsGatewayBootstrapConfigRepair/);
   assert.match(source, /\["config", "set", "gateway\.mode", "local"\]/);
-  assert.match(source, /writeLocalGatewayBootstrapConfig\(token\)/);
-  assert.match(source, /auth:\s*\{[\s\S]*?mode: "token",[\s\S]*?token/);
+  assert.match(source, /writeLocalGatewayBootstrapConfig\(token, async/);
+  assert.match(source, /runCommand\(openClawBin, args, send, \{ streamOutput: false \}\)/);
   assert.doesNotMatch(source, /\["config", "set", "gateway\.auth\.token", token\]/);
   assert.match(source, /Rotating the local Gateway token before system setup readiness/);
   assert.doesNotMatch(source, /generateGatewayNativeAuthToken/);
@@ -995,18 +995,10 @@ test("system setup verifies the installed CLI before advancing to Gateway setup"
   assert.match(source, /await delay\(cliPostInstallResolveIntervalMs\);/);
 });
 
-test("Gateway preparation defaults to the managed browser and preserves explicit browser settings", () => {
+test("device bootstrap never selects the latest request or rotates credentials on an approval failure", () => {
   const source = readFileSync(path.join(rootDir, "app/api/onboarding/route.ts"), "utf8");
-  const configWriterStart = source.indexOf("async function writeLocalGatewayBootstrapConfig");
-  const configWriterEnd = source.indexOf("function asRecord", configWriterStart);
-  const configWriter = source.slice(configWriterStart, configWriterEnd);
-
-  assert.match(configWriter, /const browser = asRecord\(config\.browser\);/);
-  assert.match(configWriter, /enabled: typeof browser\.enabled === "boolean" \? browser\.enabled : true/);
-  assert.match(configWriter, /defaultProfile: typeof browser\.defaultProfile === "string" \? browser\.defaultProfile : "openclaw"/);
-  assert.match(configWriter, /ssrfPolicy: asRecord\(browser\.ssrfPolicy\)/);
-  assert.match(configWriter, /config\.tools = \{[\s\S]*fetch: \{[\s\S]*enabled: false/);
-  assert.match(configWriter, /config\.tools = \{[\s\S]*search: \{[\s\S]*enabled: false/);
+  assert.doesNotMatch(source, /resolveLatestPendingDeviceRequestId|approveLatest|onFallbackToToken/);
+  assert.match(source, /isLocalOpenClawService\(resolveGatewayRuntimeIdentity\(\)\) \? \{/);
 });
 
 test("Workspace Manager provisioning includes browser in its native tool allowlist", () => {
@@ -1415,3 +1407,40 @@ function findCycles(graph: Map<string, string[]>) {
 
   return cycles.map((cycle) => cycle.join(" -> ")).sort();
 }
+
+test("Telegram reconciliation leaves historical session delivery and origin to OpenClaw", () => {
+  const source = readFileSync(path.join(rootDir, "lib/openclaw/application/channel-service.ts"), "utf8");
+  assert.equal(/sessions\.json|reconcileManagedTelegramSessionStores|\.lastAccountId\s*=/.test(source), false);
+  assert.match(source, /telegramPatch\.defaultAccount/);
+});
+
+test("application services cannot copy pairing credentials or rewrite tool configuration files", () => {
+  for (const name of ["settings-service", "tool-settings-service"]) {
+    const source = readFileSync(path.join(rootDir, "lib/openclaw/application", name + ".ts"), "utf8");
+    assert.equal(/paired\.json|device-auth\.json|resolveLocalGatewayConfigPath/.test(source), false, name);
+    if (name === "tool-settings-service") assert.doesNotMatch(source, /node:fs/);
+  }
+});
+
+test("runtime smoke tests do not reorder provider credentials", () => {
+  for (const name of ["runtime-service", "model-auth-service"]) {
+    const source = readFileSync(path.join(rootDir, "lib/openclaw/application", name + ".ts"), "utf8");
+    assert.equal(/ensureOpenAiAuthOrderForAgent|setModelAuthOrder|models\.authOrderSet/.test(source), false, name);
+  }
+});
+
+test("OpenClaw store paths and filesystem mutations stay separated outside reviewed lifecycle paths", () => {
+  const exceptions = new Set([
+    "lib/openclaw/client/official-gateway-host.ts",
+    "lib/openclaw/migration-engine/snapshot.ts",
+    "lib/openclaw/reset.ts",
+    "lib/openclaw/update-rollback.ts"
+  ]);
+  const offenders = readProjectSourceFiles(["app/api", "lib"]).filter(file => {
+    const source = readFileSync(file, "utf8");
+    const store = /["'`/](?:paired|device-auth|sessions|openclaw|auth-profiles)\.json["'`]|resolve(?:LocalGatewayConfigPath|OpenClawConfigPath)\s*\(/;
+    const write = /\b(?:writeFile|rename|appendFile|unlink|rm|writeTextFileEnsured|writeJsonFile)(?:Sync)?\s*\(/;
+    return store.test(source) && write.test(source) && !exceptions.has(toProjectPath(file));
+  });
+  assert.deepEqual(offenders.map(toProjectPath), []);
+});

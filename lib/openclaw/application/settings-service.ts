@@ -1,9 +1,8 @@
 import "server-only";
 
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { chmod, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
@@ -36,7 +35,8 @@ import {
 } from "@/lib/openclaw/client/gateway-client-factory";
 import { getOpenClawLifecycleService } from "@/lib/openclaw/lifecycle/service";
 import { isOpenClawInvalidConfigError } from "@/lib/openclaw/command-failure";
-import { OPENCLAW_OPERATOR_SCOPES } from "@/lib/openclaw/identity/contract";
+import { DEFAULT_OPERATOR_SCOPES } from "@/lib/openclaw/client/native-ws-gateway-types";
+import { openClawScopesAllow, type OpenClawOperatorIdentity } from "@/lib/openclaw/identity/types";
 import type { OpenClawDeviceApprovePayload } from "@/lib/openclaw/client/gateway-client";
 import type { OpenClawCommandOptions } from "@/lib/openclaw/client/types";
 import type {
@@ -72,17 +72,6 @@ const GATEWAY_DEVICE_ACCESS_REPAIR_TIMEOUT_MS = 10_000;
 const SESSION_TOOLS_VISIBILITY_CONFIG_KEY = OPENCLAW_SESSION_SECURITY_CONFIG_PATHS.sessionsVisibility;
 const AGENT_TO_AGENT_ENABLED_CONFIG_KEY = OPENCLAW_SESSION_SECURITY_CONFIG_PATHS.agentToAgentEnabled;
 const AGENT_TO_AGENT_ALLOW_CONFIG_KEY = OPENCLAW_SESSION_SECURITY_CONFIG_PATHS.agentToAgentAllow;
-const GATEWAY_DEVICE_ACCESS_REQUIRED_SCOPES = [
-  "operator.admin",
-  "operator.read",
-  "operator.write",
-  "operator.approvals",
-  "operator.questions",
-  "operator.pairing",
-  "operator.talk",
-  "operator.talk.secrets"
-];
-
 type GatewayNativeAuthStatusOptions = {
   env?: Record<string, string | undefined>;
   now?: () => Date;
@@ -102,16 +91,12 @@ export async function getGatewayBindMode(
 }
 
 type GatewayNativeDeviceAccessRepairOptions = {
-  nativeProbe?: () => Promise<unknown>;
-  approveLatest?: (requiredScopes: string[], options?: OpenClawCommandOptions) => Promise<unknown>;
-  readDeviceAuthToken?: () => Promise<GatewayDeviceAuthToken | null>;
-  requiredScopes?: string[];
+  nativeProbe?: () => Promise<OpenClawOperatorIdentity>;
   gatewayOptions?: OpenClawCommandOptions;
-};
-
-type GatewayDeviceAuthToken = {
-  token: string;
-  scopes: string[];
+  localSetup?: {
+    list: () => Promise<unknown>;
+    approve: (requestId: string) => Promise<unknown>;
+  };
 };
 
 type GatewayAuthConfigSnapshot = {
@@ -620,123 +605,85 @@ async function waitForGeneratedGatewayTokenAuth(
   return issue;
 }
 
+async function probeDeviceAccess() {
+  const client = createOpenClawGatewayClient({
+    includeDeviceIdentityWithExplicitAuth: true,
+    ensureDeviceIdentity: true,
+    scopes: [...DEFAULT_OPERATOR_SCOPES]
+  });
+  try {
+    return await client.getOperatorIdentity({ timeoutMs: GATEWAY_NATIVE_AUTH_CHECK_TIMEOUT_MS });
+  } finally {
+    client.close("gateway device access probe completed");
+  }
+}
+
+function hasNativeDeviceAccess(identity: OpenClawOperatorIdentity) {
+  return identity.authenticated && identity.source === "native-handshake" && identity.role === "operator" &&
+    identity.grantedScopesKnown && openClawScopesAllow(identity.grantedScopes, DEFAULT_OPERATOR_SCOPES);
+}
+
+function localOperatorRequest(payload: unknown, deviceId: string) {
+  const pending = (payload as { pending?: unknown } | null)?.pending;
+  if (!Array.isArray(pending)) throw new Error("OpenClaw returned an invalid device request list.");
+  const matches = pending.filter(entry => entry?.deviceId === deviceId);
+  const request = matches[0];
+  const requestId = readOptionalString(request?.requestId);
+  if (matches.length !== 1 || !requestId || requestId.startsWith("-") ||
+      request.role !== "operator" ||
+      (request.roles !== undefined && (!Array.isArray(request.roles) || request.roles.some((role: unknown) => role !== "operator"))) ||
+      !Array.isArray(request.scopes) || !request.scopes.length ||
+      !request.scopes.every((scope: unknown) => typeof scope === "string" && DEFAULT_OPERATOR_SCOPES.includes(scope))) {
+    throw new Error("Cannot identify a single matching operator request. Review pending devices in OpenClaw.");
+  }
+  return requestId;
+}
+
 export async function repairGatewayNativeDeviceAccess(
   options: GatewayNativeDeviceAccessRepairOptions = {}
 ): Promise<GatewayNativeDeviceAccessRepairResult> {
-  const readDeviceAuthToken = options.readDeviceAuthToken ?? readLocalOpenClawDeviceAuthToken;
-  const requiredScopes = normalizeGatewayRepairScopes(options.requiredScopes);
-  const nativeProbe = options.nativeProbe ?? (() => assertGatewayNativeConfigMutationAccess({
-    includeDeviceIdentityWithExplicitAuth: true,
-    ensureDeviceIdentity: true
-  }));
-  let probeSucceeded = false;
+  if (isCliGatewayClientForcedByEnv()) throw new Error("Device repair requires a native Gateway handshake.");
+  const probe = options.nativeProbe ?? probeDeviceAccess;
+  const before = await probe();
+  const deviceId = before.deviceId;
+  if (!deviceId) throw new Error("OpenClaw could not identify the local device. Review pairing in OpenClaw.");
 
-  try {
-    await nativeProbe();
-    probeSucceeded = true;
-  } catch {
-    // A failed native probe is still useful here because OpenClaw records the
-    // pending scope-upgrade request that devices approve can complete.
+  let requestId: string | null = null;
+  let verified = before;
+  if (!hasNativeDeviceAccess(before)) {
+    const commandOptions = {
+      ...options.gatewayOptions, allowCliFallback: false, timeoutMs: GATEWAY_DEVICE_ACCESS_REPAIR_TIMEOUT_MS
+    };
+    // First installation may lack an authenticated connection. Never switch transports after sending approval.
+    const setup = !before.authenticated ? options.localSetup : undefined;
+    const list = setup
+      ? await setup.list()
+      : await getOpenClawAdapter().call("device.pair.list", {}, commandOptions);
+    requestId = localOperatorRequest(list, deviceId);
+    const payload = setup
+      ? await setup.approve(requestId)
+      : await getOpenClawAdapter().approveDeviceAccess({ latest: false, requestId }, commandOptions);
+    resetOpenClawGatewayClient("gateway device approval submitted");
+    invalidateSettingsSnapshot();
+    const approval = payload as OpenClawDeviceApprovePayload | null;
+    if (approval?.requestId !== requestId || approval.device?.deviceId !== deviceId) {
+      throw new Error("OpenClaw did not confirm the matching device approval. Review pairing before retrying.");
+    }
+    verified = await probe();
+    if (verified.deviceId !== deviceId || !hasNativeDeviceAccess(verified)) {
+      throw new Error("OpenClaw approved the request but a new Gateway connection could not verify operator access. Check device access in OpenClaw.");
+    }
   }
 
-  let approvalIssue: string | null = null;
-  let deviceToken: GatewayDeviceAuthToken | null = null;
-  let result: GatewayNativeDeviceAccessRepairResult = {
-    approved: false,
-    requestId: null,
-    deviceId: null,
-    scopes: [],
+  return {
+    approved: true,
+    requestId,
+    deviceId,
+    scopes: verified.grantedScopes,
     envSynced: false,
     activeEnvName: null,
     approvalIssue: null
   };
-
-  try {
-    const payload = await (options.approveLatest ?? approveLatestOpenClawDeviceAccess)(requiredScopes, options.gatewayOptions);
-    result = normalizeGatewayDeviceApprovePayload(payload);
-    deviceToken = await syncLocalOpenClawDeviceAuthTokenFromPairing() ?? await readDeviceAuthToken();
-  } catch (error) {
-    approvalIssue = redactErrorMessage(error, "OpenClaw device approval failed.");
-    deviceToken = await syncLocalOpenClawDeviceAuthTokenFromPairing() ?? await readDeviceAuthToken();
-
-    if (!deviceToken?.token || !hasGatewayDeviceAccessRequiredScopes(deviceToken.scopes, requiredScopes)) {
-      if (!probeSucceeded) {
-        throw error;
-      }
-
-      result = {
-        ...result,
-        approved: true,
-        scopes: requiredScopes
-      };
-    } else {
-      result = {
-        ...result,
-        approved: true,
-        scopes: deviceToken.scopes
-      };
-    }
-  }
-
-  if (!result.approved && probeSucceeded && hasGatewayDeviceAccessRequiredScopes(deviceToken?.scopes ?? [], requiredScopes)) {
-    result = {
-      ...result,
-      approved: true,
-      scopes: deviceToken?.scopes ?? result.scopes
-    };
-  }
-
-  if (result.approved && hasGatewayDeviceAccessRequiredScopes(deviceToken?.scopes ?? [], requiredScopes)) {
-    result = {
-      ...result,
-      scopes: deviceToken?.scopes ?? result.scopes
-    };
-  }
-
-  if (result.approved && !hasGatewayDeviceAccessRequiredScopes(deviceToken?.scopes ?? result.scopes, requiredScopes)) {
-    let nativeAccessVerified = probeSucceeded;
-
-    if (!nativeAccessVerified) {
-      try {
-        await nativeProbe();
-        nativeAccessVerified = true;
-      } catch {
-        nativeAccessVerified = false;
-      }
-    }
-
-    if (!nativeAccessVerified) {
-      throw new Error(
-        "OpenClaw device access was approved, but the local CLI device token was not updated with the required operator scopes."
-      );
-    }
-
-    result = {
-      ...result,
-      scopes: requiredScopes
-    };
-    approvalIssue ??= "OpenClaw approved native Gateway access, but the local CLI device token has not reported every requested operator scope yet.";
-  }
-
-  resetOpenClawGatewayClient("gateway device access repaired");
-  invalidateSettingsSnapshot();
-
-  return {
-    ...result,
-    envSynced: false,
-    activeEnvName: null,
-    approvalIssue
-  };
-}
-
-async function approveLatestOpenClawDeviceAccess(
-  requiredScopes: string[],
-  gatewayOptions: OpenClawCommandOptions = {}
-) {
-  return getOpenClawAdapter().approveDeviceAccess(
-    { latest: true, scopes: requiredScopes },
-    { ...gatewayOptions, timeoutMs: GATEWAY_DEVICE_ACCESS_REPAIR_TIMEOUT_MS }
-  );
 }
 
 export async function assertGatewayNativeConfigMutationAccess(options: {
@@ -1004,117 +951,6 @@ function buildGatewayNativeAuthRecommendation(input: {
   return "Review Gateway diagnostics and continue using CLI fallback until native WS can authenticate.";
 }
 
-function normalizeGatewayDeviceApprovePayload(input: unknown): GatewayNativeDeviceAccessRepairResult {
-  const payload = input as OpenClawDeviceApprovePayload | null;
-  const device = payload && typeof payload === "object" ? payload.device : null;
-  const scopes = readStringArray(device?.approvedScopes).length
-    ? readStringArray(device?.approvedScopes)
-    : readStringArray(device?.scopes);
-
-  return {
-    approved: Boolean(device),
-    requestId: readOptionalString(payload?.requestId),
-    deviceId: readOptionalString(device?.deviceId),
-    scopes,
-    envSynced: false,
-    activeEnvName: null,
-    approvalIssue: null
-  };
-}
-
-async function readLocalOpenClawDeviceAuthToken(): Promise<GatewayDeviceAuthToken | null> {
-  const content = await readOptionalText(join(resolveOpenClawStateDir(), "identity", "device-auth.json"));
-
-  if (!content.trim()) {
-    return null;
-  }
-
-  try {
-    const payload = JSON.parse(content) as {
-      tokens?: {
-        operator?: {
-          token?: unknown;
-          scopes?: unknown;
-        };
-      };
-    };
-    const token = readOptionalString(payload.tokens?.operator?.token);
-
-    if (!token) {
-      return null;
-    }
-
-    return {
-      token,
-      scopes: readStringArray(payload.tokens?.operator?.scopes)
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function syncLocalOpenClawDeviceAuthTokenFromPairing(): Promise<GatewayDeviceAuthToken | null> {
-  const stateDir = resolveOpenClawStateDir();
-  const identity = await readOptionalJson<{
-    deviceId?: unknown;
-  }>(join(stateDir, "identity", "device.json"));
-  const deviceId = readOptionalString(identity?.deviceId);
-
-  if (!deviceId) {
-    return null;
-  }
-
-  const paired = await readOptionalJson<Record<string, {
-    tokens?: {
-      operator?: {
-        token?: unknown;
-        role?: unknown;
-        scopes?: unknown;
-      };
-    };
-  }>>(join(stateDir, "devices", "paired.json"));
-  const operatorToken = paired?.[deviceId]?.tokens?.operator;
-  const token = readOptionalString(operatorToken?.token);
-  const scopes = readStringArray(operatorToken?.scopes);
-
-  if (!token) {
-    return null;
-  }
-
-  const authPath = join(stateDir, "identity", "device-auth.json");
-  const existing = await readOptionalJson<{
-    version?: unknown;
-    deviceId?: unknown;
-    tokens?: Record<string, unknown>;
-  }>(authPath);
-  const tokens = existing?.deviceId === deviceId && existing.tokens && typeof existing.tokens === "object"
-    ? { ...existing.tokens }
-    : {};
-
-  tokens.operator = {
-    token,
-    role: readOptionalString(operatorToken?.role) ?? "operator",
-    scopes,
-    updatedAtMs: Date.now()
-  };
-
-  await mkdir(dirname(authPath), { recursive: true });
-  await writeFile(authPath, `${JSON.stringify({
-    version: 1,
-    deviceId,
-    tokens
-  }, null, 2)}\n`, {
-    encoding: "utf8",
-    mode: 0o600
-  });
-  await chmod(authPath, 0o600);
-
-  return {
-    token,
-    scopes
-  };
-}
-
 export function shouldRestartAfterGatewayConfigMutations(mutations: Array<[string, GatewayConfigCommandResult]>) {
   let restartRequired = false;
 
@@ -1188,41 +1024,6 @@ function gatewayConfigPathUsuallyRequiresRestart(path: string) {
   return path === "gateway.mode" || (/^gateway\./.test(path) && !/^gateway\.remote\./.test(path));
 }
 
-async function readOptionalJson<TPayload>(path: string): Promise<TPayload | null> {
-  const content = await readOptionalText(path);
-
-  if (!content.trim()) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(content) as TPayload;
-  } catch {
-    return null;
-  }
-}
-
-function resolveOpenClawStateDir() {
-  const override = process.env.OPENCLAW_STATE_DIR?.trim();
-  if (override) {
-    return override.startsWith("~") ? join(homedir(), override.slice(1)) : override;
-  }
-
-  return join(homedir(), ".openclaw");
-}
-
-function normalizeGatewayRepairScopes(scopes: string[] | undefined) {
-  const normalized = readStringArray(scopes).filter((scope) =>
-    (OPENCLAW_OPERATOR_SCOPES as readonly string[]).includes(scope)
-  );
-  return normalized.length > 0 ? Array.from(new Set(normalized)).sort() : GATEWAY_DEVICE_ACCESS_REQUIRED_SCOPES;
-}
-
-function hasGatewayDeviceAccessRequiredScopes(scopes: string[], requiredScopes = GATEWAY_DEVICE_ACCESS_REQUIRED_SCOPES) {
-  const available = new Set(scopes);
-  return requiredScopes.every((scope) => available.has(scope));
-}
-
 function readOptionalString(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
@@ -1250,12 +1051,4 @@ function resolveTargetAgentAllowList(input: {
   }
 
   return explicitAllow.filter((agentId) => agentId !== input.targetAgentId).sort();
-}
-
-function readStringArray(value: unknown) {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value.filter((entry): entry is string => typeof entry === "string" && Boolean(entry.trim()));
 }

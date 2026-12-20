@@ -122,14 +122,16 @@ export async function probeLocalGatewayConfiguration(options: {
   return state.modeLocal && state.authTokenMode && state.hasToken;
 }
 
+function readLocalGatewayConfigText(options: Parameters<typeof resolveLocalGatewayConfigPath>[0]) {
+  return readFile(resolveLocalGatewayConfigPath(options), "utf8");
+}
+
 export async function readLocalGatewayConfiguration(options: {
   homeDir?: string;
   env?: Partial<NodeJS.ProcessEnv>;
 } = {}) {
-  const configPath = resolveLocalGatewayConfigPath(options);
-
   try {
-    const config = JSON.parse(await readFile(configPath, "utf8")) as {
+    const config = JSON.parse(await readLocalGatewayConfigText(options)) as {
       gateway?: { mode?: unknown; auth?: { mode?: unknown; token?: unknown } };
     };
     return {
@@ -140,6 +142,29 @@ export async function readLocalGatewayConfiguration(options: {
   } catch {
     return { modeLocal: false, authTokenMode: false, hasToken: false };
   }
+}
+
+/** Only supply defaults for absent, directly authored fields during offline installation. */
+export async function readMissingBootstrapDefaults() {
+  let config: {
+    browser?: { enabled?: unknown; defaultProfile?: unknown };
+    tools?: { web?: { fetch?: { enabled?: unknown }; search?: { enabled?: unknown } } };
+  } = {};
+  try {
+    const text = await readLocalGatewayConfigText({});
+    // Leave includes and JSON5 entirely to the OpenClaw CLI.
+    if (text.includes("$include")) return [];
+    config = JSON.parse(text);
+    if (!config || typeof config !== "object" || Array.isArray(config)) return [];
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) return [];
+  }
+  return [
+    ...(config.browser?.enabled === undefined ? [{ path: "browser.enabled", value: true }] : []),
+    ...(config.browser?.defaultProfile === undefined ? [{ path: "browser.defaultProfile", value: "openclaw" }] : []),
+    ...(config.tools?.web?.fetch?.enabled === undefined ? [{ path: "tools.web.fetch.enabled", value: false }] : []),
+    ...(config.tools?.web?.search?.enabled === undefined ? [{ path: "tools.web.search.enabled", value: false }] : [])
+  ];
 }
 
 export function resolveLocalGatewayConfigPath(options: {

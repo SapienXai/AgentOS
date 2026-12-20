@@ -5,7 +5,8 @@ import { isOwnerRuntimeVersion } from "@/lib/openclaw/upstream/release-discovery
 import { listOwnerNpmReleases, readLatestOwnerNpmRelease, verifyOwnerNpmRelease } from "@/lib/openclaw/upstream/owner-npm-release";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { access, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { access } from "node:fs/promises";
+import { writeLocalGatewayBootstrapConfig } from "@/lib/openclaw/client/local-gateway-bootstrap";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -17,10 +18,8 @@ import { createDefaultOpenClawBinarySelection, writeOpenClawBinarySelection } fr
 import {
   probeLocalGatewayConfiguration,
   probeLocalGatewayRegistration,
-  probeLocalGatewayStatus,
-  resolveLocalGatewayConfigPath
+  probeLocalGatewayStatus
 } from "@/lib/openclaw/client/local-gateway-probe";
-import { resolveLatestPendingDeviceRequestId } from "@/lib/openclaw/client/native-ws-gateway-protocol";
 import { settleAgentConfigFromStateFile } from "@/lib/openclaw/state/agent-config-payload";
 import { openClawStateRootPath } from "@/lib/openclaw/state/paths";
 import { inspectOpenClawRuntimeState } from "@/lib/openclaw/state/runtime-state";
@@ -553,7 +552,7 @@ export async function POST(request: Request) {
         if (!configReady) {
           try {
             const tokenSyncResult = await syncGatewayAuthTokenBeforeFirstStart(openClawBin, send);
-            appendGatewayAuthSyncOutput(tokenSyncResult, appendOutput);
+            appendOutput(tokenSyncResult);
           } catch (error) {
             const message = redactErrorMessage(error, "Gateway configuration failed.");
             aggregatedStderr = appendLine(aggregatedStderr, message);
@@ -664,7 +663,7 @@ export async function POST(request: Request) {
         if (needsGatewayBootstrapConfigRepair(gatewayStatus)) {
           try {
             const tokenSyncResult = await syncGatewayAuthTokenBeforeFirstStart(openClawBin, send);
-            appendGatewayAuthSyncOutput(tokenSyncResult, appendOutput);
+            appendOutput(tokenSyncResult);
             aggregatedStdout = appendLine(
               aggregatedStdout,
               "AgentOS prepared Gateway local mode and token auth before first Gateway start."
@@ -730,7 +729,7 @@ export async function POST(request: Request) {
             if (gatewayInstallNeedsAgentOsTokenSync(gatewayInstallPayload)) {
               try {
                 const tokenSyncResult = await syncGatewayAuthTokenBeforeFirstStart(openClawBin, send);
-                appendGatewayAuthSyncOutput(tokenSyncResult, appendOutput);
+                appendOutput(tokenSyncResult);
                 aggregatedStdout = appendLine(
                   aggregatedStdout,
                   "AgentOS aligned Gateway local mode and token auth before first Gateway start."
@@ -821,7 +820,7 @@ export async function POST(request: Request) {
 
           try {
             const tokenSyncResult = await syncGatewayAuthTokenBeforeFirstStart(openClawBin, send);
-            appendGatewayAuthSyncOutput(tokenSyncResult, appendOutput);
+            appendOutput(tokenSyncResult);
             aggregatedStdout = appendLine(
               aggregatedStdout,
               "AgentOS repaired missing Gateway local config after the first start attempt."
@@ -1373,10 +1372,10 @@ async function syncGatewayAuthTokenBeforeFirstStart(
   });
 
   const token = randomBytes(32).toString("base64url");
-  const configResult = await writeLocalGatewayBootstrapConfig(token);
-  const gatewayModeResult: CommandResult = { code: 0, stdout: `${configResult}\n`, stderr: "", timedOut: false };
-  const authModeResult: CommandResult = { code: 0, stdout: "gateway.auth.mode set to token.\n", stderr: "", timedOut: false };
-  const tokenResult: CommandResult = { code: 0, stdout: "gateway.auth.token updated.\n", stderr: "", timedOut: false };
+  await writeLocalGatewayBootstrapConfig(token, async (args) => {
+    const result = await runCommand(openClawBin, args, send, { streamOutput: false });
+    return !result.errorMessage && !result.timedOut && result.code === 0;
+  });
 
   await saveGatewayNativeAuthCredential({
     kind: "token",
@@ -1385,85 +1384,8 @@ async function syncGatewayAuthTokenBeforeFirstStart(
   clearMissionControlCaches();
 
   return {
-    gatewayModeResult,
-    authModeResult,
-    tokenResult
-  };
-}
-
-function appendGatewayAuthSyncOutput(
-  result: Awaited<ReturnType<typeof syncGatewayAuthTokenBeforeFirstStart>>,
-  appendOutput: (result: CommandResult) => void
-) {
-  appendOutput(result.gatewayModeResult);
-  appendOutput(result.authModeResult);
-  appendOutput(result.tokenResult);
-}
-
-async function writeLocalGatewayBootstrapConfig(token: string) {
-  const configPath = resolveLocalGatewayConfigPath();
-  let config: Record<string, unknown> = {};
-
-  try {
-    const parsed = JSON.parse(await readFile(configPath, "utf8")) as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      config = parsed as Record<string, unknown>;
-    }
-  } catch (error) {
-    const code = typeof error === "object" && error && "code" in error ? error.code : null;
-    if (code !== "ENOENT") {
-      throw new Error(`AgentOS could not read OpenClaw config at ${configPath}.`);
-    }
-  }
-
-  const gateway = asRecord(config.gateway);
-  const auth = asRecord(gateway.auth);
-  const browser = asRecord(config.browser);
-  const tools = asRecord(config.tools);
-  const web = asRecord(tools.web);
-  const webFetch = asRecord(web.fetch);
-  const webSearch = asRecord(web.search);
-  config.gateway = {
-    ...gateway,
-    mode: "local",
-    auth: {
-      ...auth,
-      mode: "token",
-      token
-    }
-  };
-  config.browser = {
-    ...browser,
-    enabled: typeof browser.enabled === "boolean" ? browser.enabled : true,
-    defaultProfile: typeof browser.defaultProfile === "string" ? browser.defaultProfile : "openclaw",
-    ssrfPolicy: asRecord(browser.ssrfPolicy)
-  };
-  config.tools = {
-    ...tools,
-    web: {
-      ...web,
-      fetch: {
-        ...webFetch,
-        enabled: false
-      },
-      search: {
-        ...webSearch,
-        enabled: false
-      }
-    }
-  };
-
-  await mkdir(path.dirname(configPath), { recursive: true });
-  const temporaryPath = `${configPath}.agentos-${randomBytes(8).toString("hex")}.tmp`;
-  await writeFile(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, "utf8");
-  await rename(temporaryPath, configPath);
-  return "Gateway local mode, token auth, and browser and web tool settings saved.";
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
+    code: 0, stdout: "OpenClaw CLI configured local Gateway token auth.\n", stderr: "", timedOut: false
+  } satisfies CommandResult;
 }
 
 async function resolveRuntimeAgentIdFromState() {
@@ -1692,19 +1614,7 @@ async function repairGatewayAuthForSystemSetup(
         message
       });
     },
-    repairGatewayAuth: async (kind) => {
-      if (kind === "gateway-token") {
-        return repairGatewayAuthKindForSystemSetup(kind, openClawBin, send);
-      }
-
-      return repairGatewayDeviceAccessForSystemSetup(openClawBin, send, async () => {
-        await send({
-          type: "status",
-          phase: "verifying",
-          message: "No pending device approval was available. Rotating the local Gateway token before system setup readiness..."
-        });
-      });
-    }
+    repairGatewayAuth: (kind) => repairGatewayAuthKindForSystemSetup(kind, openClawBin, send)
   });
 
   if (repairedFromSnapshot) {
@@ -1723,13 +1633,7 @@ async function repairGatewayAuthForSystemSetup(
     message: buildSystemSetupGatewayAuthRepairStatus(gatewayStatusIssue.kind)
   });
 
-  await repairGatewayAuthKindForSystemSetup(gatewayStatusIssue.kind, openClawBin, send, async () => {
-    await send({
-      type: "status",
-      phase: "installing-gateway",
-      message: "No pending device approval was available. Rotating the local Gateway token before system setup readiness..."
-    });
-  });
+  await repairGatewayAuthKindForSystemSetup(gatewayStatusIssue.kind, openClawBin, send);
 
   await send({
     type: "status",
@@ -1743,8 +1647,7 @@ async function repairGatewayAuthForSystemSetup(
 async function repairGatewayAuthKindForSystemSetup(
   kind: GatewayAuthSetupIssueKind,
   openClawBin?: string,
-  send?: (event: OpenClawOnboardingStreamEvent) => Promise<unknown>,
-  onFallbackToToken?: () => Promise<void> | void
+  send?: (event: OpenClawOnboardingStreamEvent) => Promise<unknown>
 ) {
   if (kind === "gateway-token") {
     if (!openClawBin || !send) {
@@ -1757,73 +1660,27 @@ async function repairGatewayAuthKindForSystemSetup(
     });
   }
 
-  return repairGatewayDeviceAccessForSystemSetup(openClawBin, send, onFallbackToToken);
-}
-
-async function repairGatewayDeviceAccessForSystemSetup(
-  openClawBin?: string,
-  send?: (event: OpenClawOnboardingStreamEvent) => Promise<unknown>,
-  onFallbackToToken?: () => Promise<void> | void
-) {
-  try {
-    return await repairGatewayNativeDeviceAccess(
-      openClawBin
-        ? { approveLatest: () => approveLatestDeviceAccessWithCli(openClawBin) }
-        : undefined
-    );
-  } catch (error) {
-    if (!isDeviceAccessApprovalUnavailable(error)) {
-      throw error;
-    }
-
-    await onFallbackToToken?.();
-
-    if (!openClawBin || !send) {
-      throw new Error("OpenClaw CLI is required to rotate Gateway token auth during system setup.");
-    }
-
-    return syncGatewayAuthTokenBeforeFirstStart(openClawBin, send, {
-      phase: "installing-gateway",
-      message: "Rotating the local Gateway token before system setup readiness..."
-    });
-  }
-}
-
-async function approveLatestDeviceAccessWithCli(openClawBin: string) {
-  const listResult = await runCommand(openClawBin, ["devices", "list", "--json"], async () => {}, {
-    timeoutMs: 30_000
+  return repairGatewayNativeDeviceAccess({
+    localSetup: openClawBin && isLocalOpenClawService(resolveGatewayRuntimeIdentity()) ? {
+      list: async () => {
+        await send?.({
+          type: "status",
+          phase: "installing-gateway",
+          message: "Native pairing is unavailable. Checking the local device request with the OpenClaw CLI..."
+        });
+        return runSetupDeviceCommand(openClawBin, ["list"]);
+      },
+      approve: (requestId) => runSetupDeviceCommand(openClawBin, ["approve", requestId])
+    } : undefined
   });
-
-  if (listResult.errorMessage || listResult.timedOut || listResult.code !== 0) {
-    throw new Error("OpenClaw device access request list failed.");
-  }
-
-  const listPayload = parseOpenClawJsonPayload(listResult.stdout);
-  const requestId = listPayload ? resolveLatestPendingDeviceRequestId(listPayload) : null;
-
-  if (!requestId) {
-    throw new Error("No pending OpenClaw device access request found.");
-  }
-
-  const approveArgs = ["devices", "approve", requestId, "--json"];
-
-  const approveResult = await runCommand(openClawBin, approveArgs, async () => {}, { timeoutMs: 30_000 });
-
-  if (approveResult.errorMessage || approveResult.timedOut || approveResult.code !== 0) {
-    throw new Error("OpenClaw device access approval failed.");
-  }
-
-  return parseOpenClawJsonPayload(approveResult.stdout) ?? {
-    requestId,
-    approved: true
-  };
 }
 
-function isDeviceAccessApprovalUnavailable(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error || "");
-
-  return /no pending openclaw device access request found/i.test(message) ||
-    /local cli device token was not updated with the required operator scopes/i.test(message);
+async function runSetupDeviceCommand(openClawBin: string, args: string[]) {
+  const result = await runCommand(openClawBin, ["devices", ...args, "--json"], async () => {}, { timeoutMs: 30_000 });
+  if (result.errorMessage || result.timedOut || result.code !== 0) {
+    throw new Error("OpenClaw could not confirm device access. Review pending devices before retrying.");
+  }
+  return parseOpenClawJsonPayload(result.stdout);
 }
 
 function buildSystemSetupGatewayAuthRepairStatus(kind: GatewayAuthSetupIssueKind) {

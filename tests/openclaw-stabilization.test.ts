@@ -81,10 +81,7 @@ import {
   mergeConfiguredModelsIntoModelsPayload,
   mergeModelStatusWithAgentConfigDefaults
 } from "@/lib/openclaw/adapter/model-adapter";
-import {
-  resolveOpenAiAuthOrderRepair,
-  resolveOpenAiRuntimeAuthBlock
-} from "@/lib/openclaw/application/model-auth-service";
+import { resolveOpenAiRuntimeAuthBlock } from "@/lib/openclaw/application/model-auth-service";
 import { inferSessionKindFromCatalogEntry } from "@/lib/openclaw/domains/session-catalog";
 import {
   buildSystemSteps,
@@ -2161,72 +2158,15 @@ test("mission control model selection retains models assigned to agents", () => 
   assert.deepEqual(models.map((model) => model.key), ["anthropic/claude-sonnet-4-5"]);
 });
 
-test("ChatGPT auth order repair prefers usable Codex OAuth profiles", () => {
-  const repair = resolveOpenAiAuthOrderRepair({
+test("ChatGPT smoke preflight defers to a healthy effective profile despite an unrelated cooldown", () => {
+  assert.equal(resolveOpenAiRuntimeAuthBlock({
     auth: {
-      oauth: {
-        providers: [
-          {
-            provider: "openai",
-            status: "expired",
-            profiles: [
-              {
-                profileId: "openai:default",
-                status: "expired"
-              },
-              {
-                profileId: "openai:user@example.com",
-                status: "ok"
-              }
-            ],
-            effectiveProfiles: [
-              {
-                profileId: "openai:default",
-                status: "expired"
-              },
-              {
-                profileId: "openai:user@example.com",
-                status: "ok"
-              }
-            ]
-          }
-        ]
-      }
+      unusableProfiles: [{ provider: "openai", profileId: "openai:stale", kind: "cooldown" }],
+      oauth: { providers: [{
+        provider: "openai", status: "ok", effectiveProfiles: [{ profileId: "openai:active", status: "ok" }]
+      }] }
     }
-  });
-
-  assert.equal(repair.needsRepair, true);
-  assert.deepEqual(repair.profileIds, ["openai:user@example.com"]);
-});
-
-test("ChatGPT auth order repair is skipped when effective profile is usable", () => {
-  const repair = resolveOpenAiAuthOrderRepair({
-    auth: {
-      oauth: {
-        providers: [
-          {
-            provider: "openai",
-            status: "ok",
-            profiles: [
-              {
-                profileId: "openai:user@example.com",
-                status: "ok"
-              }
-            ],
-            effectiveProfiles: [
-              {
-                profileId: "openai:user@example.com",
-                status: "ok"
-              }
-            ]
-          }
-        ]
-      }
-    }
-  });
-
-  assert.equal(repair.needsRepair, false);
-  assert.deepEqual(repair.profileIds, ["openai:user@example.com"]);
+  }), null);
 });
 
 test("ChatGPT runtime auth preflight blocks cooldown profiles before dispatch", () => {

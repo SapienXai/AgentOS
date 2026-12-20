@@ -17,6 +17,8 @@ import {
   setOpenClawAdapterForTesting,
   type OpenClawAdapter
 } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { getOpenClawGatewayMethodCandidates } from "@/lib/openclaw/client/gateway-compatibility";
+import type { OpenClawCommandOptions } from "@/lib/openclaw/client/types";
 import { OpenClawLifecycleService, setOpenClawLifecycleServiceForTesting } from "@/lib/openclaw/lifecycle/service";
 
 test("Gateway settings route unreachable Gateway repair to rollback or process recovery", () => {
@@ -657,153 +659,114 @@ test("Gateway native auth status directs scope-limited failures to local access 
   assert.doesNotMatch(status.recommendation, /token\/password/i);
 });
 
-test("Gateway native auth device access repair approves latest local scope request", async () => {
-  setOpenClawAdapterForTesting(createSettingsAdapter());
-  process.env.OPENCLAW_STATE_DIR = await mkdtemp(join(tmpdir(), "agentos-gateway-device-repair-"));
-  let probeCalls = 0;
-  let approveCalls = 0;
+test("device approval candidates never route to rejection or removal", () => {
+  const methods = getOpenClawGatewayMethodCandidates("deviceApproval");
+  assert.equal(methods[0], "device.pair.approve");
+  assert.ok(methods.every(method => method.endsWith(".approve")));
+});
 
+function deviceProbe(scopes: string[], deviceId = "device-1") {
+  return {
+    source: "native-handshake" as const, authenticated: true, deviceId, role: "operator",
+    requestedRole: "operator", requestedScopes: ["operator.admin"], grantedScopes: scopes,
+    grantedScopesKnown: true, connectionId: "test"
+  };
+}
+
+const localRequest = { requestId: "request-1", deviceId: "device-1", role: "operator", scopes: ["operator.admin"] };
+const unrelatedRequest = { ...localRequest, deviceId: "device-2", requestId: "newest", ts: 999 };
+
+function installPairingAdapter(pending: unknown[], result: unknown = {
+  requestId: "request-1", device: { deviceId: "device-1" }
+}) {
+  const adapter = createSettingsAdapter();
+  const approvals: unknown[] = [];
+  adapter.call = async <T>(method: string, params?: Record<string, unknown>, options?: OpenClawCommandOptions) => {
+    assert.equal(method, "device.pair.list");
+    assert.deepEqual(params, {});
+    assert.equal(options?.allowCliFallback, false);
+    return { pending } as T;
+  };
+  adapter.approveDeviceAccess = async (input, options) => {
+    assert.equal(options?.allowCliFallback, false);
+    approvals.push(input);
+    if (result instanceof Error) throw result;
+    return result as Awaited<ReturnType<OpenClawAdapter["approveDeviceAccess"]>>;
+  };
+  setOpenClawAdapterForTesting(adapter);
+  return approvals;
+}
+
+test("device repair verifies the same operator on a fresh handshake and ignores newer unrelated requests", async () => {
+  const approvals = installPairingAdapter([localRequest, unrelatedRequest]);
+  let probes = 0;
   const result = await repairGatewayNativeDeviceAccess({
-    nativeProbe: async () => {
-      probeCalls += 1;
-      const error = new Error("INVALID_REQUEST: missing scope: operator.read");
-      Object.assign(error, { kind: "scope-limited" });
-      throw error;
-    },
-    approveLatest: async () => {
-      approveCalls += 1;
-      return {
-        requestId: "request-1",
-        device: {
-          deviceId: "device-1",
-          approvedScopes: [
-            "operator.admin",
-            "operator.read",
-            "operator.write",
-            "operator.approvals",
-            "operator.questions",
-            "operator.pairing",
-            "operator.talk",
-            "operator.talk.secrets"
-          ]
-        }
-      };
-    },
-    readDeviceAuthToken: async () => {
-      return {
-        token: "operator-device-token",
-        scopes: [
-          "operator.admin",
-          "operator.read",
-          "operator.write",
-          "operator.approvals",
-          "operator.questions",
-          "operator.pairing",
-          "operator.talk",
-          "operator.talk.secrets"
-        ]
-      };
-    }
+    nativeProbe: async () => deviceProbe(++probes === 1 ? ["operator.read"] : ["operator.admin"])
   });
-
-  assert.equal(probeCalls, 1);
-  assert.equal(approveCalls, 1);
+  assert.deepEqual(approvals, [{ requestId: "request-1", latest: false }]);
+  assert.equal(probes, 2);
   assert.equal(result.approved, true);
-  assert.equal(result.requestId, "request-1");
-  assert.equal(result.deviceId, "device-1");
-  assert.deepEqual(result.scopes, [
-    "operator.admin",
-    "operator.read",
-    "operator.write",
-    "operator.approvals",
-    "operator.questions",
-    "operator.pairing",
-    "operator.talk",
-    "operator.talk.secrets"
-  ]);
+  assert.deepEqual(result.scopes, ["operator.admin"]);
   assert.equal(result.envSynced, false);
   assert.equal(result.activeEnvName, null);
 });
 
-test("Gateway device repair probes admin-level config access instead of read-only status", () => {
-  const source = readFileSync(
-    join(process.cwd(), "lib/openclaw/application/settings-service.ts"),
-    "utf8"
-  );
-
-  assert.match(source, /options\.nativeProbe \?\? \(\(\) => assertGatewayNativeConfigMutationAccess/);
-  assert.match(source, /includeDeviceIdentityWithExplicitAuth: true/);
-  assert.match(source, /ensureDeviceIdentity: true/);
-  assert.match(source, /callNative\("config\.schema\.lookup", \{ path: "agents\.entries" \}/);
-  assert.doesNotMatch(source, /probeGatewayNativeStatusForDeviceAccessRepair/);
+test("device repair rejects mismatched, duplicate, malformed and overbroad requests", async () => {
+  for (const pending of [[unrelatedRequest], [], [localRequest, localRequest], [{ ...localRequest, role: "node" }],
+    [{ ...localRequest, scopes: ["unknown"] }], [{ ...localRequest, roles: ["operator", "node"] }],
+    [{ ...localRequest, requestId: "--latest" }]]) {
+    const approvals = installPairingAdapter(pending);
+    await assert.rejects(repairGatewayNativeDeviceAccess({ nativeProbe: async () => deviceProbe([]) }), /single matching/);
+    assert.deepEqual(approvals, []);
+  }
 });
 
-test("Gateway native auth device access repair still approves CLI scopes when native auth already works", async () => {
-  setOpenClawAdapterForTesting(createSettingsAdapter());
-  process.env.OPENCLAW_STATE_DIR = await mkdtemp(join(tmpdir(), "agentos-gateway-device-repair-"));
-  let probeCalls = 0;
-  let approveCalls = 0;
+test("device repair does not replay, trust an approval payload alone or accept a different device", async () => {
+  for (const result of [new Error("timeout"), null, { requestId: "wrong", device: { deviceId: "device-1" } },
+    { requestId: "request-1", device: { deviceId: "other" } }]) {
+    const approvals = installPairingAdapter([localRequest], result);
+    await assert.rejects(repairGatewayNativeDeviceAccess({ nativeProbe: async () => deviceProbe([]) }));
+    assert.equal(approvals.length, 1);
+  }
+  for (const after of [deviceProbe(["operator.read"]), deviceProbe(["operator.admin"], "other"),
+    { ...deviceProbe(["operator.admin"]), grantedScopesKnown: false }]) {
+    const approvals = installPairingAdapter([localRequest]);
+    let probes = 0;
+    await assert.rejects(repairGatewayNativeDeviceAccess({
+      nativeProbe: async () => ++probes === 1 ? deviceProbe([]) : after
+    }), /could not verify/);
+    assert.equal(approvals.length, 1);
+  }
+});
 
+test("local setup uses a matching request only for an unauthenticated bootstrap", async () => {
+  let probes = 0;
+  const approved: string[] = [];
   const result = await repairGatewayNativeDeviceAccess({
-    nativeProbe: async () => {
-      probeCalls += 1;
-      return { version: "9.9.9" };
-    },
-    approveLatest: async () => {
-      approveCalls += 1;
-      return {
-        requestId: "request-1",
-        device: {
-          deviceId: "device-1",
-          approvedScopes: [
-            "operator.admin",
-            "operator.read",
-            "operator.write",
-            "operator.approvals",
-            "operator.questions",
-            "operator.pairing",
-            "operator.talk",
-            "operator.talk.secrets"
-          ]
-        }
-      };
-    },
-    readDeviceAuthToken: async () => {
-      return {
-        token: "operator-device-token",
-        scopes: [
-          "operator.admin",
-          "operator.read",
-          "operator.write",
-          "operator.approvals",
-          "operator.questions",
-          "operator.pairing",
-          "operator.talk",
-          "operator.talk.secrets"
-        ]
-      };
+    nativeProbe: async () => ++probes === 1
+      ? { ...deviceProbe([]), authenticated: false, source: "unavailable" }
+      : deviceProbe(["operator.admin"]),
+    localSetup: {
+      list: async () => ({ pending: [unrelatedRequest, localRequest] }),
+      approve: async requestId => {
+        approved.push(requestId);
+        return { requestId, device: { deviceId: localRequest.deviceId } };
+      }
     }
   });
-
-  assert.equal(probeCalls, 1);
-  assert.equal(approveCalls, 1);
+  assert.deepEqual(approved, ["request-1"]);
   assert.equal(result.approved, true);
-  assert.equal(result.requestId, "request-1");
-  assert.equal(result.deviceId, "device-1");
-  assert.deepEqual(result.scopes, [
-    "operator.admin",
-    "operator.read",
-    "operator.write",
-    "operator.approvals",
-    "operator.questions",
-    "operator.pairing",
-    "operator.talk",
-    "operator.talk.secrets"
-  ]);
-  assert.equal(result.approvalIssue, null);
 });
 
-test("Gateway native auth device access repair syncs approved pairing token for CLI harnesses", async () => {
+test("valid device access skips all approvals and reports only the observed scopes", async () => {
+  const approvals = installPairingAdapter([localRequest]);
+  const result = await repairGatewayNativeDeviceAccess({ nativeProbe: async () => deviceProbe(["operator.admin"]) });
+  assert.deepEqual(approvals, []);
+  assert.equal(result.requestId, null);
+  assert.deepEqual(result.scopes, ["operator.admin"]);
+});
+
+test("Gateway native auth device access repair never copies pairing tokens into CLI storage", async () => {
   setOpenClawAdapterForTesting(createSettingsAdapter());
   const stateDir = await mkdtemp(join(tmpdir(), "agentos-gateway-device-sync-"));
   const deviceId = "device-1";
@@ -848,15 +811,10 @@ test("Gateway native auth device access repair syncs approved pairing token for 
     }
   }), "utf8");
 
+  installPairingAdapter([localRequest]);
+  let probes = 0;
   const result = await repairGatewayNativeDeviceAccess({
-    nativeProbe: async () => ({ version: "9.9.9" }),
-    approveLatest: async () => ({
-      requestId: "request-1",
-      device: {
-        deviceId,
-        approvedScopes: scopes
-      }
-    })
+    nativeProbe: async () => deviceProbe(++probes === 1 ? ["operator.read"] : scopes)
   });
   const authStore = JSON.parse(await readFile(join(stateDir, "identity", "device-auth.json"), "utf8")) as {
     tokens?: {
@@ -869,83 +827,8 @@ test("Gateway native auth device access repair syncs approved pairing token for 
 
   assert.equal(result.approved, true);
   assert.deepEqual(result.scopes, scopes);
-  assert.equal(authStore.tokens?.operator?.token, "new-token");
-  assert.deepEqual(authStore.tokens?.operator?.scopes, scopes);
-});
-
-test("Gateway native auth device access repair trusts verified native access when CLI token scopes lag", async () => {
-  setOpenClawAdapterForTesting(createSettingsAdapter());
-  process.env.OPENCLAW_STATE_DIR = await mkdtemp(join(tmpdir(), "agentos-gateway-token-lag-"));
-  let probeCalls = 0;
-
-  const result = await repairGatewayNativeDeviceAccess({
-    nativeProbe: async () => {
-      probeCalls += 1;
-      if (probeCalls === 1) {
-        throw new Error("scope upgrade pending approval");
-      }
-      return { ok: true };
-    },
-    approveLatest: async () => ({
-      requestId: "request-1",
-      device: {
-        deviceId: "device-1",
-        approvedScopes: ["operator.read"]
-      }
-    }),
-    readDeviceAuthToken: async () => ({
-      token: "operator-device-token",
-      scopes: ["operator.read"]
-    })
-  });
-
-  assert.equal(probeCalls, 2);
-  assert.equal(result.approved, true);
-  assert.deepEqual(result.scopes, [
-    "operator.admin",
-    "operator.read",
-    "operator.write",
-    "operator.approvals",
-    "operator.questions",
-    "operator.pairing",
-    "operator.talk",
-    "operator.talk.secrets"
-  ]);
-  assert.match(result.approvalIssue ?? "", /local CLI device token has not reported/);
-});
-
-test("Gateway native auth device access repair is idempotent when native access is already valid", async () => {
-  setOpenClawAdapterForTesting(createSettingsAdapter());
-  process.env.OPENCLAW_STATE_DIR = await mkdtemp(join(tmpdir(), "agentos-gateway-repair-idempotent-"));
-  let probeCalls = 0;
-
-  const result = await repairGatewayNativeDeviceAccess({
-    nativeProbe: async () => {
-      probeCalls += 1;
-      return { ok: true };
-    },
-    approveLatest: async () => {
-      throw new Error("No pending OpenClaw device access request found.");
-    },
-    readDeviceAuthToken: async () => ({
-      token: "operator-device-token",
-      scopes: ["operator.read"]
-    })
-  });
-
-  assert.equal(probeCalls, 1);
-  assert.equal(result.approved, true);
-  assert.deepEqual(result.scopes, [
-    "operator.admin",
-    "operator.read",
-    "operator.write",
-    "operator.approvals",
-    "operator.questions",
-    "operator.pairing",
-    "operator.talk",
-    "operator.talk.secrets"
-  ]);
-  assert.match(result.approvalIssue ?? "", /No pending OpenClaw device access request found/);
+  assert.equal(authStore.tokens?.operator?.token, "old-token");
+  assert.deepEqual(authStore.tokens?.operator?.scopes, ["operator.read"]);
 });
 
 test("Gateway native auth status does not probe when native WS is force-disabled", async () => {
