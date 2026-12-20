@@ -6,6 +6,8 @@ import {
   extractMissionDispatchModelId,
   extractMissionDispatchSessionId,
   extractMissionDispatchTokenUsage,
+  pendingMissionAdmission,
+  projectedMissionAdmission,
   resolveMissionDispatchBootstrapStage,
   resolveMissionDispatchCompletionDetail,
   resolveMissionDispatchIntegrityWarning,
@@ -91,7 +93,8 @@ export function annotateMissionDispatchMetadata(
       observedRuntimeId && runtimeIndexById.has(observedRuntimeId)
         ? annotated[runtimeIndexById.get(observedRuntimeId)!]
         : null;
-    const matchedRuntime = observedRuntime ?? matchMissionDispatchToRuntime(record, annotated);
+    const matchedRuntime = !pendingMissionAdmission(record) && observedRuntime
+      ? observedRuntime : matchMissionDispatchToRuntime(record, annotated);
 
     const runtimesToAnnotate = resolveMissionDispatchAnnotationRuntimes(record, annotated, matchedRuntime);
 
@@ -113,6 +116,9 @@ export function annotateMissionDispatchMetadata(
   return annotated;
 }
 
+// Limit remote history checks across concurrent snapshots. Never cache an outcome or credentials.
+const historyProbeAt = new Map<string, number>();
+
 export async function buildMissionDispatchRuntimes(
   currentRuntimes: RuntimeRecord[],
   records: MissionDispatchRecordLike[],
@@ -120,6 +126,10 @@ export async function buildMissionDispatchRuntimes(
 ) {
   const syntheticRuntimes: RuntimeRecord[] = [];
   const nowMs = Date.now();
+  let historyProbeAvailable = true;
+  for (const [id, at] of historyProbeAt) {
+    if (nowMs - at >= 30_000) historyProbeAt.delete(id);
+  }
 
   for (const record of records) {
     const matchedRuntime = matchMissionDispatchToRuntime(record, currentRuntimes);
@@ -133,6 +143,16 @@ export async function buildMissionDispatchRuntimes(
     }
 
     const observedRuntime = await helpers.buildObservedRuntime(record);
+    if (!observedRuntime && historyProbeAvailable && pendingMissionAdmission(record) &&
+        projectedMissionAdmission(record, nowMs) === "unknown" && record.sessionId && record.sessionKey &&
+        !historyProbeAt.has(record.id)) {
+      historyProbeAt.set(record.id, nowMs);
+      historyProbeAvailable = false;
+      const recovered = await helpers.reconcileRuntimeState(record,
+        buildMissionDispatchTranscriptRuntime(record, record.sessionId));
+      syntheticRuntimes.push(createMissionDispatchRuntime(recovered ?? record, nowMs));
+      continue;
+    }
 
     if (observedRuntime) {
       const reconciledRecord = (await helpers.reconcileRuntimeState(record, observedRuntime)) ?? record;
@@ -195,6 +215,18 @@ export function shouldPreferSyntheticMissionDispatchRuntime(
   return !runtimes.some((runtime) => runtime.id === observedRuntimeId);
 }
 
+// Session membership, a similar prompt or an AgentOS observation alone cannot prove admission.
+export function confirmsPendingMissionRun(record: MissionDispatchRecordLike, runtime: RuntimeRecord) {
+  const runId = runtime.runId?.trim();
+  const dispatchId = readRuntimeMetadataString(runtime, "dispatchId");
+  const submittedAt = Date.parse(record.submittedAt);
+  return Boolean(runId && runtime.agentId === record.agentId && !isSyntheticDispatchRuntime(runtime) &&
+    !runtime.metadata.recoveredFromObservation && (!dispatchId || dispatchId === record.id) &&
+    (runId === record.id || runId === record.result?.runId || dispatchId === record.id) &&
+    (!record.sessionId || !runtime.sessionId || runtime.sessionId === record.sessionId || runtime.sessionId === record.sessionKey) &&
+    (runtime.updatedAt ?? 0) >= submittedAt - 1500);
+}
+
 export function scoreMissionDispatchRuntimeMatch(
   runtime: RuntimeRecord,
   record: MissionDispatchRecordLike,
@@ -213,6 +245,10 @@ export function scoreMissionDispatchRuntimeMatch(
     typeof runtime.metadata.dispatchId === "string" ? runtime.metadata.dispatchId.trim() : "";
   const runtimeRunId = typeof runtime.runId === "string" ? runtime.runId.trim() : "";
   const currentExecution = resolveMissionDispatchCurrentExecution(record);
+
+  if (pendingMissionAdmission(record)) {
+    return confirmsPendingMissionRun(record, runtime) ? (isTerminalRuntimeStatus(runtime.status) ? 11000 : 9000) : null;
+  }
 
   if (runtimeDispatchId && runtimeDispatchId !== record.id) {
     return null;
@@ -314,6 +350,7 @@ export function annotateRuntimeWithMissionDispatch(runtime: RuntimeRecord, recor
     runtimeMission &&
     typeof runtime.metadata.dispatchStatus === "string" &&
     runtime.metadata.dispatchStatus === record.status &&
+    runtime.metadata.admissionState === projectedMissionAdmission(record) &&
     runtime.workspaceId === nextWorkspaceId &&
     runtime.metadata.outputDir === record.outputDir &&
     runtime.metadata.outputDirRelative === record.outputDirRelative &&
@@ -341,7 +378,7 @@ export function annotateRuntimeWithMissionDispatch(runtime: RuntimeRecord, recor
       dispatchId: record.id,
       clientRequestId: record.clientRequestId ?? null,
       dispatchStatus: currentExecution ? nextStatus : resolveMissionDispatchRuntimeStatus(record, Date.now()),
-      admissionState: record.admissionState ?? null,
+      admissionState: projectedMissionAdmission(record),
       initialAdmissionError: record.initialAdmissionError ?? null,
       dispatchSubmittedAt: record.submittedAt,
       requestedModelId: record.requestedModelId ?? null,
@@ -413,7 +450,7 @@ export function buildMissionDispatchTranscriptRuntime(
       pendingCreation: runtimeStatus === "queued" || runtimeStatus === "running",
       bootstrapStage: resolveMissionDispatchBootstrapStage(record, runtimeStatus),
       dispatchStatus: runtimeStatus,
-      admissionState: record.admissionState ?? null,
+      admissionState: projectedMissionAdmission(record, nowMs),
       initialAdmissionError: record.initialAdmissionError ?? null,
       dispatchSubmittedAt: record.submittedAt,
       requestedModelId: record.requestedModelId ?? null,
@@ -562,7 +599,7 @@ export function createMissionDispatchRuntime(
       pendingCreation: runtimeStatus === "queued" || runtimeStatus === "running",
       bootstrapStage,
       dispatchStatus: runtimeStatus,
-      admissionState: record.admissionState ?? null,
+      admissionState: projectedMissionAdmission(record, nowMs),
       initialAdmissionError: record.initialAdmissionError ?? null,
       dispatchSubmittedAt: record.submittedAt,
       requestedModelId: record.requestedModelId ?? null,
@@ -606,6 +643,9 @@ function resolveMissionDispatchAnnotationRuntimes(
   if (matchedRuntime) {
     selected.set(matchedRuntime.id, matchedRuntime);
   }
+
+  // Do not manufacture dispatch evidence on unrelated turns in the same session.
+  if (pendingMissionAdmission(record)) return Array.from(selected.values());
 
   const sessionId = extractMissionDispatchSessionId(record);
   const sessionKey = readMissionDispatchSessionKey(record);

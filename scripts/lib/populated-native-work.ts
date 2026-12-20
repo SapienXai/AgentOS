@@ -14,7 +14,8 @@ import { GatewayBackedOpenClawAdapter, setOpenClawAdapterForTesting } from "@/li
 import { submitMissionDispatch, type MissionDispatchWorkflowDependencies } from "@/lib/openclaw/domains/mission-dispatch-workflow";
 import type { OpenClawModelAuthStatusPayload } from "@/lib/openclaw/client/types";
 import { extractMissionCommandPayloads } from "@/lib/openclaw/domains/mission-dispatch-model";
-import { readMissionDispatchRecordById, reconcileMissionDispatchRuntimeState } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
+import { buildMissionDispatchRuntimes } from "@/lib/openclaw/domains/mission-dispatch-runtime";
+import { buildObservedMissionDispatchRuntime, persistMissionDispatchObservation, readMissionDispatchRecordById, reconcileMissionDispatchRuntimeState, writeMissionDispatchRecord } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
 
 export async function proveNativeWork(repetitions: number, deps: MissionDispatchWorkflowDependencies) {
   const workspace = path.resolve("workspace");
@@ -107,7 +108,7 @@ export async function proveNativeWork(repetitions: number, deps: MissionDispatch
         assert.equal(created.result?.runId, result.runId);
         const wait = await client.callNative<{status:string}>("agent.wait", { runId: result.runId, timeoutMs: 25000 }, options, { safety: "read", timeoutMs: 30000 });
         assert.equal(wait.status, "ok");
-        const history = await client.callNative<{sessionId:string; messages: {role:string; provider:string; model:string; content:{text:string}[]}[]}>(
+        const history = await client.callNative<{sessionId:string; messages: {role:string; isError?:boolean; provider:string; model:string; content:{text:string}[]}[]}>(
           "chat.history", { sessionKey, limit: 20 }, options, { safety: "read", timeoutMs: 10000 });
         const last = history.messages.at(-1);
         assert.equal(history.sessionId, created.sessionId);
@@ -127,23 +128,43 @@ export async function proveNativeWork(repetitions: number, deps: MissionDispatch
           metadata: { nativeFinalText: answer }
         });
         const closed = await readMissionDispatchRecordById(created.id);
-        assert.equal(closed?.status, "completed");
+        // A denied tool can produce a successful assistant reply but still fail the operation.
+        const denied = agentId === "restricted" && history.messages.some(message =>
+          message.role === "toolResult" && message.isError === true);
+        const expectedStatus = denied ? "stalled" : "completed";
+        assert.equal(closed?.status, expectedStatus);
+        if (denied) assert.match(closed.error ?? "", /read.*(?:not found|denied|not allowed|not available)/i);
         assert.equal(closed.result?.runId, result.runId);
         assert.equal(extractMissionCommandPayloads(closed.result).at(-1)?.text, answer);
-        admissions.push({ input, sessionKey, answer, result, sessionId: history.sessionId });
+        admissions.push({ input, sessionKey, answer, result, sessionId: history.sessionId, created, expectedStatus });
         proofs.push({ agentId, dispatchId: result.dispatchId, runId: result.runId, sessionId: created.sessionId, model: last.provider + "/" + last.model });
       }
       // Terminate the actual loopback Gateway with the client attached. A new
       // handshake and persisted history must prove recovery without a new turn.
       const calls = fixture.stats.requestCount;
       await stopDisposableProcess(child);
+      // Simulate a lost local completion write. Preserve only the earlier admission receipt.
+      const interrupted = admissions[0].created;
+      await writeMissionDispatchRecord({ ...interrupted, status: "queued", admissionState: "unknown",
+        error: "Completion not observed before disconnect" });
       client.close("Restart fixture");
       client = connect();
       await startGateway();
+      const pending = await readMissionDispatchRecordById(interrupted.id);
+      assert(pending && pending.admissionState === "unknown");
+      await buildMissionDispatchRuntimes([], [pending], {
+        buildObservedRuntime: buildObservedMissionDispatchRuntime,
+        persistObservation: persistMissionDispatchObservation,
+        reconcileRuntimeState: reconcileMissionDispatchRuntimeState
+      });
+      const recovered = await readMissionDispatchRecordById(interrupted.id);
+      assert.equal(recovered?.admissionState, "accepted");
+      assert.equal(recovered?.status, "completed");
+      assert.equal(extractMissionCommandPayloads(recovered?.result).at(-1)?.text, admissions[0].answer);
       for (const entry of admissions) {
         const replay = await submitMissionDispatch(entry.input, deps, { allowCliFallback: false });
         assert.equal(replay.meta?.idempotentReplay, true);
-        assert.equal(replay.status, "completed");
+        assert.equal(replay.status, entry.expectedStatus);
         assert.equal(replay.dispatchId, entry.result.dispatchId);
         assert.equal(replay.runId, entry.result.runId);
         const restored = await client.callNative<{ sessionId: string; messages: { content: { text: string }[] }[] }>(

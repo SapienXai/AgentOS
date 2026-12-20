@@ -112,6 +112,19 @@ export function resolveMissionDispatchCurrentExecution(record: MissionDispatchRe
 
 const missionDispatchHeartbeatStallMs = 5 * 60_000;
 
+export function pendingMissionAdmission(record: MissionDispatchRecordLike) {
+  return record.status === "queued" && (record.admissionState === "unknown" ||
+    record.admissionState === "preparing" || record.admissionState === "session-created");
+}
+
+// A process may exit between persisting the session and receiving the run acknowledgement.
+export function projectedMissionAdmission(record: MissionDispatchRecordLike, nowMs = Date.now()) {
+  if (pendingMissionAdmission(record) && nowMs - Date.parse(record.submittedAt) > missionDispatchHeartbeatStallMs) {
+    return "unknown";
+  }
+  return record.admissionState ?? null;
+}
+
 export function extractMissionDispatchSessionId(record: MissionDispatchRecordLike) {
   return (
     extractMissionDispatchString(extractMissionDispatchAgentMeta(record), "sessionId") ??
@@ -314,7 +327,7 @@ export function resolveMissionDispatchSubtitle(
     return "Working silently while AgentOS waits for the first OpenClaw runtime.";
   }
 
-  if (record.admissionState === "unknown") {
+  if (projectedMissionAdmission(record) === "unknown") {
     return "OpenClaw admission is unconfirmed. Refresh to reconcile before retrying.";
   }
 
@@ -371,7 +384,7 @@ export function reconcileTaskRecordWithDispatchRecord(task: TaskRecord, record: 
       clientRequestId: record.clientRequestId ?? null,
       dispatchStatus: status,
       currentExecution,
-      admissionState: record.admissionState ?? null,
+      admissionState: projectedMissionAdmission(record),
       initialAdmissionError: record.initialAdmissionError ?? null,
       requestedModelId: extractMissionDispatchRequestedModelId(record),
       dispatchSubmittedAt: record.submittedAt,
@@ -430,7 +443,7 @@ export function createMissionDispatchResultFromRuntimeOutput(
   const hasAgentMeta = Boolean(runtime.agentId || runtime.sessionId || runtime.modelId || usage);
 
   return {
-    runId: runtime.runId || `runtime:${runtime.id}`,
+    runId: runtime.runId || (runtime.metadata.recoveredFromObservation ? undefined : `runtime:${runtime.id}`),
     status: output.errorMessage ? "error" : "ok",
     summary: output.errorMessage || "completed",
     ...(hasAgentMeta
@@ -557,7 +570,7 @@ function extractSessionIdFromRuntimeId(runtimeId: string | null | undefined) {
   const segments = trimmed.split(":");
   const sessionId = segments[1];
 
-  if (!sessionId || sessionId === "dispatch") {
+  if (!sessionId || sessionId === "dispatch" || sessionId === "gateway") {
     return null;
   }
 

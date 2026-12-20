@@ -11,6 +11,7 @@ import { missionControlRootPath } from "@/lib/openclaw/state/paths";
 import { matchesMissionText } from "@/lib/openclaw/runtime-matching";
 import { readTaskThinkingRejection } from "@/lib/openclaw/task-reasoning";
 import {
+  confirmsPendingMissionRun,
   buildMissionDispatchTranscriptRuntime as buildMissionDispatchTranscriptRuntimeFromRuntime
 } from "@/lib/openclaw/domains/mission-dispatch-runtime";
 import {
@@ -19,6 +20,7 @@ import {
   extractMissionDispatchSessionId,
   extractMissionDispatchTokenUsage,
   isMissionCommandPayload,
+  pendingMissionAdmission,
   normalizeMissionDispatchStatus,
   normalizeMissionThinking,
   resolveMissionDispatchResultText,
@@ -269,6 +271,9 @@ export async function persistMissionDispatchObservation(record: MissionDispatchR
 
   const latestRecord = (await readMissionDispatchRecordById(record.id)) ?? record;
 
+  if (isMissionDispatchRuntimeFromOlderExecution(latestRecord, runtime) ||
+      (pendingMissionAdmission(latestRecord) && !confirmsPendingMissionRun(latestRecord, runtime))) return;
+
   if (latestRecord.observation.runtimeId === runtime.id && latestRecord.observation.observedAt === observedAt) {
     return;
   }
@@ -289,6 +294,17 @@ export async function persistMissionDispatchObservation(record: MissionDispatchR
   });
 }
 
+function recoveredAdmission(record: MissionDispatchRecordLike, runtime: RuntimeRecord) {
+  if (!pendingMissionAdmission(record)) return record;
+  return {
+    ...record,
+    admissionState: "accepted" as const,
+    sessionId: record.sessionId ?? runtime.sessionId ?? null,
+    error: null,
+    result: runtime.runId ? { ...record.result, runId: runtime.runId, status: "accepted" } : record.result
+  };
+}
+
 export async function reconcileMissionDispatchRuntimeState(record: MissionDispatchRecordLike, runtime: RuntimeRecord) {
   if (isMissionDispatchRuntimeFromOlderExecution(record, runtime)) {
     return;
@@ -298,8 +314,11 @@ export async function reconcileMissionDispatchRuntimeState(record: MissionDispat
     return reconcileTerminalMissionDispatchRecordFromRuntime(record, runtime);
   }
 
+  if (pendingMissionAdmission(record) && !confirmsPendingMissionRun(record, runtime) &&
+      !runtime.metadata.recoveredFromObservation) return;
+
   if (isTerminalRuntimeStatus(runtime.status) && missionDispatchRuntimeMatchesRecord(record, runtime)) {
-    const latestRecord = (await readMissionDispatchRecordById(record.id)) ?? record;
+    let latestRecord = (await readMissionDispatchRecordById(record.id)) ?? record;
 
     if (isMissionDispatchTerminalStatus(latestRecord.status) || !missionDispatchRuntimeMatchesRecord(latestRecord, runtime)) {
       return;
@@ -313,6 +332,11 @@ export async function reconcileMissionDispatchRuntimeState(record: MissionDispat
     const terminalOutput = outputRuntime.agentId && outputRuntime.sessionId
       ? await readRuntimeOutputForMissionDispatchRecord(latestRecord, outputRuntime)
       : null;
+    // History is an asynchronous Gateway read. A cancellation or continuation may have won meanwhile.
+    latestRecord = await readMissionDispatchRecordById(record.id) ?? latestRecord;
+    if (isMissionDispatchTerminalStatus(latestRecord.status) ||
+        !missionDispatchRuntimeMatchesRecord(latestRecord, runtime)) return latestRecord;
+    latestRecord = recoveredAdmission(latestRecord, runtime);
     const finishedAt = terminalOutput?.finalTimestamp ??
       timestampFromUnix(typeof runtime.metadata.endedAt === "number" ? runtime.metadata.endedAt : runtime.updatedAt);
     const nativeFinalText = typeof runtime.metadata.nativeFinalText === "string" ? runtime.metadata.nativeFinalText : null;
@@ -356,6 +380,21 @@ export async function reconcileMissionDispatchRuntimeState(record: MissionDispat
     return nextRecord;
   }
 
+  if (pendingMissionAdmission(record) && runtime.status === "running" && confirmsPendingMissionRun(record, runtime)) {
+    const latest = await readMissionDispatchRecordById(record.id) ?? record;
+    if (!pendingMissionAdmission(latest) || !confirmsPendingMissionRun(latest, runtime)) return latest;
+    const observedAt = timestampFromUnix(runtime.updatedAt);
+    const active = {
+      ...recoveredAdmission(latest, runtime),
+      status: "running" as const,
+      updatedAt: maxIsoTimestamp(latest.updatedAt, observedAt),
+      observation: { runtimeId: runtime.id, observedAt },
+      runner: { ...latest.runner, startedAt: latest.runner.startedAt ?? observedAt, lastHeartbeatAt: observedAt }
+    };
+    await writeMissionDispatchRecord(active);
+    return active;
+  }
+
   const sessionId = runtime.sessionId ?? extractMissionDispatchSessionId(record);
   if (!runtime.agentId || !sessionId) {
     return;
@@ -390,11 +429,13 @@ export async function reconcileMissionDispatchRuntimeState(record: MissionDispat
   const finishedAt = output.finalTimestamp ?? timestampFromUnix(runtime.updatedAt);
   const nextStatus = stalledFromTranscript ? "stalled" : "completed";
   const runtimeResult = output.finalText?.trim() || hasMeaningfulTokenUsage(output.tokenUsage)
-    ? createMissionDispatchResultFromRuntimeOutput(runtime, output)
+    ? createMissionDispatchResultFromRuntimeOutput({
+        ...runtime, runId: runtime.runId ?? resolveMissionDispatchCurrentExecution(latestRecord).runId ?? undefined
+      }, output)
     : null;
 
   const nextRecord = {
-    ...latestRecord,
+    ...recoveredAdmission(latestRecord, runtime),
     status: nextStatus,
     updatedAt: maxIsoTimestamp(latestRecord.updatedAt, finishedAt),
     runner: {
@@ -619,6 +660,7 @@ async function readRuntimeOutputFromGatewaySessionHistory(
   const result = record.result && typeof record.result === "object" ? record.result as Record<string, unknown> : null;
   const sessionKey =
     (typeof result?.sessionKey === "string" && result.sessionKey.trim() ? result.sessionKey.trim() : null) ??
+    (record.sessionKey?.trim() || null) ??
     (typeof runtime.metadata.sessionKey === "string" && runtime.metadata.sessionKey.trim() ? runtime.metadata.sessionKey.trim() : null) ??
     (runtime.key.startsWith("agent:") ? runtime.key : null);
 
@@ -927,6 +969,7 @@ function isCompletedRuntimeOutput(output: RuntimeOutputRecord) {
 }
 
 function missionDispatchRuntimeMatchesRecord(record: MissionDispatchRecordLike, runtime: RuntimeRecord) {
+  if (pendingMissionAdmission(record)) return confirmsPendingMissionRun(record, runtime);
   const runtimeDispatchId =
     typeof runtime.metadata.dispatchId === "string" ? runtime.metadata.dispatchId.trim() : "";
   const runtimeRunId = typeof runtime.runId === "string" ? runtime.runId.trim() : "";

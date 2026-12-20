@@ -10,7 +10,7 @@ import {
   reconcileMissionDispatchRuntimeState,
   writeMissionDispatchRecord
 } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
-import { matchMissionDispatchToRuntime } from "@/lib/openclaw/domains/mission-dispatch-runtime";
+import { annotateMissionDispatchMetadata, buildMissionDispatchRuntimes, createMissionDispatchRuntime, matchMissionDispatchToRuntime } from "@/lib/openclaw/domains/mission-dispatch-runtime";
 import type { MissionDispatchRecord } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
 import type { RuntimeRecord } from "@/lib/openclaw/types";
 
@@ -244,3 +244,108 @@ function createRuntime(input: {
     metadata: { dispatchId: "dispatch-1" }
   };
 }
+
+for (const status of ["running", "completed", "stalled"] as const) {
+  test(`lost admission acknowledgement recovers a native ${status} run without resending`, async () => {
+    const record = createDispatchRecord(await createTemporaryRoot(), {
+      status: "queued", admissionState: "unknown", result: null, error: "Admission unconfirmed"
+    });
+    await writeMissionDispatchRecord(record);
+    setOpenClawAdapterForTesting({ getSessionHistory: async () => ({ messages: [] }) } as unknown as OpenClawAdapter);
+    const runtime = createRuntime({ status, runId: record.id, sessionId: "native-session-1" });
+    await reconcileMissionDispatchRuntimeState(record, runtime);
+    const saved = await readMissionDispatchRecordById(record.id);
+    assert.equal(saved?.admissionState, "accepted");
+    assert.equal(saved?.status, status);
+    assert.equal(saved?.result?.runId, record.id);
+    assert.equal(saved?.error, status === "stalled" ? runtime.subtitle : null);
+  });
+}
+
+test("a different session or an unrelated turn cannot resolve uncertain admission", async () => {
+  const record = createDispatchRecord(await createTemporaryRoot(), {
+    status: "queued", admissionState: "unknown", result: null
+  });
+  const runtime = createRuntime({ status: "completed", runId: record.id, sessionId: "other" });
+  assert.equal(matchMissionDispatchToRuntime(record, [runtime]), undefined);
+  const unrelated = { ...runtime, sessionId: "native-session-1", runId: "other", metadata: {} };
+  assert.equal(matchMissionDispatchToRuntime(record, annotateMissionDispatchMetadata([unrelated], [record])), undefined);
+});
+
+test("a cancellation during the Gateway history read wins over late completion", async () => {
+  const record = createDispatchRecord(await createTemporaryRoot());
+  await writeMissionDispatchRecord(record);
+  setOpenClawAdapterForTesting({ getSessionHistory: async () => {
+    await writeMissionDispatchRecord({ ...record, status: "cancelled" });
+    return { messages: [] };
+  } } as unknown as OpenClawAdapter);
+  await reconcileMissionDispatchRuntimeState(record, createRuntime({
+    status: "completed", runId: "native-run-1", sessionId: record.sessionId ?? undefined
+  }));
+  assert.equal((await readMissionDispatchRecordById(record.id))?.status, "cancelled");
+});
+
+test("interrupted setup becomes visible to Human Control without retrying", async () => {
+  for (const admissionState of ["preparing", "session-created"] as const) {
+    const record = createDispatchRecord(await createTemporaryRoot(), { status: "queued", admissionState, result: null });
+    const start = Date.parse(record.updatedAt);
+    assert.equal(createMissionDispatchRuntime(record, start).metadata.admissionState, admissionState);
+    assert.equal(createMissionDispatchRuntime(record, start + 300_001).metadata.admissionState, "unknown");
+  }
+});
+
+test("native gateway observation ids never replace the saved session id", async () => {
+  const record = createDispatchRecord(await createTemporaryRoot(), {
+    observation: { runtimeId: "runtime:gateway:native-run-1", observedAt: null }
+  });
+  assert.equal(createMissionDispatchRuntime(record, Date.now()).sessionId, "native-session-1");
+});
+
+test("missing local transcript recovers from scoped Gateway history and bounds repeated reads", async () => {
+  const root = await createTemporaryRoot();
+  const record = createDispatchRecord(root, { id: "lost-history", status: "queued", admissionState: "unknown" });
+  await writeMissionDispatchRecord(record);
+  let reads = 0;
+  setOpenClawAdapterForTesting({ getSessionHistory: async () => {
+    reads++;
+    return {
+      sessionId: record.sessionId, sessionKey: record.sessionKey,
+      messages: [
+        { role: "user", content: record.mission, timestamp: record.submittedAt },
+        { role: "assistant", content: "Recovered result", timestamp: "2026-10-03T15:00:03.000Z", stopReason: "stop" }
+      ]
+    };
+  } } as unknown as OpenClawAdapter);
+  const scan = () => buildMissionDispatchRuntimes([], [record], {
+    buildObservedRuntime: async () => null,
+    persistObservation: async () => assert.fail("No live run"),
+    reconcileRuntimeState: reconcileMissionDispatchRuntimeState
+  });
+  await Promise.all([scan(), scan()]);
+  assert.equal(reads, 1);
+  const restored = await readMissionDispatchRecordById(record.id);
+  assert.equal(restored?.status, "completed");
+  assert.equal(restored?.result?.runId, record.result?.runId);
+  assert.equal(restored?.result?.result?.payloads?.[0]?.text, "Recovered result");
+});
+
+test("a recovered transcript without a native run ID cannot manufacture a run receipt", async () => {
+  const record = createDispatchRecord(await createTemporaryRoot(), {
+    id: "missing-receipt", status: "queued", admissionState: "unknown", result: null
+  });
+  await writeMissionDispatchRecord(record);
+  setOpenClawAdapterForTesting({ getSessionHistory: async () => ({
+    sessionKey: record.sessionKey, sessionId: record.sessionId,
+    messages: [
+      { role: "user", content: record.mission, timestamp: record.submittedAt },
+      { role: "assistant", content: "Done", timestamp: "2026-10-03T15:00:03.000Z", stopReason: "stop" }
+    ]
+  }) } as unknown as OpenClawAdapter);
+  await buildMissionDispatchRuntimes([], [record], {
+    buildObservedRuntime: async () => null, persistObservation: async () => {},
+    reconcileRuntimeState: reconcileMissionDispatchRuntimeState
+  });
+  const saved = await readMissionDispatchRecordById(record.id);
+  assert.equal(saved?.status, "completed");
+  assert.equal(saved?.result?.runId, undefined);
+});
