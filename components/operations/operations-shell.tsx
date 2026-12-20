@@ -53,6 +53,7 @@ export type OperationsShellContext = {
   surfaceTheme: "dark" | "light";
   pendingAgentNames: readonly Pick<PendingAgentProjection, "workspaceId" | "name">[];
   refresh: () => Promise<void>;
+  refreshSnapshot: ReturnType<typeof useMissionControlData>["refreshSnapshot"];
   setSnapshot: Dispatch<SetStateAction<MissionControlSnapshot>>;
 };
 
@@ -536,6 +537,7 @@ export function OperationsShell({
             surfaceTheme,
             pendingAgentNames: visiblePendingCreatedAgents,
             refresh,
+            refreshSnapshot,
             setSnapshot
           })}
         </div>

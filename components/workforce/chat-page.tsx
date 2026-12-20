@@ -23,7 +23,7 @@ export function WorkforceChatRoute({ initialSnapshot }: { initialSnapshot: Missi
   );
 }
 
-function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, setSnapshot }: OperationsShellContext) {
+function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, refreshSnapshot, setSnapshot }: OperationsShellContext) {
   const params = useSearchParams();
   const requested = params.get("employee");
   const [search, setSearch] = useState("");
@@ -31,6 +31,27 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, s
   const heading = useRef<HTMLHeadingElement>(null);
   const roster = snapshot.agents;
   const employee = requested ? roster.find(agent => agent.id === requested) ?? null : null;
+  const [checkedEmployee, setCheckedEmployee] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const missingRoster = requested && rootSnapshot.agents.length === 0 ? requested : null;
+  const checkingRoster = missingRoster !== null && checkedEmployee !== missingRoster;
+
+  useEffect(() => {
+    if (!checkingRoster || !missingRoster) return;
+    // Let the shared stream populate the roster first. After a restart it may
+    // announce readiness before the first usable inventory arrives.
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void refreshSnapshot({ force: true, signal: controller.signal }).catch(() => null).finally(() => {
+        if (!controller.signal.aborted) setCheckedEmployee(missingRoster);
+      });
+    }, retryCount ? 0 : 1500);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [checkingRoster, missingRoster, refreshSnapshot, retryCount]);
+
   const latestResult = employee ? snapshot.tasks.find((task) =>
     task.primaryAgentId === employee.id && task.workspaceId === employee.workspaceId && task.dispatchId &&
     (task.status === "completed" || task.status === "stalled" || task.status === "cancelled")
@@ -78,7 +99,17 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, s
             );
           })}
         </ul>
-        {filtered.length === 0 ? <p className="px-4 pb-5 text-sm leading-6 text-muted-foreground">
+        {missingRoster ? (
+          <div className="space-y-2 px-4 pb-5 text-sm text-muted-foreground">
+            <p role="status">{checkingRoster ? "Loading employees from OpenClaw…" : "The employee list is unavailable."}</p>
+            {!checkingRoster && <Button size="sm" variant="secondary" onClick={() => {
+              setRetryCount(count => count + 1);
+              setCheckedEmployee(null);
+            }}>
+              Retry loading employees
+            </Button>}
+          </div>
+        ) : filtered.length === 0 ? <p className="px-4 pb-5 text-sm leading-6 text-muted-foreground">
           {roster.length ? "No employees match your search." : "Add an employee in Team to start a conversation."}
         </p> : null}
       </section>
@@ -112,9 +143,10 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, s
         ) : (
           <div className="m-auto max-w-sm px-6 text-center">
             <span className="mx-auto grid size-12 place-items-center rounded-xl border border-border bg-card text-muted-foreground"><MessageCircle className="size-5" /></span>
-            <h2 className="mt-4 text-lg font-semibold">{requested ? "Employee unavailable" : "Open a conversation"}</h2>
+            <h2 className="mt-4 text-lg font-semibold">{checkingRoster ? "Loading conversation…" : requested ? "Employee unavailable" : "Open a conversation"}</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              {requested && activeWorkspaceId ? "Switch to All workspaces or choose an employee in this workspace." : "Choose an employee to see their conversations and send a message."}
+              {missingRoster ? "Waiting for the employee list from OpenClaw." :
+                requested && activeWorkspaceId ? "Switch to All workspaces or choose an employee in this workspace." : "Choose an employee to see their conversations and send a message."}
             </p>
           </div>
         )}

@@ -323,3 +323,34 @@ for (const [theme, width] of [["light", 1280], ["dark", 390]]) {
     expect(reads).toBe(before + 2);
   });
 }
+
+for (const mobileRetry of [false, true]) {
+  test(`chat roster recovery does not send a message · ${mobileRetry ? "mobile retry" : "desktop"}`, async ({ page }) => {
+    const fixture = new ChannelAcceptanceFixture();
+    if (mobileRetry) await page.setViewportSize({ width: 390, height: 844 });
+    await fixture.install(page);
+    let reads = 0;
+    const sends = [];
+    page.on("request", request => {
+      if (request.method() === "POST" && request.url().includes("/chat")) sends.push(request.method());
+    });
+    await page.route("**/api/stream**", route => route.fulfill({
+      contentType: "text/event-stream", body: "event: ready\ndata: {}\n\n"
+    }));
+    await page.route("**/api/snapshot?force=true", route => {
+      reads++;
+      if (mobileRetry && reads === 1) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: fixture.snapshot() });
+    });
+    await page.goto(`/chat?employee=${ids.agentId}`);
+    if (mobileRetry) {
+      const retry = page.getByRole("button", { name: "Retry loading employees" });
+      await expect(retry).toBeVisible({ timeout: 12000 });
+      expect(reads).toBe(1);
+      await retry.click();
+    }
+    await expect(page.getByRole("textbox", { name: "Message Key 2 Lead", exact: true })).toBeVisible({ timeout: 12000 });
+    expect(reads).toBe(mobileRetry ? 2 : 1);
+    expect(sends).toEqual([]);
+  });
+}
