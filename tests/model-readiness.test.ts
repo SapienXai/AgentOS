@@ -28,7 +28,11 @@ import {
   readModelCatalogCache,
   writeModelCatalogCache
 } from "@/lib/openclaw/application/model-catalog-cache-service";
-import { resolveAgentModelAssignmentReadinessErrorWithNativeAgentEvidence as checkAssignment } from "@/lib/openclaw/readiness";
+import {
+  resolveAgentModelAssignmentReadinessErrorWithNativeAgentEvidence as checkAssignment,
+  resolveEmployeeWorkReadiness,
+  resolveOpenClawModelReadinessIssue
+} from "@/lib/openclaw/readiness";
 import { normalizeModelStatusPayload } from "@/lib/openclaw/client/native-ws-gateway-payloads";
 
 afterEach(() => {
@@ -240,6 +244,35 @@ test("global catalog fallback expires", (t) => {
   clearModelCatalogCache();
 });
 
+test("a disabled model with a stale cooldown is not counted as temporarily paused", async () => {
+  fixture({ available: false, disabled: true, unavailableReason: "cooldown", unavailableUntil: 1999999999999 });
+  const state = await read();
+  assert.equal(state.models[0].availability, "unavailable");
+  assert.equal(state.models[0].unavailableUntil, undefined);
+  assert.equal(state.models[0].unavailableReason, undefined);
+  assert.equal(state.providers.find(p => p.id === "openrouter")?.cooldownCount, undefined);
+});
+
+test("temporary cooldown does not ask for new credentials or mark the worker ready", () => {
+  const model = { id: key, available: false, unavailableReason: "cooldown", disabled: false };
+  const snapshot = {
+    diagnostics: {
+      installed: true, rpcOk: true,
+      runtime: { stateWritable: true, sessionStoreWritable: true },
+      modelReadiness: { ready: false, issues: [] }
+    },
+    models: [model],
+    agents: []
+  } as unknown as MissionControlSnapshot;
+  const readiness = resolveEmployeeWorkReadiness(snapshot, key);
+  assert.equal(readiness.state, "unknown");
+  assert.match(readiness.label, /cooling down/i);
+  assert.match(resolveOpenClawModelReadinessIssue(snapshot, key) ?? "", /cooling down/i);
+  assert.equal(isSelectableModel(model), false);
+  model.disabled = true;
+  assert.equal(resolveEmployeeWorkReadiness(snapshot, key).state, "needs-setup");
+});
+
 test("global ready cannot authorize assignment to a rejected worker", async () => {
   const snapshot = {
     diagnostics: {
@@ -415,4 +448,75 @@ test("a cached offline result is invalid after the first successful hello", () =
   writeModelCatalogCache([]);
   generation = 1;
   assert.equal(readModelCatalogCache(), null);
+});
+
+test("native usage windows remain advisory and private while a model cools down", async () => {
+  const resetAt = 1_900_000_000_000;
+  let cooling = true;
+  setOpenClawAdapterForTesting({
+    async listModels() {
+      return { models: [{ key, tags: [], available: !cooling,
+        ...(cooling ? { unavailableReason: "cooldown", unavailableUntil: resetAt } : {}) }] };
+    },
+    async call() {
+      return { providers: [{ provider: "openrouter", status: "ok", profiles: [], usage: {
+        accountEmail: "private@example.org", plan: "private-plan", authProfileId: "private-id",
+        windows: [
+          { label: "Weekly", usedPercent: 100, resetAt, extra: "private-field" },
+          { label: "Broken", usedPercent: Number.NaN }, { label: "Negative", usedPercent: -1 },
+          { label: "Hourly", usedPercent: 12.5, resetAt: -1 }
+        ]
+      } }] };
+    },
+    async listAgents() { return { agents: [] }; },
+    async getConfig() { return {}; }
+  } as unknown as OpenClawAdapter);
+  const state = await read({ agentId: "worker" });
+  const provider = state.providers.find(p => p.id === "openrouter");
+  assert.deepEqual(provider?.usageWindows, [
+    { label: "Weekly", usedPercent: 100, resetAt }, { label: "Hourly", usedPercent: 12.5 }
+  ]);
+  assert.doesNotMatch(JSON.stringify(state), /private/);
+  assert.equal(provider?.status, "unavailable");
+  assert.equal(state.models[0].availability, "cooldown");
+  assert.equal(state.models[0].unavailableUntil, resetAt);
+  assert.equal(provider?.cooldownCount, 1);
+  assert.equal(provider?.nextCooldownAt, resetAt);
+  cooling = false;
+  const recovered = await read({ agentId: "worker", refresh: true });
+  assert.equal(recovered.models[0].availability, "ready");
+  assert.equal(recovered.models[0].unavailableUntil, undefined);
+  assert.equal(recovered.providers.find(p => p.id === "openrouter")?.cooldownCount, undefined);
+});
+
+test("editing fallbacks preserves a shorthand primary and takes only one defaults snapshot", async () => {
+  const { setModelManagementFallbacks } = await import("@/lib/openclaw/application/model-management-service");
+  let reads = 0;
+  const writes: unknown[] = [];
+  setOpenClawAdapterForTesting({
+    async getConfig() { reads++; return { model: "openai/a", unrelated: true }; },
+    async setConfig(path: string, value: unknown) { writes.push({ path, value }); }
+  } as unknown as OpenClawAdapter);
+  await setModelManagementFallbacks(["openai/a", "other/b", "other/b"]);
+  assert.deepEqual(writes, [{ path: "agents.defaults", value: {
+    unrelated: true, model: { primary: "openai/a", fallbacks: ["other/b"] }
+  } }]);
+  assert.equal(reads, 1);
+});
+
+test("runtime verification requires completion and preserves the run ID without replay", async () => {
+  const { runRuntimeSmokeTurn } = await import("@/lib/openclaw/application/runtime-service");
+  for (const status of ["timeout", "started", "failed", "error", "cancelled", "ok", "completed"]) {
+    let turns = 0;
+    setOpenClawAdapterForTesting({
+      async runAgentTurn() {
+        turns++;
+        return { runId: "test-run", status, summary: "Submitted" };
+      }
+    } as unknown as OpenClawAdapter);
+    const result = await runRuntimeSmokeTurn("worker");
+    assert.equal(turns, 1);
+    assert.equal(result.runId, "test-run");
+    assert.equal(result.status, ["ok", "completed"].includes(status) ? "passed" : "failed");
+  }
 });

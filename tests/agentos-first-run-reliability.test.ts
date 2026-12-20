@@ -153,8 +153,8 @@ test("Models opens provider authorization through its native setup wizard", () =
   assert.match(dialog, /action: "start-auth"/);
   assert.match(route, /method: "openclaw.setup.auth.start"/);
   assert.match(route, /presentDeviceCodes: true/);
-  assert.match(chatRoute, /isOpenClawAgentModelReady/);
-  assert.match(chatRoute, /if \(modelReadinessError && !agentModelReady\)/);
+  assert.match(chatRoute, /findNativeTurnModel\(agentId, activeAgentModelId/);
+  assert.match(chatRoute, /if \(modelReadinessError && !nativeTurnModel\)/);
 });
 
 test("browser ChatGPT auth keeps onboarding focused and callback recovery compact", () => {

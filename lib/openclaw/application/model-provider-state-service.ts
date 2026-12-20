@@ -1,8 +1,5 @@
 import "server-only";
 
-import { readFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
@@ -35,7 +32,6 @@ import {
 } from "@/lib/openclaw/model-provider-registry";
 import { redactSecretText } from "@/lib/security/redaction";
 import type {
-  AddModelsProviderConnectionStatus,
   AddModelsProviderConfigSummary,
   AddModelsProviderId
 } from "@/lib/openclaw/types";
@@ -99,37 +95,6 @@ export type OpenClawExplicitProviderSummary = {
   modelCount: number;
 };
 
-type OpenClawAuthProfilesPayload = {
-  version?: number;
-  profiles?: Record<
-    string,
-    {
-      type?: string;
-      provider?: string;
-      mode?: string;
-      status?: string;
-      expiresAt?: number;
-      token?: string;
-    }
-  >;
-  usageStats?: Record<
-    string,
-    {
-      errorCount?: number;
-      lastUsed?: number;
-    }
-  >;
-};
-
-const openClawConfigPath = path.join(os.homedir(), ".openclaw", "openclaw.json");
-const openClawAuthProfilesPath = path.join(
-  os.homedir(),
-  ".openclaw",
-  "agents",
-  "main",
-  "agent",
-  "auth-profiles.json"
-);
 const gatewayConfigPatchRetryDelaysMs = [750, 1_500, 3_000];
 const maxInlineGatewayConfigRateLimitRetryMs = 3_000;
 const googleGenerativeAiBaseUrl = "https://generativelanguage.googleapis.com/v1beta";
@@ -139,27 +104,14 @@ export const OLLAMA_LOCAL_API_KEY_MARKER = "ollama-local";
 type OpenClawAgentDefaultsConfig = NonNullable<NonNullable<OpenClawConfigPayload["agents"]>["defaults"]>;
 
 export async function readOpenClawConfiguredModelIds() {
-  try {
-    const adapter = getOpenClawAdapter();
-    const [defaults, providers] = await Promise.all([
-      adapter.getConfig<OpenClawAgentDefaultsConfig>("agents.defaults", { timeoutMs: 5_000 }),
-      adapter.getConfig<Record<string, OpenClawProviderModelsEntry>>("models.providers", { timeoutMs: 5_000 })
-    ]);
-
-    if (isRecord(defaults)) {
-      return new Set([
-        ...readConfiguredModelIdsFromDefaults(defaults),
-        ...collectConfiguredProviderModelIds(providers)
-      ]);
-    }
-  } catch {
-    // Local file read remains an offline recovery fallback when Gateway config is unavailable.
-  }
-
-  const config = await readJsonFile<OpenClawConfigPayload>(openClawConfigPath, {});
+  const adapter = getOpenClawAdapter();
+  const [defaults, providers] = await Promise.all([
+    adapter.getConfig<OpenClawAgentDefaultsConfig>("agents.defaults", { timeoutMs: 5_000 }),
+    adapter.getConfig<Record<string, OpenClawProviderModelsEntry>>("models.providers", { timeoutMs: 5_000 })
+  ]);
   return new Set([
-    ...readConfiguredModelIdsFromDefaults(config.agents?.defaults),
-    ...collectConfiguredProviderModelIds(config.models?.providers)
+    ...readConfiguredModelIdsFromDefaults(defaults ?? undefined),
+    ...collectConfiguredProviderModelIds(providers)
   ]);
 }
 
@@ -298,17 +250,15 @@ export async function readOpenClawConfiguredProviderCredentialIds(): Promise<Add
   try {
     const adapter = getOpenClawAdapter();
     const providers = Object.keys(modelProviderCredentialRegistry) as AddModelsProviderId[];
-    const configured = await Promise.all(providers.map(async (provider) => {
-      const target = getModelProviderCredentialTarget(provider);
-      if (!target) {
-        return null;
-      }
-
-      const value = await adapter.getConfig<unknown>(target.configPath, { timeoutMs: 5_000 });
-      return isConfiguredCredentialValue(value) ? provider : null;
-    }));
-
-    return configured.filter((provider): provider is AddModelsProviderId => Boolean(provider));
+    const vars = await adapter.getConfig<Record<string, unknown>>("env.vars", {
+      timeoutMs: 5_000,
+      allowCliFallback: false
+    });
+    if (!isRecord(vars)) return [];
+    return providers.filter((provider) => {
+      const path = getModelProviderCredentialTarget(provider)?.configPath;
+      return path?.startsWith("env.vars.") && isConfiguredCredentialValue(vars[path.slice("env.vars.".length)]);
+    });
   } catch {
     return [];
   }
@@ -339,66 +289,6 @@ export async function readOpenClawCodexPluginSetupState(): Promise<OpenClawCodex
 
 export async function readOpenClawCodexPluginReady(): Promise<boolean> {
   return (await readOpenClawCodexPluginSetupState()).ready;
-}
-
-export async function buildOpenClawFileBasedProviderConnectionStatus(
-  provider: AddModelsProviderId,
-  configuredModelIds: Set<string>
-): Promise<AddModelsProviderConnectionStatus> {
-  const [config, authProfiles] = await Promise.all([
-    readJsonFile<OpenClawConfigPayload>(openClawConfigPath, {}),
-    readJsonFile<OpenClawAuthProfilesPayload>(openClawAuthProfilesPath, {
-      version: 1
-    })
-  ]);
-  const descriptor = getModelProviderDescriptor(provider);
-  const configuredCount = [...configuredModelIds].filter(
-    (modelId) => modelMatchesProvider(provider, modelId)
-  ).length;
-  const providerAuthEntries: Array<{
-    profileId: string;
-    provider?: string;
-    type?: string;
-    mode?: string;
-    status?: string;
-    expiresAt?: number;
-  }> = [
-    ...Object.entries(config.auth?.profiles ?? {}).map(([profileId, entry]) => ({ profileId, ...entry })),
-    ...Object.entries(authProfiles.profiles ?? {}).map(([profileId, entry]) => ({ profileId, ...entry }))
-  ]
-    .filter((entry) => providerAuthEntryMatchesAddModelsProvider(entry, provider))
-    .filter(isUsableFileAuthEntry);
-  const providerAuthCount = providerAuthEntries.length;
-  const customEndpoint = provider === "openai" ? readOpenAiBaseUrl(config) : null;
-  const hasOpenAiApiKey = provider === "openai" ? Boolean(readOpenAiApiKey(config)) : false;
-  const hasOpenAiOAuthProfile = provider === "openai" && providerAuthEntries.some((entry) =>
-    entry.mode?.toLowerCase() === "oauth" || entry.type?.toLowerCase() === "oauth"
-  );
-  const connected = providerAuthCount > 0 ||
-    (provider === "openai" && hasOpenAiApiKey);
-
-  return {
-    provider,
-    authMethod: hasOpenAiOAuthProfile ? "chatgpt-oauth" : hasOpenAiApiKey ? "api-key" : null,
-    availableAuthMethods: descriptor.authMethods ? [...descriptor.authMethods] : undefined,
-    connected,
-    canConnect: true,
-    needsTerminal: descriptor.connectKind === "oauth",
-    source: "legacy-file",
-    degraded: true,
-    stale: true,
-    recovery: connected
-      ? "Reconnect this provider through Gateway-backed OpenClaw auth so AgentOS can verify live readiness."
-      : `Connect ${descriptor.shortLabel} through OpenClaw Gateway before using these configured models.`,
-    detail:
-      connected
-        ? `${configuredCount} configured model${configuredCount === 1 ? "" : "s"} in AgentOS.${customEndpoint ? ` Custom endpoint: ${customEndpoint}.` : ""}`
-        : configuredCount > 0
-          ? `${configuredCount} configured model${configuredCount === 1 ? "" : "s"} are already saved in AgentOS. Connect ${descriptor.shortLabel} to use them.${customEndpoint ? ` Custom endpoint: ${customEndpoint}.` : ""}`
-          : customEndpoint
-            ? `Custom endpoint: ${customEndpoint}. Connect ${descriptor.shortLabel} to use it.`
-            : descriptor.helperText
-  };
 }
 
 export async function persistOpenClawOpenAiProviderConfig(
@@ -1757,45 +1647,8 @@ export function applyProviderEndpointConfig(
   config.models.providers.openai = nextProviderConfig;
 }
 
-export function readOpenAiBaseUrl(config: OpenClawConfigPayload) {
-  const rawBaseUrl = config.models?.providers?.openai?.baseUrl ?? config.models?.providers?.openai?.baseURL;
-  const trimmed = typeof rawBaseUrl === "string" ? rawBaseUrl.trim() : "";
-
-  if (!trimmed) {
-    return null;
-  }
-
-  try {
-    const url = new URL(trimmed);
-    return `${url.origin}${url.pathname.replace(/\/$/, "")}`;
-  } catch {
-    return trimmed;
-  }
-}
-
-function readOpenAiApiKey(config: OpenClawConfigPayload) {
-  const rawApiKey = config.models?.providers?.openai?.apiKey;
-
-  return typeof rawApiKey === "string" && rawApiKey.trim() ? rawApiKey.trim() : null;
-}
-
-async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
-  try {
-    const raw = await readFile(filePath, "utf8");
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
 function readErrorMessage(error: unknown) {
   return redactSecretText(error instanceof Error ? error.message : String(error || "Unknown Gateway error."));
-}
-
-function modelMatchesProvider(provider: AddModelsProviderId, modelId: string) {
-  const modelProvider = modelId.split("/")[0] ?? "";
-
-  return modelProvider === provider && isAddModelsProviderId(modelProvider);
 }
 
 function providerAuthEntryMatchesAddModelsProvider(
@@ -1816,17 +1669,6 @@ function providerAuthEntryMatchesAddModelsProvider(
   }
 
   return true;
-}
-
-function isUsableFileAuthEntry(
-  entry: { status?: string; expiresAt?: number }
-) {
-  const status = entry.status?.trim().toLowerCase();
-  if (status && ["expired", "missing", "invalid", "error", "disabled", "revoked"].includes(status)) {
-    return false;
-  }
-
-  return !(typeof entry.expiresAt === "number" && entry.expiresAt > 0 && entry.expiresAt <= Date.now());
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -727,7 +727,11 @@ export function normalizeModelStatusPayload(authPayload: unknown, modelsPayload:
         const rawEffectiveKind = readAuthKind(entry.effective) ??
           readAuthKind(entry) ??
           readNonEmptyString(entry.kind)?.toLowerCase();
-        const effectiveKind = resolveNormalizedAuthKind({
+        // The Gateway reports env/config credentials separately from saved profiles.
+        // Preserve the method only, without creating a profile or copying the environment name.
+        const hasNativeApiKey = isObjectRecord(entry.apiKey) &&
+          (entry.apiKey.source === "env" || entry.apiKey.source === "config");
+        const effectiveKind = hasNativeApiKey && !profileSummary.usableOauthCount ? "api-key" : resolveNormalizedAuthKind({
           provider: readNonEmptyString(entry.provider),
           profileSummary,
           rawEffectiveKind,

@@ -36,14 +36,48 @@ recovery. They do not certify other versions or imply a successful live handshak
   setup may also use CLI device listing and targeted approval. A failed device
   approval never triggers a token reset.
 - **Smoke tests.** [Model preflight](../lib/openclaw/application/model-auth-service.ts)
-  reads native profile state. OpenClaw selects the credential and executes the
-  turn. An unrelated cooldown cannot override a confirmed healthy effective profile.
+  uses scoped catalog evidence. OpenClaw selects the credential and executes the
+  turn. Admission and wait timeouts cannot certify a successful turn.
 
 The [CI boundary checks](../tests/openclaw-boundary-safety.test.ts) flag source
 files combining known store paths with filesystem mutations. They are a static
 guard, not a data-flow proof. Exceptions cover the fenced SDK host, migration
 snapshots, explicit reset and rollback restore. Changes to these paths require
 separate lifecycle and data-preservation review.
+
+## Phase 9 model and account boundaries
+
+The pinned Gateway exposes `models.authOrderSet` with operator admin scope.
+The previous registry listed only historical spellings. Prefer the native method,
+use legacy spellings only when advertised and never change priority during discovery.
+AgentOS reports saved credential presence separately from verified runtime access.
+Use the Gateway's provider API key metadata without copying environment names or
+inventing profiles. Keep partial Codex CLI recovery limited to older responses
+without the prepared provider catalog and only when fallback is allowed.
+
+The provider route used the local main agent's files as fallback evidence and
+could discard other agents' failed smoke tests while reading status. Keep account
+reads scoped to the requested agent, obtain configuration through the active
+Gateway and preserve smoke history. Missing authentication evidence must remain
+unknown. Explicit Gateway denials take precedence over stored key indicators.
+For session display, keep native provider prefixes on nested model IDs and
+reject stale, ambiguous or cross-agent observations.
+
+### Usage, cooldown and recovery
+
+OpenClaw owns credential rotation, cooldown deadlines, retries and fallback
+execution (A). AgentOS projects the selected agent's `models.list` availability,
+`models.authStatus` usage windows and configured fallback order (C). A usage
+window can refer to just one account. Never infer a provider outage, a working
+credential or a retry deadline from a percentage. Limit the projection to
+authorized operators and omit billing, account identity and free-form summaries.
+
+A temporary cooldown previously blocked the turn before OpenClaw could apply
+its own policy. A scoped configured route on cooldown can now reach native
+admission once. It stays unavailable for new assignments. Preserve hard
+denials, profile binding, explicit empty fallback lists and strict session
+overrides. Never switch the default, replay work or declare success just because
+a deadline elapsed. Refresh through the existing Gateway reads.
 
 ## Reading the matrix
 

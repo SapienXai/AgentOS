@@ -15,7 +15,8 @@ import {
 import { extractDirectAgentRenameName } from "@/lib/openclaw/chat-actions";
 import { directChatAttachmentBytes, directChatAttachmentCount, directChatAttachmentTypes } from "@/lib/openclaw/chat-attachments";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
-import { isOpenClawAgentModelReady, readKnownAgentChatModelIssue } from "@/lib/openclaw/application/model-provider-state-service";
+import { findNativeTurnModel } from "@/lib/openclaw/application/model-auth-service";
+import { readKnownAgentChatModelIssue } from "@/lib/openclaw/application/model-provider-state-service";
 import { refreshWorkspaceManagerPolicy } from "@/lib/openclaw/application/workspace-manager-policy-service";
 import { inspectWorkspaceDeliverable, readWorkspaceDeliverable } from "@/lib/openclaw/application/workspace-file-service";
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
@@ -461,14 +462,14 @@ export async function POST(
         if (!activeAgentModelId || isOpenAiBackedModel(activeAgentModelId)) {
           const readiness = await getMissionControlSnapshot({ includeHidden: true });
           const modelReadinessError = resolveOpenClawModelReadinessIssue(readiness, activeAgentModelId);
-          const agentModelReady = modelReadinessError && activeAgentModelId
-            ? await isOpenClawAgentModelReady({ agentId, modelId: activeAgentModelId })
+          const nativeTurnModel = modelReadinessError && activeAgentModelId
+            ? await findNativeTurnModel(agentId, activeAgentModelId, { ...authorization.commandOptions, signal: request.signal })
             : false;
-          if (modelReadinessError && !agentModelReady) {
+          if (modelReadinessError && !nativeTurnModel) {
             await send({
               type: "done",
               ok: false,
-              message: `${modelReadinessError} Connect a provider and choose a default model before starting a chat.`
+              message: `${modelReadinessError} Refresh Models to check availability.`
             });
             return;
           }
@@ -869,8 +870,7 @@ function recoverSilentOpenAiChatFailure(response: MissionResponse, modelId?: str
 
   const message = [
     "OpenClaw reported the OpenAI chat stream failed before assistant text was available, but did not expose the provider error.",
-    "Reconnect the OpenAI provider, then retry this message.",
-    "If it repeats after reconnecting, inspect `openclaw logs --follow`."
+    "Check the conversation for a completed response before retrying. Refresh Models to check account and model availability."
   ].join(" ");
 
   return {

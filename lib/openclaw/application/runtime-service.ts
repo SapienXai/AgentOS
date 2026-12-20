@@ -1,7 +1,8 @@
 import "server-only";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
-import { checkOpenAiRuntimeAuth } from "@/lib/openclaw/application/model-auth-service";
+import { redactSecretText } from "@/lib/security/redaction";
+import { findNativeTurnModel } from "@/lib/openclaw/application/model-auth-service";
 import { stringifyCommandFailure } from "@/lib/openclaw/command-failure";
 import {
   clearMissionControlRuntimeHistoryCache,
@@ -53,8 +54,8 @@ function resolveRuntimeSmokeTestAgentId(
   snapshot: MissionControlSnapshot,
   preferredAgentId?: string | null
 ) {
-  if (preferredAgentId && snapshot.agents.some((agent) => agent.id === preferredAgentId)) {
-    return preferredAgentId;
+  if (preferredAgentId) {
+    return snapshot.agents.some((agent) => agent.id === preferredAgentId) ? preferredAgentId : null;
   }
 
   return snapshot.agents.find((agent) => agent.isDefault)?.id || snapshot.agents[0]?.id || null;
@@ -110,7 +111,10 @@ export async function ensureOpenClawRuntimeSmokeTest(options: {
     smokeAgent?.modelId === "unassigned" ? null : smokeAgent?.modelId
   );
 
-  if (modelReadinessError) {
+  const nativeTurnModel = modelReadinessError && agentId && smokeAgent?.modelId && smokeAgent.modelId !== "unassigned"
+    ? await findNativeTurnModel(agentId, smokeAgent.modelId)
+    : undefined;
+  if (modelReadinessError && !nativeTurnModel) {
     return {
       status: "not-run",
       checkedAt: new Date().toISOString(),
@@ -141,12 +145,15 @@ export async function ensureOpenClawRuntimeSmokeTest(options: {
 
   await assertOpenClawRuntimeStateAccess(agentId, smokeAgent?.agentDir);
 
-  try {
-    await checkOpenAiRuntimeAuth({
-      agentId,
-      modelId: smokeAgent?.modelId
-    });
+  const result = await runRuntimeSmokeTurn(agentId);
+  await persistRuntimeSmokeTest(result);
+  invalidateRuntimeSnapshotCache();
+  return result;
+}
 
+export async function runRuntimeSmokeTurn(agentId: string): Promise<OpenClawRuntimeSmokeTest> {
+  let runId: string | null = null;
+  try {
     const payload = await getOpenClawAdapter().runAgentTurn(
       {
         agentId,
@@ -154,42 +161,40 @@ export async function ensureOpenClawRuntimeSmokeTest(options: {
         thinking: "off",
         timeoutSeconds: 45
       },
-      { timeoutMs: 50000 }
+      { timeoutMs: 50_000, allowCliFallback: false }
     );
-    const result: OpenClawRuntimeSmokeTest = {
+    runId = payload.runId ?? null;
+    const status = payload.status?.trim().toLowerCase();
+    const reply = extractMissionCommandPayloads(payload)[0]?.text?.trim();
+    // Older Gateways may return a final response without an explicit status.
+    const completed = status ? ["ok", "success", "succeeded", "complete", "completed"].includes(status) : Boolean(reply);
+    if (!completed) {
+      const detail = status === "failed" || status === "error" ? payload.summary : null;
+      throw new Error(detail || `OpenClaw did not confirm runtime completion (${status || "unknown"}). Check run history before retrying.`);
+    }
+    return {
       status: "passed",
       checkedAt: new Date().toISOString(),
       agentId,
-      runId: payload.runId ?? null,
-      summary:
-        payload.summary ||
-        extractMissionCommandPayloads(payload)[0]?.text ||
-        "AgentOS verified a real OpenClaw turn.",
+      runId,
+      summary: redactSecretText(payload.summary || reply || "OpenClaw confirmed the runtime turn."),
       error: null
     };
-
-    await persistRuntimeSmokeTest(result);
-    invalidateRuntimeSnapshotCache();
-    return result;
   } catch (error) {
     const rawError = stringifyCommandFailure(error) || "OpenClaw runtime smoke test failed.";
     const errorMessage = isOpenAiAuthFailure(rawError)
       ? resolveOpenAiAuthRecoveryMessage(
           buildOpenAiAuthLoginCommand(await resolveOpenClawBin().catch(() => "openclaw"))
         )
-      : rawError;
-    const result: OpenClawRuntimeSmokeTest = {
+      : redactSecretText(rawError);
+    return {
       status: "failed",
       checkedAt: new Date().toISOString(),
       agentId,
-      runId: null,
+      runId,
       summary: null,
       error: errorMessage
     };
-
-    await persistRuntimeSmokeTest(result);
-    invalidateRuntimeSnapshotCache();
-    return result;
   }
 }
 

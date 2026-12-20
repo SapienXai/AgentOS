@@ -1,4 +1,4 @@
-import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
+import { isModelCoolingDown, isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import type { MissionControlSnapshot } from "@/lib/openclaw/types";
 import { redactSecretText } from "@/lib/security/redaction";
 
@@ -56,6 +56,10 @@ export function resolveEmployeeWorkReadiness(snapshot: MissionControlSnapshot, m
   if (resolveOpenClawSystemReadinessIssue(snapshot)) return { state: "needs-setup", label: "Runtime setup needs attention" } as const;
   const modelIssue = resolveOpenClawModelReadinessIssue(snapshot, modelId === "unassigned" ? null : modelId);
   if (!modelIssue) return { state: "ready", label: "Ready for a task" } as const;
+  const model = modelId && findSnapshotModel(snapshot, modelId.trim());
+  if (model && isModelCoolingDown(model)) {
+    return { state: "unknown", label: "Model cooling down. OpenClaw will check availability on start." } as const;
+  }
   if (modelId?.includes("@")) return { state: "unknown", label: "Model access will be checked on start" } as const;
   return { state: "needs-setup", label: "Connect a model" } as const;
 }
@@ -265,6 +269,7 @@ export function resolveOpenClawModelReadinessIssue(
     const model = findSnapshotModel(snapshot, requestedModel);
 
     if (model) {
+      if (isModelCoolingDown(model)) return `OpenClaw model ${requestedModel} is cooling down.`;
       return isSnapshotModelRecordUsable(model)
         ? null
         : `OpenClaw model setup is incomplete. Requested model ${requestedModel} is not ready.`;

@@ -415,30 +415,56 @@ function ModelRow({ model, selected, onSelect, defaultModel, fallbackPosition }:
   return <button type="button" onClick={onSelect} aria-pressed={selected} className={cn("flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-muted/45 sm:px-4", selected && "bg-primary/10")}><ProviderLogo provider={modelLogoProvider(model.id, model.provider)} fallback className="size-9 rounded-lg" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-foreground">{model.name}</span><span className="mt-0.5 block truncate text-xs text-muted-foreground">{model.providerName}{role !== modelAvailabilityLabel(model.availability) && model.availability !== "ready" ? ` · ${modelAvailabilityLabel(model.availability)}` : ""}</span></span><span className="hidden text-xs text-muted-foreground md:block">{model.contextWindow ? `${Math.round(model.contextWindow / 1000)}k context` : "Context —"}</span><StatusBadge label={role} tone={role === "Default" ? "info" : role.startsWith("Fallback") ? "purple" : modelStatusTone(model.availability)} dot={false} /><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" /></button>;
 }
 
+function ModelDeadline({ timestamp }: { timestamp: number }) {
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return null;
+  return <time dateTime={date.toISOString()}>{date.toLocaleString(undefined, {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
+  })}</time>;
+}
+
 function ProviderCard({ provider, canManageSecrets, onManage, onBrowse }: {
   onBrowse: () => void;
   provider: ModelManagementProvider;
   canManageSecrets: boolean;
   onManage: (trigger: HTMLElement) => void;
 }) {
-  const tone = provider.status === "connected" ? "success" : provider.status === "needs-attention" ? "warning" : provider.status === "unavailable" ? "danger" : "muted";
-  const status = provider.status === "connected" ? "Connected" : provider.status === "needs-attention" ? "Needs attention" : provider.status === "not-connected" ? "Not connected" : provider.status === "unavailable" ? "Unavailable" : "Status unknown";
+  const cooling = provider.status === "unavailable" && provider.cooldownCount === provider.modelCount && provider.modelCount > 0;
+  const tone = cooling ? "warning" : provider.status === "connected" ? "success" : provider.status === "needs-attention" ? "warning" : provider.status === "unavailable" ? "danger" : "muted";
+  const status = cooling ? "Cooling down" : provider.status === "connected" ? "Connected" : provider.status === "needs-attention" ? "Needs attention" : provider.status === "not-connected" ? "Not connected" : provider.status === "unavailable" ? "Unavailable" : "Status unknown";
   const canConnect = provider.authMethods.length > 0 || provider.prepareOptions.length > 0;
   const accountNotice = provider.status !== "connected" && provider.profiles.some((profile) => profile.reasonCode === "setup_inactive")
     ? "Sign-in saved. Activation pending."
     : provider.status === "needs-attention" && provider.profiles.some((profile) => profile.reasonCode === "refresh_failed")
       ? "The saved session could not refresh." : null;
-  const action = provider.customConnection ? "Manage" : provider.status === "connected" ? "Manage" : provider.status === "needs-attention" || provider.profiles.length ? "Reconnect" : "Connect";
+  const action = cooling || provider.customConnection ? "Manage" : provider.status === "connected" ? "Manage" : provider.status === "needs-attention" || provider.profiles.length ? "Reconnect" : "Connect";
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-background p-3.5">
       <div className="flex min-w-0 items-start gap-3">
         <ProviderLogo provider={provider.id} fallback className="size-11 rounded-xl" />
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-semibold">{provider.name}</h3>
-          <p className="mt-1 text-xs text-muted-foreground">{provider.availableModelCount} ready models</p>
+          <p className="mt-1 text-xs text-muted-foreground">{provider.availableModelCount} ready {provider.availableModelCount === 1 ? "model" : "models"}</p>
         </div>
         <StatusBadge label={status} tone={tone} />
       </div>
+      {provider.cooldownCount ? (
+        <p className="text-xs leading-5 text-muted-foreground">
+          {provider.cooldownCount} {provider.cooldownCount === 1 ? "model" : "models"} paused.
+          {provider.nextCooldownAt ? <> Earliest retry <ModelDeadline timestamp={provider.nextCooldownAt} />.</> : null}
+          {" "}Refresh to check availability.
+        </p>
+      ) : null}
+      {provider.usageWindows?.length ? (
+        <ul aria-label="Reported usage" className="space-y-2 border-t border-border pt-3 text-xs">
+          {provider.usageWindows.map((window, index) => (
+            <li key={index} className="min-w-0 break-words leading-5">
+              <span className="font-medium">{window.label} · {window.usedPercent.toLocaleString()}% used</span>
+              {window.resetAt ? <span className="block text-muted-foreground">Resets <ModelDeadline timestamp={window.resetAt} /></span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {accountNotice ? <p className="text-xs text-muted-foreground">{accountNotice}</p> : null}
       <div className="flex flex-wrap gap-2">
       {provider.availableModelCount > 0 && <Button size="sm" className="min-h-10" onClick={onBrowse}>View models</Button>}
@@ -490,6 +516,7 @@ function ModelInspector({ model, defaultModel, fallbackPosition, onClose, onReco
       {model.unavailableReason ? (
         <div className="rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-xs leading-5 text-amber-800 dark:text-amber-200">
           <CircleHelp className="mr-1 inline h-3.5 w-3.5" />{humanizeUnavailableReason(model.unavailableReason)}
+          {model.availability === "cooldown" && model.unavailableUntil ? <> Retry after <ModelDeadline timestamp={model.unavailableUntil} />.</> : null}
         </div>
       ) : null}
       <details className="rounded-xl border border-border bg-muted/20 p-3">
@@ -559,5 +586,5 @@ function modelAvailabilityLabel(availability: ModelManagementSnapshot["models"][
 function modelLabel(id: string | null, models: Array<{ id: string; name: string }>) { return id ? models.find((model) => model.id.toLowerCase() === id.toLowerCase())?.name || humanizeModelId(id) : "Not configured"; }
 function providerLabel(id: string | null, models: Array<{ id: string; providerName: string }>) { return id ? models.find((model) => model.id.toLowerCase() === id.toLowerCase())?.providerName || formatModelProviderLabel(id.split("/", 1)[0] || "unknown") : "No provider"; }
 function moveItem<T>(items: T[], from: number, to: number) { if (to < 0 || to >= items.length) return items; const next = [...items]; const [item] = next.splice(from, 1); if (item !== undefined) next.splice(to, 0, item); return next; }
-function humanizeUnavailableReason(reason: string) { if (reason === "missing-auth") return "This provider needs a connection before the model can be used."; if (reason === "auth-failed") return "This provider connection needs attention."; if (reason === "cooldown") return "OpenClaw has temporarily paused this model. Try again shortly."; return "OpenClaw reported that this model is unavailable."; }
+function humanizeUnavailableReason(reason: string) { if (reason === "missing-auth") return "This provider needs a connection before the model can be used."; if (reason === "auth-failed") return "This provider connection needs attention."; if (reason === "cooldown") return "OpenClaw paused this model. Refresh to check availability."; return "OpenClaw reported that this model is unavailable."; }
 function humanizeModelId(id: string) { return (id.split("/").at(-1) || id).replace(/[-_]+/g, " ").replace(/\b\w/g, (character) => character.toUpperCase()); }

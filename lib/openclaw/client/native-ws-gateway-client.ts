@@ -308,7 +308,18 @@ export function clearOpenClawGatewayFallbackDiagnosticsForTesting() {
   clearCachedStatusUpdateRegistry();
 }
 
-function shouldRecoverPartialModelAuthStatusWithCli(status: ModelsStatusPayload) {
+function shouldRecoverPartialModelAuthStatusWithCli(
+  status: ModelsStatusPayload,
+  authPayload: unknown,
+  options: OpenClawCommandOptions
+) {
+  // Current Gateways return their prepared provider catalog alongside auth facts.
+  // A missing route in that response is not a reason to consult a different runtime.
+  if (options.allowCliFallback === false || status.auth?.missingProvidersInUse?.includes("openai") ||
+      (isObjectRecord(authPayload) && Array.isArray(authPayload.providers) && Array.isArray(authPayload.providerCapabilities))) {
+    return false;
+  }
+
   const allowed = status.allowed ?? [];
   const hasOpenAiRoute = allowed.some((modelId) => /^openai\//i.test(modelId));
 
@@ -831,12 +842,13 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
     clearGatewayFallbackDiagnostic("models.list");
     this.clearNativeFailure("models.authStatus");
     this.clearNativeFailure("models.list");
+    const authPayload = authResult.status === "fulfilled" ? authResult.value : null;
     const status = normalizeModelStatusPayload(
-      authResult.status === "fulfilled" ? authResult.value : null,
+      authPayload,
       modelsResult.status === "fulfilled" ? modelsResult.value : null
     );
 
-    if (shouldRecoverPartialModelAuthStatusWithCli(status)) {
+    if (shouldRecoverPartialModelAuthStatusWithCli(status, authPayload, options)) {
       this.recordGatewayFallback(
         "models.authStatus",
         new OpenClawGatewayClientError(
@@ -902,7 +914,7 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
       status.agentDir = readNonEmptyString(authPayload.agentDir) ?? status.agentDir;
     }
 
-    if (shouldRecoverPartialModelAuthStatusWithCli(status)) {
+    if (shouldRecoverPartialModelAuthStatusWithCli(status, authPayload, options)) {
       this.recordGatewayFallback(
         "models.authStatus",
         new OpenClawGatewayClientError(
@@ -923,19 +935,12 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
   }
 
   setModelAuthOrder(input: OpenClawModelAuthOrderSetInput, options: OpenClawCommandOptions = {}) {
-    return this.retryAfterGatewayConfigConflict(
+    return this.gatewayFirstCompatible(
+      "modelAuthOrder",
+      { provider: input.provider, agentId: input.agentId, profileIds: input.profileIds },
       options,
-      () => this.gatewayFirstCompatible(
-        "modelAuthOrder",
-        {
-          provider: input.provider,
-          agentId: input.agentId,
-          profileIds: input.profileIds
-        },
-        options,
-        commandResultFromGatewayPayload,
-        () => this.fallback.setModelAuthOrder(input, options)
-      )
+      commandResultFromGatewayPayload,
+      () => this.fallback.setModelAuthOrder(input, options)
     );
   }
 
@@ -2301,8 +2306,9 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
     }
 
     const idempotencyKey = resolveAgentTurnIdempotencyKey(input);
+    let payload: MissionCommandPayload;
     try {
-      const payload = await this.retryAfterGatewayConfigConflict(
+      payload = await this.retryAfterGatewayConfigConflict(
         options,
         () => this.runAgentTurnNative(input, idempotencyKey, options)
       );
@@ -2310,15 +2316,6 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
       clearGatewayFallbackDiagnostic("sessions.send");
       this.clearNativeFailure("chat.send");
       this.clearNativeFailure("sessions.send");
-      if (!shouldWaitForNativeAgentTurn(input, payload)) {
-        return payload;
-      }
-
-      const waitedPayload = await this.retryAfterGatewayConfigConflict(
-        options,
-        () => this.waitForAgentTurnNative(input, payload, options)
-      );
-      return mergeAgentTurnCompletion(payload, waitedPayload);
     } catch (error) {
       this.options.onNativeFailure?.(error, "chat.send");
       const method = error instanceof NativeGatewayRequestError ? error.method : "chat.send";
@@ -2332,6 +2329,14 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
       this.recordGatewayFallback("chat.send", error);
       return this.fallback.runAgentTurn(input, options);
     }
+
+    // After admission a failed wait must never start a second turn via CLI.
+    if (!shouldWaitForNativeAgentTurn(input, payload)) return payload;
+    const waitedPayload = await this.retryAfterGatewayConfigConflict(
+      options,
+      () => this.waitForAgentTurnNative(input, payload, options)
+    );
+    return mergeAgentTurnCompletion(payload, waitedPayload);
   }
 
   abortAgentTurn(input: OpenClawAbortTurnInput, options: OpenClawCommandOptions = {}) {
@@ -2538,6 +2543,7 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
       return mergeAgentTurnCompletion(dispatchPayload, completion);
     } catch (error) {
       this.options.onNativeFailure?.(error, "streamAgentTurn");
+      if (dispatchConfirmed) throw error;
       const method = error instanceof NativeGatewayRequestError ? error.method : "streamAgentTurn";
       if (!shouldUseCliFallback(error, method, {
         safety: "mutation",
@@ -3266,7 +3272,12 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
     try {
       const hello = await this.probeNativeHandshake(options);
       const advertisedMethods = readAdvertisedGatewayMethods(hello);
-      if (advertisedMethods.length > 0) {
+      if (operationId === "modelAuthOrder") {
+        // Older spellings are only valid when explicitly advertised by this Gateway.
+        methods = advertisedMethods.length
+          ? methods.filter((method) => advertisedMethods.includes(method))
+          : methods.slice(0, 1);
+      } else if (advertisedMethods.length > 0) {
         methods = [
           ...methods.filter((method) => advertisedMethods.includes(method)),
           ...methods.filter((method) => !advertisedMethods.includes(method))
@@ -3274,7 +3285,7 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
       }
     } catch (error) {
       this.options.onNativeFailure?.(error, operationId);
-      if (!shouldUseCliFallback(error, operationId, { safety: "read" })) {
+      if (operation.fallbackAllowed === false || !shouldUseCliFallback(error, operationId, { safety: "read" })) {
         throw this.cliFallbackDisabledError(operationId, error);
       }
       this.recordGatewayFallback(operationId, error);

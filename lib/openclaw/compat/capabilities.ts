@@ -97,12 +97,12 @@ const capabilityDefinitions: CapabilityDefinition[] = [
   {
     id: "models",
     label: "Models",
-    methods: ["models.list", "models.authStatus", "models.authLogout", "models.probe", "models.scan", "models.authOrder.set", "models.auth.order.set"]
+    methods: ["models.list", "models.authStatus", "models.authLogout", "models.probe", "models.scan", "models.authOrderSet", "models.authOrder.set", "models.auth.order.set"]
   },
   {
     id: "authProfiles",
     label: "Auth profiles",
-    methods: ["models.authStatus", "models.authLogout", "models.authOrder.set", "models.auth.order.set"]
+    methods: ["models.authStatus", "models.authLogout", "models.authOrderSet", "models.authOrder.set", "models.auth.order.set"]
   },
   {
     id: "usage",

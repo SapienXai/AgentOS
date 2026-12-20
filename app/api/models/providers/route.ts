@@ -18,11 +18,6 @@ import {
 } from "@/lib/openclaw/model-auth-errors";
 import { connectOpenClawChatGptProvider } from "@/lib/openclaw/application/chatgpt-provider-auth-service";
 import {
-  clearOpenAiAuthRuntimeSmokeFailures,
-  getLatestOpenAiAuthRuntimeSmokeFailure,
-  readMissionControlSettings
-} from "@/lib/openclaw/domains/control-plane-settings";
-import {
   buildModelStatusConnectionStatus,
   normalizeOpenAiModelId
 } from "@/lib/openclaw/domains/model-provider-connection";
@@ -34,7 +29,6 @@ import { readLocalOllamaModels } from "@/lib/openclaw/application/local-model-pr
 import {
   addOpenClawModelsToConfig,
   addOpenClawExplicitProviderModelsToConfig,
-  buildOpenClawFileBasedProviderConnectionStatus,
   ensureOpenClawOllamaLocalCredential,
   readOpenClawExplicitProviderConfig,
   persistOpenClawExplicitProviderConfig,
@@ -45,7 +39,6 @@ import {
   readOpenClawConfiguredModelIds,
   readOpenClawExplicitProviderSummaries,
   readOpenClawProviderModelStatus,
-  readOpenClawProviderCredentialConfigured,
   replaceOpenClawProviderCredential,
   updateOpenClawProviderSettings,
   setOpenClawDefaultModel
@@ -498,11 +491,11 @@ async function handleProviderAction(
       });
     } catch (error) {
       authRefreshError = error;
-      statusContext = await readProviderConnectionContext(input.provider).catch(() => ({
+      statusContext = {
         connection: buildUnknownProviderConnectionStatus(input.provider, error),
         configuredModelIds: new Set<string>(),
         ollamaState: null
-      }));
+      };
     }
 
     const providerConfig = await readOpenClawProviderConfigSummary(input.provider);
@@ -1830,13 +1823,8 @@ async function readProviderConnectionContext(
     };
   }
 
-  const fileBasedStatus = await buildOpenClawFileBasedProviderConnectionStatus(provider, configuredModelIds);
-
   return {
-    connection: await applyProviderRuntimeFailure(
-      provider,
-      await resolveProviderConnectionStatus(provider, modelStatus, configuredModelIds, fileBasedStatus)
-    ),
+    connection: await resolveProviderConnectionStatus(provider, modelStatus, configuredModelIds),
     configuredModelIds,
     ollamaState: null
   };
@@ -1877,82 +1865,17 @@ async function buildExplicitProviderConnectionStatus(
 async function resolveProviderConnectionStatus(
   provider: AddModelsProviderId,
   modelStatus: ModelsStatusPayload | null,
-  configuredModelIds: Set<string>,
-  fileBasedStatus: AddModelsProviderConnectionStatus
+  configuredModelIds: Set<string>
 ) {
-  const openAiGatewayConfig = provider === "openai"
-    ? await readOpenClawOpenAiProviderConfig()
-    : null;
-  const modelStatusConnection = buildModelStatusConnectionStatus(provider, modelStatus, configuredModelIds);
-  const customOpenAiConnection = provider === "openai"
-    ? buildCustomOpenAiEndpointConnectionStatus(openAiGatewayConfig, configuredModelIds)
-    : null;
-
-  if (modelStatusConnection?.connected) {
-    return modelStatusConnection;
-  }
-
-  if (customOpenAiConnection?.connected) {
-    return customOpenAiConnection;
-  }
-
-  const credentialConfigured = await readOpenClawProviderCredentialConfigured(provider);
-
-  if (credentialConfigured) {
-    const authMethods = getModelProviderDescriptor(provider).authMethods;
-
-    return {
-      provider,
-      connected: true,
-      verification: "credential-stored" as const,
-      canConnect: true,
-      needsTerminal: false,
-      source: "openclaw-config" as const,
-      authMethod: "api-key" as const,
-      availableAuthMethods: authMethods ? [...authMethods] : undefined,
-      degraded: false,
-      stale: false,
-      recovery: null,
-      detail: "Credential stored in OpenClaw Gateway configuration."
-    };
-  }
-
-  return modelStatusConnection ?? customOpenAiConnection ?? fileBasedStatus;
-}
-
-async function applyProviderRuntimeFailure(
-  provider: AddModelsProviderId,
-  connection: AddModelsProviderConnectionStatus
-) {
-  if (provider !== "openai") {
+  const connection = buildModelStatusConnectionStatus(provider, modelStatus, configuredModelIds);
+  if (connection?.connected || (connection && modelStatus?.auth?.missingProvidersInUse?.includes(provider))) {
     return connection;
   }
-
-  if (connection.connected) {
-    if (await clearOpenAiAuthRuntimeSmokeFailures()) {
-      clearModelProviderCaches();
-    }
-
-    return connection;
+  if (provider === "openai") {
+    const custom = buildCustomOpenAiEndpointConnectionStatus(await readOpenClawOpenAiProviderConfig(), configuredModelIds);
+    if (custom?.connected) return custom;
   }
-
-  const settings = await readMissionControlSettings().catch(() => ({}));
-  const authFailure = getLatestOpenAiAuthRuntimeSmokeFailure(settings);
-
-  if (!authFailure) {
-    return connection;
-  }
-
-  return {
-    ...connection,
-    connected: false,
-    degraded: true,
-    stale: false,
-    recovery: "Reconnect ChatGPT to refresh the OpenAI OAuth session.",
-    detail:
-      authFailure.error ||
-      "Reconnect ChatGPT to refresh the OpenAI OAuth session."
-  };
+  return connection ?? buildUnknownProviderConnectionStatus(provider, new Error("OpenClaw could not verify provider authentication."));
 }
 
 function buildOllamaConnectionStatus(ollamaState: OllamaState): AddModelsProviderConnectionStatus {

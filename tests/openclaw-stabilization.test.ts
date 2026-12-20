@@ -81,7 +81,7 @@ import {
   mergeConfiguredModelsIntoModelsPayload,
   mergeModelStatusWithAgentConfigDefaults
 } from "@/lib/openclaw/adapter/model-adapter";
-import { resolveOpenAiRuntimeAuthBlock } from "@/lib/openclaw/application/model-auth-service";
+import { findNativeTurnModel } from "@/lib/openclaw/application/model-auth-service";
 import { inferSessionKindFromCatalogEntry } from "@/lib/openclaw/domains/session-catalog";
 import {
   buildSystemSteps,
@@ -2158,47 +2158,24 @@ test("mission control model selection retains models assigned to agents", () => 
   assert.deepEqual(models.map((model) => model.key), ["anthropic/claude-sonnet-4-5"]);
 });
 
-test("ChatGPT smoke preflight defers to a healthy effective profile despite an unrelated cooldown", () => {
-  assert.equal(resolveOpenAiRuntimeAuthBlock({
-    auth: {
-      unusableProfiles: [{ provider: "openai", profileId: "openai:stale", kind: "cooldown" }],
-      oauth: { providers: [{
-        provider: "openai", status: "ok", effectiveProfiles: [{ profileId: "openai:active", status: "ok" }]
-      }] }
-    }
-  }), null);
-});
-
-test("ChatGPT runtime auth preflight blocks cooldown profiles before dispatch", () => {
-  const block = resolveOpenAiRuntimeAuthBlock({
-    auth: {
-      unusableProfiles: [
-        {
-          profileId: "openai:user@example.com",
-          provider: "openai",
-          kind: "cooldown",
-          remainingMs: 10_000
-        }
-      ],
-      oauth: {
-        providers: [
-          {
-            provider: "openai",
-            status: "ok",
-            profiles: [
-              {
-                profileId: "openai:user@example.com",
-                status: "static"
-              }
-            ]
-          }
+test("a native turn respects profile binding and never translates cooldown into a login command", async (t) => {
+  const { setOpenClawAdapterForTesting } = await import("@/lib/openclaw/adapter/openclaw-adapter");
+  const key = "openai/test-model";
+  setOpenClawAdapterForTesting({
+    async listModels() {
+      return {
+        models: [{ key, available: false, unavailableReason: "cooldown" }],
+        providerOutcomes: [
+          { provider: "openai", profileId: "openai:active", status: "ready" },
+          { provider: "openai", profileId: "openai:stale", status: "auth-rejected" }
         ]
-      }
+      };
     }
-  } as never);
-
-  assert.match(block ?? "", /Reconnect ChatGPT/);
-  assert.match(block ?? "", /models auth login --provider openai (?:--force )?--set-default/);
+  } as unknown as import("@/lib/openclaw/adapter/openclaw-adapter").OpenClawAdapter);
+  t.after(() => setOpenClawAdapterForTesting(null));
+  assert.equal((await findNativeTurnModel("worker", key))?.key, key);
+  assert.equal((await findNativeTurnModel("worker", key + "@openai:active"))?.key, key);
+  assert.equal(await findNativeTurnModel("worker", key + "@openai:stale"), undefined);
 });
 
 test("ollama is treated as a local provider without auth login", () => {

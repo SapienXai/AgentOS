@@ -81,7 +81,7 @@ test("capability matrix detects advertised Gateway-first methods", async () => {
         "chat.send",
         "chat.abort",
         "sessions.subscribe",
-        "models.authOrder.set",
+        "models.authOrderSet",
         "config.schema",
         "config.schema.lookup",
         "config.patch",
@@ -214,7 +214,7 @@ test("capability matrix reports Gateway compatibility aliases without degrading 
 
   assert.equal(matrix.operations?.modelAuthOrder.mode, "gateway-native");
   assert.equal(matrix.operations?.modelAuthOrder.compatibility, "alias");
-  assert.equal(matrix.operations?.modelAuthOrder.preferredMethod, "models.authOrder.set");
+  assert.equal(matrix.operations?.modelAuthOrder.preferredMethod, "models.authOrderSet");
   assert.equal(matrix.operations?.modelAuthOrder.supportedMethod, "models.auth.order.set");
   assert.deepEqual(matrix.compatibility?.aliasOperations, ["modelAuthOrder: models.auth.order.set"]);
   assert.equal(matrix.compatibility?.degradedOperations.includes("modelAuthOrder"), false);
@@ -1630,3 +1630,50 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs = 1_000): Promise<T
     if (timeout) clearTimeout(timeout);
   }
 }
+
+test("native model credential mutations require operator admin and never use read policy", async () => {
+  const { resolveGatewayRequestPolicy } = await import("@/lib/openclaw/client/native-ws-gateway-policy");
+  const { resolveRequiredScopes } = await import("@/lib/openclaw/identity/authorization");
+  for (const method of ["models.authOrderSet", "models.authOrder.set", "models.auth.order.set",
+    "models.authLogout", "models.authRefresh", "models.authLogin", "models.authSetApiKey", "models.probe"]) {
+    assert.equal(resolveGatewayRequestPolicy(method).safety, "mutation", method);
+    assert.deepEqual(resolveRequiredScopes(method), ["operator.admin"], method);
+  }
+  assert.equal(resolveGatewayRequestPolicy("models.authStatus").safety, "read");
+});
+
+test("a scoped cooldown lets OpenClaw decide fallback once without bypassing hard denials", async () => {
+  const snapshot = createSnapshot();
+  const key = "openai/cooling";
+  snapshot.agents[0].modelId = key;
+  snapshot.diagnostics.modelReadiness.ready = false;
+  let disabled = false;
+  let turns = 0;
+  let rejected = false;
+  setOpenClawCapabilityMatrixNativeCallerForTesting(async () => ({ protocolVersion: 4, methods: ["chat.send"] }));
+  setOpenClawAdapterForTesting(createContractAdapter({
+    async listModels(input) {
+      assert.equal(input?.agentId, "agent-1");
+      return {
+        models: [{ key, name: "Cooling", input: "text", contextWindow: null, local: false, available: false,
+          tags: [], disabled, missing: false, unavailableReason: "cooldown" }],
+        providerOutcomes: rejected ? [{ provider: "openai", status: "auth-rejected" }] : []
+      };
+    },
+    async createSession(input) { return { key: input.key, sessionId: "cooling-session" }; },
+    async runAgentTurn() { turns++; return { runId: "native-fallback-run", status: "running" }; }
+  }));
+  const deps = {
+    getMissionControlSnapshot: async () => snapshot,
+    resolveAgentForMission: () => "agent-1",
+    invalidateMissionControlCaches: () => {}
+  };
+  for (const [mission, blocked, denied] of [["Native fallback", false, false], ["Disabled", true, false], ["Rejected", false, true]] as const) {
+    disabled = blocked;
+    rejected = denied;
+    const result = await submitMissionDispatch({ mission }, deps);
+    trackMissionDispatch(result.dispatchId);
+    assert.equal(result.runId, blocked || denied ? null : "native-fallback-run");
+  }
+  assert.equal(turns, 1);
+});

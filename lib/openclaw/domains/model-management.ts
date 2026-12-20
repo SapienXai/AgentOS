@@ -67,6 +67,9 @@ export type ModelManagementProvider = {
     website?: string;
   }>;
   profiles: ModelManagementAuthProfile[];
+  cooldownCount?: number;
+  nextCooldownAt?: number;
+  usageWindows?: Array<{ label: string; usedPercent: number; resetAt?: number }>;
   modelCount: number;
   availableModelCount: number;
   local: boolean;
@@ -215,6 +218,7 @@ export type ModelSelectionProjectionInput = {
   };
   agents: ReadonlyArray<{ id: string; model?: { primary?: string; fallbacks?: string[] } }>;
   sessions: ReadonlyArray<{
+    agentId?: string;
     key?: string;
     sessionId?: string;
     model?: string;
@@ -291,8 +295,9 @@ export function providerEvidence(outcomes: ProviderOutcome[] = []) {
 export function resolveModelAvailability(model: Pick<ModelManagementModel, "available" | "unavailableReason"> & { disabled?: boolean; deprecated?: boolean; missing?: boolean }): ModelAvailabilityStatus {
   if (model.unavailableReason === "missing-auth") return "needs-auth";
   if (model.unavailableReason === "auth-failed") return "auth-failed";
+  if (model.disabled || model.deprecated || model.missing) return "unavailable";
   if (model.unavailableReason === "cooldown") return "cooldown";
-  if (model.unavailableReason || model.available === false || model.disabled === true || model.deprecated === true || model.missing === true) return "unavailable";
+  if (model.unavailableReason || model.available === false) return "unavailable";
   return model.available === true ? "ready" : "unknown";
 }
 
@@ -334,6 +339,10 @@ export function isSelectableModel(model: NativeModelSelectabilityFacts) {
   return resolveModelSelectability(model).selectable;
 }
 
+export function isModelCoolingDown(model: NativeModelSelectabilityFacts) {
+  return model.available === false && resolveModelSelectability(model).reason === "cooldown";
+}
+
 export function buildModelSelectionProjection(
   input: ModelSelectionProjectionInput
 ): ModelSelectionProjection {
@@ -343,13 +352,22 @@ export function buildModelSelectionProjection(
     : undefined;
 
   if (input.sessionKey) {
-    const session = input.sessions.find((entry) => entry.key === input.sessionKey || entry.sessionId === input.sessionKey);
+    const matches = input.sessionReadOk
+      ? input.sessions.filter((entry) =>
+          (!input.agentId || !entry.agentId || entry.agentId === input.agentId) &&
+          (entry.key === input.sessionKey || entry.sessionId === input.sessionKey)
+        )
+      : [];
+    const session = matches.length === 1 ? matches[0] : undefined;
     const sessionModelId = normalizeSessionModelRef(session?.model, session?.modelProvider);
     const overrideSource = session?.modelOverrideSource;
     const model = sessionModelId
       ? input.models.find((entry) => entry.id.toLowerCase() === sessionModelId.toLowerCase())
       : undefined;
     const configuredModelId = overrideSource === "user" ? sessionModelId : null;
+    const primary = normalizeOptionalModelRef(agent?.model?.primary) ?? defaultModelId;
+    const strictOverride = overrideSource === "user" &&
+      (!primary || !sessionModelId || primary.toLowerCase() !== sessionModelId.toLowerCase());
 
     return {
       scope: "session",
@@ -366,7 +384,7 @@ export function buildModelSelectionProjection(
       effectiveStatus: input.sessionReadOk && sessionModelId ? "known" : "unknown",
       source: input.sessionReadOk && sessionModelId ? "native-session" : "unknown",
       inherited: overrideSource === "user" ? false : overrideSource === "auto" || overrideSource === null ? true : null,
-      fallbackModels: agent?.model?.fallbacks ?? input.defaults.model.fallbacks,
+      fallbackModels: strictOverride ? [] : agent?.model?.fallbacks ?? input.defaults.model.fallbacks,
       ...(overrideSource !== undefined ? { overrideSource } : {}),
       explanation: input.sessionReadOk
         ? sessionModelId
@@ -433,7 +451,7 @@ function normalizeSessionModelRef(model: unknown, provider: unknown) {
   const normalizedModel = model.trim();
   const normalizedProvider = typeof provider === "string" ? provider.trim() : "";
   return normalizeOpenAiModelId(
-    normalizedProvider && !normalizedModel.includes("/")
+    normalizedProvider && !normalizedModel.toLowerCase().startsWith(`${normalizedProvider.toLowerCase()}/`)
       ? `${normalizedProvider}/${normalizedModel}`
       : normalizedModel
   );
@@ -444,7 +462,7 @@ function normalizeOptionalModelRef(value: unknown) {
 }
 
 function providerFromModelRef(modelId: string | null) {
-  return modelId?.split("/", 1)[0] || null;
+  return modelId?.includes("/") ? modelId.split("/", 1)[0] || null : null;
 }
 
 /**

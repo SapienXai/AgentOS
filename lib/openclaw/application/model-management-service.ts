@@ -1,5 +1,7 @@
 import "server-only";
 
+import { redactSecretText } from "@/lib/security/redaction";
+
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { captureCatalogConnection } from "@/lib/openclaw/application/model-catalog-cache-service";
 import { listOpenClawModels } from "@/lib/openclaw/application/catalog-service";
@@ -221,8 +223,8 @@ export async function readModelManagementState(
       available,
       availability,
       ...(model.missing ? { missing: true } : {}),
-      ...(unavailableReason ? { unavailableReason } : {}),
-      ...(model.unavailableUntil !== undefined ? { unavailableUntil: model.unavailableUntil } : {}),
+      ...(unavailableReason && !(unavailable && unavailableReason === "cooldown") ? { unavailableReason } : {}),
+      ...(availability === "cooldown" && isValidDeadline(model.unavailableUntil) ? { unavailableUntil: model.unavailableUntil } : {}),
       ...(model.reasoning !== undefined ? { reasoning: model.reasoning } : {}),
       ...(model.supportsTools !== undefined ? { supportsTools: model.supportsTools } : {}),
       tags,
@@ -339,7 +341,7 @@ export async function setModelManagementDefault(modelId: string) {
   const defaults = normalizeDefaults(current);
   const fallbacks = defaults.model.fallbacks.filter((fallback) => fallback.toLowerCase() !== primary.toLowerCase());
   await updateDefaultsModel(
-    { primary, fallbacks },
+    current, { primary, fallbacks },
     ["agents.defaults.model.primary", "agents.defaults.model.fallbacks"]
   );
 }
@@ -350,7 +352,7 @@ export async function setModelManagementFallbacks(modelIds: string[]) {
   const defaults = normalizeDefaults(current);
   const primary = defaults.model.primary?.toLowerCase();
   const fallbacks = normalizeModelRefs(modelIds).filter((modelId) => modelId.toLowerCase() !== primary);
-  await updateDefaultsModel({ fallbacks }, ["agents.defaults.model.fallbacks"]);
+  await updateDefaultsModel(current, { fallbacks }, ["agents.defaults.model.fallbacks"]);
 }
 
 export async function setModelManagementPolicy(allow: string[] | null) {
@@ -388,15 +390,17 @@ export async function logoutModelProvider(provider: string, profileIds?: string[
   };
 }
 
-async function updateDefaultsModel(patch: { primary?: string; fallbacks?: string[] }, replacePaths: string[] = []) {
+async function updateDefaultsModel(
+  current: JsonRecord | null,
+  patch: { primary?: string; fallbacks: string[] },
+  replacePaths: string[]
+) {
   const adapter = getOpenClawAdapter();
-  const current = await adapter.getConfig<JsonRecord>("agents.defaults", { timeoutMs: 8_000 });
   const next = isRecord(current) ? structuredClone(current) : {};
-  const currentModel = isRecord(next.model) ? next.model : {};
+  const currentModel = readModelConfig(next.model);
   next.model = {
     ...currentModel,
-    ...(patch.primary !== undefined ? { primary: patch.primary } : {}),
-    ...(patch.fallbacks !== undefined ? { fallbacks: patch.fallbacks } : {})
+    ...patch
   };
   await adapter.setConfig("agents.defaults", next, { timeoutMs: 8_000, ...(replacePaths.length ? { replacePaths } : {}) });
 }
@@ -466,6 +470,9 @@ function buildProviders(input: {
       ? { baseUrl: safeProviderEndpoint(config.baseUrl ?? config.baseURL), api: typeof config.api === "string" ? config.api : null }
       : undefined;
     const status = resolveProviderStatus(auth?.status, worst, models, profiles);
+    const usageWindows = projectUsageWindows(auth?.usage?.windows);
+    const cooling = models.filter(model => model.availability === "cooldown");
+    const deadlines = cooling.map(model => model.unavailableUntil).filter(isValidDeadline);
     return {
       id,
       name: modelProviderPresentationRegistry[id]?.displayName || auth?.displayName || formatModelProviderLabel(id),
@@ -473,6 +480,9 @@ function buildProviders(input: {
       authMethods: setupMethods,
       prepareOptions,
       profiles,
+      ...(usageWindows.length ? { usageWindows } : {}),
+      ...(cooling.length ? { cooldownCount: cooling.length } : {}),
+      ...(deadlines.length ? { nextCooldownAt: Math.min(...deadlines) } : {}),
       modelCount: models.length,
       availableModelCount: models.filter((model) => model.available === true).length,
       local: models.length > 0 && models.every((model) => model.advanced.providerId === "ollama" || model.tags.includes("local")),
@@ -488,6 +498,25 @@ function buildProviders(input: {
   });
 
   return providers.sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function isValidDeadline(value: unknown): value is number {
+  return typeof value === "number" && value > 0 && Number.isFinite(new Date(value).getTime());
+}
+
+function projectUsageWindows(value: unknown): NonNullable<ModelManagementProvider["usageWindows"]> {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 16).flatMap((window) => {
+    if (!isRecord(window)) return [];
+    const { label, usedPercent, resetAt } = window;
+    if (typeof label !== "string" || !label.trim() || typeof usedPercent !== "number" ||
+        !Number.isFinite(usedPercent) || usedPercent < 0) return [];
+    return [{
+      label: redactSecretText(label.trim()).slice(0, 80),
+      usedPercent,
+      ...(isValidDeadline(resetAt) ? { resetAt } : {})
+    }];
+  });
 }
 
 function safeProviderEndpoint(value: unknown) {
@@ -565,9 +594,13 @@ function normalizeSetupMetadata(payload: JsonRecord): SetupMetadata {
   };
 }
 
+function readModelConfig(value: unknown): JsonRecord {
+  return typeof value === "string" ? { primary: value } : isRecord(value) ? value : {};
+}
+
 function normalizeDefaults(value: JsonRecord | null) {
   const defaults = isRecord(value) ? value : {};
-  const model = isRecord(defaults.model) ? defaults.model : {};
+  const model = readModelConfig(defaults.model);
   return {
     model: {
       primary: normalizeOptionalModelRef(model.primary),

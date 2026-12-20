@@ -1,69 +1,25 @@
 import "server-only";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
-import { isOpenAiBackedModel } from "@/lib/openclaw/domains/model-provider-connection";
-import {
-  buildOpenAiAuthLoginCommand,
-  resolveOpenAiAuthRecoveryMessage
-} from "@/lib/openclaw/model-auth-errors";
-import type { ModelsStatusPayload } from "@/lib/openclaw/client/gateway-client";
+import type { OpenClawCommandOptions } from "@/lib/openclaw/client/types";
+import { isModelCoolingDown, isSelectableModel, providerEvidence } from "@/lib/openclaw/domains/model-management";
 
-export async function checkOpenAiRuntimeAuth({ agentId, modelId }: {
-  agentId: string;
-  modelId?: string | null;
-}) {
-  if (!agentId.trim() || !modelId || !isOpenAiBackedModel(modelId)) return;
+export async function findNativeTurnModel(agentId: string, modelRef: string, options: OpenClawCommandOptions = {}) {
+  // OpenClaw publishes model keys and the selected auth profile separately.
+  // Match the complete reference so another account cannot satisfy the check.
+  const catalog = await getOpenClawAdapter().listModels(
+    { view: "configured", agentId },
+    { ...options, timeoutMs: 8_000, allowCliFallback: false }
+  ).catch(() => null);
 
-  // Status is advisory. A failed status read leaves the actual turn to OpenClaw.
-  const status = await getOpenClawAdapter().getAgentModelStatus({ agentId }, { timeoutMs: 8_000 })
-    .catch(() => null);
-  const block = status && resolveOpenAiRuntimeAuthBlock(status);
-  if (block) throw new Error(block);
-}
-
-export function resolveOpenAiRuntimeAuthBlock(modelStatus: ModelsStatusPayload) {
-  const unusableProfiles = Array.isArray(modelStatus.auth?.unusableProfiles)
-    ? modelStatus.auth.unusableProfiles
-    : [];
-  const blockedIds = new Set<string>();
-  for (const entry of unusableProfiles) {
-    if (!isRecord(entry)) {
-      continue;
-    }
-
-    const provider = readString(entry.provider)?.toLowerCase();
-    const profileId = readString(entry.profileId)?.toLowerCase();
-    const kind = readString(entry.kind)?.toLowerCase();
-    const status = readString(entry.status)?.toLowerCase();
-    const issue = readString(entry.issue)?.toLowerCase();
-
-    if (
-      provider === "openai" &&
-      profileId?.startsWith("openai:") &&
-      ["cooldown", "expired", "missing", "invalid", "error", "disabled", "revoked"].some((value) =>
-        kind === value || status === value || issue?.includes(value)
-      )
-    ) blockedIds.add(profileId);
-  }
-
-  if (!blockedIds.size) return null;
-  const provider = modelStatus.auth?.oauth?.providers?.find(entry => entry.provider === "openai");
-  if (provider?.status === "ok" && Array.isArray(provider.effectiveProfiles) &&
-      provider.effectiveProfiles.some(entry => {
-        if (!isRecord(entry) || entry.status !== "ok") return false;
-        const id = readString(entry.profileId)?.toLowerCase();
-        return id?.startsWith("openai:") && !blockedIds.has(id);
-      })) return null;
-
-  return resolveOpenAiAuthRecoveryMessage(
-    buildOpenAiAuthLoginCommand("openclaw", { force: true })
-  );
-}
-
-function readString(value: unknown) {
-  return typeof value === "string" && value.trim() ? value.trim() : null;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const evidence = providerEvidence(catalog?.providerOutcomes);
+  return catalog?.models.find(model => {
+    const { blocked, profiles } = evidence(model.key.split("/", 1)[0]);
+    // Only an existing configured route may defer a temporary cooldown to OpenClaw.
+    // This does not make the model selectable for new assignments.
+    if (blocked || (!isSelectableModel(model) && !isModelCoolingDown(model))) return false;
+    if (model.key === modelRef) return true;
+    const prefix = model.key + "@";
+    return modelRef.startsWith(prefix) && profiles?.get(modelRef.slice(prefix.length)) === "ready";
+  });
 }

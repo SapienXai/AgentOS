@@ -14,10 +14,8 @@ type ModelProviderMetadata = {
 };
 
 /**
- * OpenClaw models.status reports auth profiles, but config-backed provider
- * apiKeys are intentionally redacted from that payload. Project only the
- * presence of a Gateway-stored credential into normalized status so operator
- * UI can accurately mark those model routes usable without exposing a secret.
+ * Fill gaps in older auth reports with credential presence only. Never replace
+ * an explicit native method or failure, or count a config key as a saved profile.
  */
 export function mergeModelStatusWithGatewayCredentials(
   modelStatus: ModelsStatusPayload | null | undefined,
@@ -38,15 +36,13 @@ export function mergeModelStatusWithGatewayCredentials(
   );
 
   for (const provider of providersWithCredentials) {
+    if (status.auth?.missingProvidersInUse?.includes(provider)) continue;
     const existing = byProvider.get(provider);
+    if (existing?.effective?.kind || existing?.profiles?.count) continue;
     byProvider.set(provider, {
       ...existing,
       provider,
-      effective: existing?.effective ?? { kind: "api-key", detail: "Gateway config credential" },
-      profiles: {
-        ...existing?.profiles,
-        count: Math.max(existing?.profiles?.count ?? 0, 1)
-      }
+      effective: { kind: "api-key", detail: "Gateway config credential" }
     });
   }
 
@@ -94,7 +90,7 @@ export function buildModelStatusConnectionStatus(
   const effectiveKind = readString(authProvider?.effective?.kind)?.toLowerCase();
   const syntheticAuthValue = readString(authProvider?.syntheticAuth?.value);
   const hasUsableRuntimeAuthRoute = hasUsableOpenAiRuntimeAuthRoute(modelStatus);
-  const connected = resolveProviderConnected({
+  const connected = !modelStatus.auth?.missingProvidersInUse?.includes(provider) && resolveProviderConnected({
     provider,
     visibleCount,
     oauthProfiles,

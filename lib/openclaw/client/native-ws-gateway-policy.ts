@@ -16,6 +16,14 @@ import type {
 } from "@/lib/openclaw/client/types";
 
 const explicitGatewayMutationMethods = new Set([
+  "models.authOrderSet",
+  "models.authOrder.set",
+  "models.auth.order.set",
+  "models.authRefresh",
+  "models.authLogin",
+  "models.authSetApiKey",
+  "models.probe",
+  "models.authLogout",
   "channels.start",
   "channels.stop",
   "channels.logout",

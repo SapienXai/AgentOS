@@ -500,45 +500,6 @@ export async function persistOpenClawCompatibilitySmokeTest(result: OpenClawComp
   });
 }
 
-export async function clearOpenAiAuthRuntimeSmokeFailures() {
-  const settings = await readMissionControlSettings();
-  const smokeTests = settings.runtimePreflight?.smokeTests ?? {};
-  const nextSmokeTests = Object.fromEntries(
-    Object.entries(smokeTests).filter(([, entry]) => {
-      return !(entry.status === "failed" && isOpenAiAuthFailure(entry.error ?? ""));
-    })
-  );
-
-  if (Object.keys(nextSmokeTests).length === Object.keys(smokeTests).length) {
-    return false;
-  }
-
-  const nextSettings: MissionControlSettings = { ...settings };
-  if (Object.keys(nextSmokeTests).length > 0) {
-    nextSettings.runtimePreflight = {
-      smokeTests: nextSmokeTests
-    };
-  } else {
-    delete nextSettings.runtimePreflight;
-  }
-
-  await writeMissionControlSettings(nextSettings);
-
-  return true;
-}
-
-export function getLatestOpenAiAuthRuntimeSmokeFailure(settings: MissionControlSettings) {
-  const latest = listRuntimeSmokeTestEntries(settings).find(([, entry]) => {
-    return (
-      entry.status === "failed" &&
-      isOpenAiAuthFailure(entry.error ?? "") &&
-      !isStaleProviderAuthSmokeTestFailure(entry)
-    );
-  });
-
-  return latest?.[1] ?? null;
-}
-
 function listRuntimeSmokeTestEntries(settings: MissionControlSettings) {
   return Object.entries(settings.runtimePreflight?.smokeTests ?? {}).sort((left, right) => {
     const leftTs = Date.parse(left[1].checkedAt);

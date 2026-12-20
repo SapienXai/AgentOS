@@ -1956,7 +1956,7 @@ test("native WS gateway client reads agent model status through Gateway methods"
   assert.deepEqual(fallback.calls, []);
 });
 
-test("native WS gateway client sets model auth order through Gateway before CLI fallback", async () => {
+test("native WS gateway client sets model auth order through the canonical Gateway method", async () => {
   const fallback = new FallbackGatewayClient();
   const { transport, sentFrames } = createFakeGatewayTransport((socket, frame) => {
     globalThis.queueMicrotask(() => {
@@ -1985,7 +1985,7 @@ test("native WS gateway client sets model auth order through Gateway before CLI 
   assert.deepEqual(
     sentFrames.map((frame) => [frame.method, frame.params]).filter(([method]) => method !== "connect"),
     [
-      ["models.authOrder.set", {
+      ["models.authOrderSet", {
         provider: "openai",
         agentId: "agent-1",
         profileIds: ["profile-1"]
@@ -1995,7 +1995,7 @@ test("native WS gateway client sets model auth order through Gateway before CLI 
   assert.deepEqual(fallback.calls, []);
 });
 
-test("native WS gateway client uses model auth order compatibility aliases before CLI fallback", async () => {
+test("native WS gateway client uses advertised model auth order compatibility aliases", async () => {
   const fallback = new FallbackGatewayClient();
   const { transport, sentFrames } = createFakeGatewayTransport((socket, frame) => {
     globalThis.queueMicrotask(() => {
@@ -5616,4 +5616,82 @@ test("native WS gateway client subscribes to Gateway session events without lega
 
   assert.deepEqual(sentFrames.map((frame) => frame.method), ["connect", "sessions.subscribe"]);
   assert.deepEqual(events, ["sessions.changed"]);
+});
+
+test("native credential metadata survives empty profiles without exposing environment names", () => {
+  for (const source of ["env", "config"]) {
+    const status = normalizeModelStatusPayload({
+      providers: [{
+        provider: "openai", status: "static", profiles: [],
+        apiKey: { source, envVar: "PRIVATE_KEY_NAME" }
+      }]
+    }, { models: [] });
+    const provider = status.auth?.providers?.[0];
+    assert.equal(provider?.effective?.kind, "api-key");
+    assert.equal(provider?.profiles?.count, 0);
+    assert.doesNotMatch(JSON.stringify(status), /PRIVATE_KEY_NAME/);
+  }
+});
+
+test("current Gateway auth evidence and native-only reads never trigger partial Codex CLI recovery", async () => {
+  for (const current of [true, false]) {
+    const fallback = new FallbackGatewayClient();
+    const { transport } = createFakeGatewayTransport((socket, frame) => {
+      const payload = frame.method === "connect" ? { protocol: 4 }
+        : frame.method === "models.authStatus"
+          ? {
+              ...(current ? { providerCapabilities: [] } : {}),
+              providers: [{ provider: "openai", status: "missing", profiles: [] }]
+            }
+          : { models: [] };
+      queueMicrotask(() => socket.emitMessage({ type: "res", id: frame.id, ok: true, payload }));
+    });
+    const client = new NativeWsOpenClawGatewayClient({ fallback, transport, url: "ws://127.0.0.1:18789", timeoutMs: 250 });
+    const options = current ? {} : { allowCliFallback: false };
+    await client.getAgentModelStatus({ agentId: "dev" }, options);
+    await client.getModelStatus(options);
+    assert.deepEqual(fallback.calls, []);
+  }
+});
+
+test("model order does not guess aliases or use CLI when native support is absent", async () => {
+  for (const connected of [true, false]) {
+    const fallback = new FallbackGatewayClient();
+    const { transport, sentFrames } = createFakeGatewayTransport((socket, frame) => {
+      queueMicrotask(() => socket.emitMessage({
+        type: "res", id: frame.id, ok: connected,
+        payload: connected ? { protocol: 4, features: { methods: ["models.list"] } } : undefined,
+        error: connected ? undefined : { message: "Gateway unavailable", code: "UNAVAILABLE" }
+      }));
+    });
+    const client = new NativeWsOpenClawGatewayClient({ fallback, transport, url: "ws://127.0.0.1:18789", timeoutMs: 250 });
+    await assert.rejects(client.setModelAuthOrder({ provider: "openai", agentId: "dev", profileIds: ["a"] }));
+    assert.ok(sentFrames.every((frame) => frame.method === "connect"));
+    assert.deepEqual(fallback.calls, []);
+  }
+});
+
+test("an unsupported observer after stream admission cannot replay an accepted turn through CLI", async () => {
+  const { NativeGatewayError } = await import("@/lib/openclaw/client/native-ws-gateway-errors");
+  const fallback = new FallbackGatewayClient();
+  const { transport, sentFrames } = createFakeGatewayTransport((socket, frame) => {
+    queueMicrotask(() => socket.emitMessage({
+      type: "res", id: frame.id, ok: true,
+      payload: frame.method === "connect"
+        ? {
+            protocol: 4, server: { connId: "connection-1" },
+            auth: { role: "operator", scopes: ["operator.admin"] },
+            features: { methods: ["chat.send", "sessions.subscribe", "sessions.messages.subscribe"], events: ["session.message"] }
+          }
+        : { ok: true, runId: "accepted-run", status: "running" }
+    }));
+  });
+  const client = new NativeWsOpenClawGatewayClient({ fallback, transport, url: "ws://127.0.0.1:18789", timeoutMs: 250 });
+  await assert.rejects(client.streamAgentTurn(
+    { agentId: "agent-1", sessionId: "session-1", message: "one turn only", timeoutSeconds: 1 },
+    { onStdout() {}, onAdmission() { throw new NativeGatewayError("Observer unavailable", { kind: "unsupported" }); } },
+    { authorizationProof: nativeAuthorizationProof() }
+  ), /Observer unavailable/);
+  assert.equal(sentFrames.filter(frame => frame.method === "chat.send").length, 1);
+  assert.deepEqual(fallback.calls, []);
 });

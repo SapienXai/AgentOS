@@ -409,3 +409,42 @@ test("the global Models UX does not use agents.defaults.models as an allowlist",
   assert.doesNotMatch(pageSource, /Session Model Overrides/);
   assert.doesNotMatch(pageSource, /Add Model/);
 });
+
+test("native session projection keeps provider namespaces and rejects stale or unrelated evidence", () => {
+  const input = {
+    sessionKey: "session-1", agentId: "worker",
+    defaults: { model: { primary: "openai/model-a", fallbacks: [] } },
+    agents: [{ id: "worker" }], models: projectionModels(), sessionReadOk: true
+  };
+  const session = { key: "session-1", agentId: "worker", model: "openai/gpt-example", modelProvider: "openrouter" };
+  const expected = "openrouter/openai/gpt-example";
+  for (const model of [session.model, expected]) {
+    assert.equal(buildModelSelectionProjection({ ...input, sessions: [{ ...session, model }] }).effectiveModelId, expected);
+  }
+  for (const evidence of [
+    { sessions: [session], sessionReadOk: false },
+    { sessions: [{ ...session, agentId: "other" }] },
+    { sessions: [session, { ...session, model: "other" }] }
+  ]) {
+    const selection = buildModelSelectionProjection({ ...input, ...evidence });
+    assert.equal(selection.effectiveStatus, "unknown");
+    assert.equal(selection.effectiveModelId, null);
+    assert.equal(selection.effectiveProvider, null);
+  }
+});
+
+test("session fallbacks respect strict user overrides and explicit worker opt-out", () => {
+  function session(model: string, source: "user" | "auto", fallbacks?: string[]) {
+    return buildModelSelectionProjection({
+      agentId: "worker", sessionKey: "key",
+      defaults: { model: { primary: "openai/a", fallbacks: ["other/b"] } },
+      agents: [{ id: "worker", model: { primary: "openai/a", fallbacks } }],
+      sessions: [{ key: "key", model, modelProvider: "openai", modelOverrideSource: source }],
+      sessionReadOk: true, models: []
+    }).fallbackModels;
+  }
+  assert.deepEqual(session("c", "user"), []);
+  assert.deepEqual(session("a", "user"), ["other/b"]);
+  assert.deepEqual(session("c", "auto"), ["other/b"]);
+  assert.deepEqual(session("a", "auto", []), []);
+});

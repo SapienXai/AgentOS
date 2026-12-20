@@ -258,8 +258,8 @@ test("provider credential persistence rejects malformed endpoint overrides befor
 test("Gateway-stored provider credentials make configured model routes ready without auth profiles", async () => {
   setOpenClawAdapterForTesting({
     async getConfig(path: string) {
-      if (path === "env.vars.OPENROUTER_API_KEY") {
-        return "[redacted]";
+      if (path === "env.vars") {
+        return { OPENROUTER_API_KEY: "[redacted]" };
       }
       return null;
     },
@@ -576,8 +576,8 @@ test("valid ChatGPT OAuth remains connected when model discovery fails", async (
 test("Gateway secret references count as stored provider credentials without exposing values", async () => {
   setOpenClawAdapterForTesting({
     async getConfig(path: string) {
-      if (path === "env.vars.OPENROUTER_API_KEY") {
-        return { source: "env", provider: "default", id: "OPENROUTER_API_KEY" };
+      if (path === "env.vars") {
+        return { OPENROUTER_API_KEY: { source: "env", provider: "default", id: "OPENROUTER_API_KEY" } };
       }
       return null;
     },
@@ -1975,4 +1975,37 @@ test("an installed Codex package without activation evidence is not ready", asyn
     async listPlugins() { return { plugins: [{ id: "codex", name: "Codex", installed: true }] }; }
   } as unknown as OpenClawAdapter);
   assert.equal(await readOpenClawCodexPluginReady(), false);
+});
+
+test("a failed agent auth refresh never consults a global login", async () => {
+  let globalReads = 0;
+  setOpenClawAdapterForTesting({
+    async getConfig() { return null; },
+    async call() { throw new Error("Agent authentication unavailable"); },
+    async getModelStatus() { globalReads++; return {}; }
+  } as unknown as OpenClawAdapter);
+  const response = await modelsProviderPost(new Request("http://agentos.test/api/models/providers", {
+    method: "POST",
+    body: JSON.stringify({ action: "status", provider: "openai", agentId: "worker", refreshAuth: true })
+  }));
+  const result = await response.json();
+  assert.equal(result.connection.connected, false);
+  assert.equal(result.connection.verification, "unknown");
+  assert.equal(globalReads, 0);
+});
+
+test("one Gateway credential projection never overrides missing auth on the selected agent", async () => {
+  const paths: string[] = [];
+  setOpenClawAdapterForTesting({
+    async getConfig(path: string) {
+      paths.push(path);
+      return path === "env.vars" ? { OPENAI_API_KEY: "private-fixture", OPENROUTER_API_KEY: "private-fixture" } : "private-fixture";
+    },
+    async getAgentModelStatus() { return { auth: { missingProvidersInUse: ["openai"] } }; }
+  } as unknown as OpenClawAdapter);
+  const status = await readOpenClawProviderModelStatus({ agentId: "worker" });
+  assert.equal(buildModelStatusConnectionStatus("openai", status, [])?.connected, false);
+  assert.equal(buildModelStatusConnectionStatus("openrouter", status, [])?.connected, true);
+  assert.deepEqual(paths, ["env.vars"]);
+  assert.doesNotMatch(JSON.stringify(status), /private-fixture|OPENAI_API_KEY/);
 });

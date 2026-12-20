@@ -171,7 +171,7 @@ test("app, components, and hooks use AgentOS aliases for core runtime records", 
   assert.deepEqual(offenders, []);
 });
 
-test("model provider API route keeps local OpenClaw config state behind the application service", () => {
+test("provider reads never consult local credentials or clear runtime smoke evidence", () => {
   const routeSource = readFileSync(path.join(rootDir, "app/api/models/providers/route.ts"), "utf8");
   const serviceSource = readFileSync(
     path.join(rootDir, "lib/openclaw/application/model-provider-state-service.ts"),
@@ -180,8 +180,8 @@ test("model provider API route keeps local OpenClaw config state behind the appl
 
   assert.match(routeSource, /model-provider-state-service/);
   assert.doesNotMatch(routeSource, /node:fs\/promises|node:os|auth-profiles\.json|openclaw\.json|getOpenClawAdapter/);
-  assert.match(serviceSource, /openclaw\.json/);
-  assert.match(serviceSource, /auth-profiles\.json/);
+  assert.equal(/openclaw\.json|auth-profiles\.json|node:fs|os\.homedir/.test(serviceSource), false);
+  assert.equal(/FileBasedProvider|clearOpenAiAuthRuntimeSmokeFailures|getLatestOpenAiAuthRuntimeSmokeFailure/.test(routeSource), false);
 });
 
 test("model provider API route keeps ChatGPT OAuth behind the application service", () => {
@@ -303,7 +303,10 @@ test("model auth preflight and planner runtime turns stay behind the OpenClaw ad
   );
   const plannerSource = readFileSync(path.join(rootDir, "lib/openclaw/planner.ts"), "utf8");
 
-  assert.match(modelAuthSource, /getOpenClawAdapter\(\)\.getAgentModelStatus/);
+  assert.match(modelAuthSource, /getOpenClawAdapter\(\)\.listModels/);
+  assert.match(modelAuthSource, /view: "configured", agentId/);
+  assert.match(modelAuthSource, /allowCliFallback: false/);
+  assert.doesNotMatch(modelAuthSource, /unusableProfiles|buildOpenAiAuthLoginCommand/);
   assert.doesNotMatch(modelAuthSource, /setModelAuthOrder/);
   assert.doesNotMatch(modelAuthSource, /runOpenClaw(Json)?/);
   assert.match(plannerSource, /getOpenClawAdapter\(\)\.runAgentTurn/);
