@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-human-control-inbox-certification",
-  "generatedAt": "2026-12-20T13:26:17.029Z",
-  "certifiedCodeHead": "ac9e79a46bf4ba89359c304976875bd64791240f",
+  "generatedAt": "2026-12-20T15:25:26.606Z",
+  "certifiedCodeHead": "9de3488675beb5b8df20b4b7fabe6785266a67ee",
   "openClaw": {
     "release": "2026.12.7",
     "source": "717efdcffbbea0a66b5c6113889e1d0562550e3c",

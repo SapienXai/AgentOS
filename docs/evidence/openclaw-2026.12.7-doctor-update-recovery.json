@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-native-doctor-update-recovery-certification",
-  "generatedAt": "2026-12-20T13:29:36.973Z",
-  "certifiedCodeHead": "ac9e79a46bf4ba89359c304976875bd64791240f",
+  "generatedAt": "2026-12-20T15:26:12.416Z",
+  "certifiedCodeHead": "9de3488675beb5b8df20b4b7fabe6785266a67ee",
   "openClaw": {
     "release": "2026.12.7",
     "source": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
@@ -177,7 +177,7 @@
     "upstreamScopeSource": {
       "kind": "pinned-openclaw-source-descriptor",
       "path": "src/gateway/methods/core-descriptors.ts",
-      "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
+      "sourceCommit": null,
       "descriptorSha256": "5f3f7c7db733489ba0f9e7921792054b87183c5297786249a803330d84dd73fb"
     },
     "upstreamScopes": {

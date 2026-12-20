@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-20T13:26:26.743Z",
+  "generatedAt": "2026-12-20T15:24:47.315Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
     "branch": "main",
-    "codeCommitUnderTest": "ac9e79a46bf4ba89359c304976875bd64791240f",
+    "codeCommitUnderTest": "9de3488675beb5b8df20b4b7fabe6785266a67ee",
     "evidenceCommit": null,
     "openClawPackageVersion": "2026.12.7",
     "openClawSourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
