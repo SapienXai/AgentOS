@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "artifactType": "openclaw-workforce-acceptance",
-  "generatedAt": "2026-12-20T19:27:14.385Z",
+  "generatedAt": "2026-12-20T19:41:08.864Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "agentosCommit": "19a75aac8d8669b92045bf0bad571087dd291190",
+    "agentosCommit": "224a9720f954d5affbb91b0dd2a1bd54936d4ebd",
     "openClaw": {
       "version": "2026.12.7",
       "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
@@ -116,12 +116,12 @@
     "persistedSidecar": true,
     "missionListFromPersistedSidecar": true,
     "missionDetailFromPersistedSidecar": true,
-    "requestId": "workforce-product-path-1797794839992",
-    "dispatchId": "dispatch-608380a8-6dd7-41c0-b1fd-e5ebed12cb57",
+    "requestId": "workforce-product-path-1797795673931",
+    "dispatchId": "dispatch-10fb1452-1671-420d-ae5d-a5da8c7afe25",
     "agentId": "main",
     "workspaceId": "workspace",
-    "sessionKey": "agent:main:explicit:dispatch-608380a8-6dd7-41c0-b1fd-e5ebed12cb57",
-    "runId": "dispatch-608380a8-6dd7-41c0-b1fd-e5ebed12cb57"
+    "sessionKey": "agent:main:explicit:dispatch-10fb1452-1671-420d-ae5d-a5da8c7afe25",
+    "runId": "dispatch-10fb1452-1671-420d-ae5d-a5da8c7afe25"
   },
   "concurrentAdmission": {
     "unrelatedRequestCount": 2,
