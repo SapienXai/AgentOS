@@ -62,3 +62,15 @@ test("AgentOS request policy does not let an old-generation read populate new ca
   );
   assert.equal(sendCount, 2);
 });
+
+test("a read started during connection setup cannot seed a later reconnect", async () => {
+  for (const generation of [1, 2]) {
+    const policy = new AgentOsGatewayRequestPolicy();
+    await policy.request("models.list", {}, {}, { safety: "read" }, async () => ({}), {
+      lifecycleState: "connecting",
+      generation: 0,
+      getCurrentState: () => ({ lifecycleState: "connected", generation })
+    });
+    assert.equal(policy.getDiagnostics().cachedReadRequestCount, generation === 1 ? 1 : 0);
+  }
+});

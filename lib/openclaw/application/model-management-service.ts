@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { captureCatalogConnection } from "@/lib/openclaw/application/model-catalog-cache-service";
 import { listOpenClawModels } from "@/lib/openclaw/application/catalog-service";
 import { addOpenClawModelsToConfig } from "@/lib/openclaw/application/model-provider-state-service";
 import type {
@@ -72,6 +73,7 @@ export async function readModelManagementState(
   const checkedAt = new Date().toISOString();
   const view = options.view ?? "default";
   const adapter = getOpenClawAdapter();
+  const connection = captureCatalogConnection();
   const [catalogResult, authResult, configResult, agentsResult, setupResult, sessionsResult] = await Promise.all([
     listOpenClawModels(
       {
@@ -172,6 +174,7 @@ export async function readModelManagementState(
       }
     }
   }
+  connection.assertCurrent();
   const linkedAgents = new Map<string, number>();
 
   if (agentsResult.ok) {

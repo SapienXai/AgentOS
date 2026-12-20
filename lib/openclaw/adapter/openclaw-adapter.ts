@@ -181,7 +181,7 @@ export interface OpenClawAdapter {
     safety: "read" | "mutation"
   ): Promise<TPayload>;
   /** Identity used to prevent answers crossing a Gateway reconnect. */
-  getConnectionIdentity?(): { client: OpenClawGatewayClient; connectionId: string | null };
+  getConnectionIdentity?(options?: { includeConnectionId?: boolean }): { client: OpenClawGatewayClient; connectionId: string | null };
   /** Read the official transport generation without creating a new connection. */
   getNativeConnectionGeneration?(): number | null;
   invalidateReadCache?(): void;
@@ -508,11 +508,11 @@ export class GatewayBackedOpenClawAdapter implements OpenClawAdapter, OpenClawGa
     });
   }
 
-  getConnectionIdentity() {
+  getConnectionIdentity(options?: { includeConnectionId?: boolean }) {
     const client = this.getClient();
     return {
       client,
-      connectionId: client.getDiagnostics?.()?.operatorIdentity?.connectionId ?? null
+      connectionId: options?.includeConnectionId === false ? null : client.getDiagnostics?.()?.operatorIdentity?.connectionId ?? null
     };
   }
 

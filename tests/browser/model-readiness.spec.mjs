@@ -6,9 +6,11 @@ test("a worker's assigned model loses its positive badge and actions on cooldown
   await new ChannelAcceptanceFixture().install(page);
   let cooldown = false;
   const reads = [];
+  const setupReads = [];
   await page.route("**/api/models/management**", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     if (params.get("view") === "all") reads.push(params.get("agentId"));
+    if (params.has("setup")) setupReads.push(params.get("agentId"));
     const blocked = cooldown && params.get("agentId") === agentId;
     await route.fulfill({
       json: {
@@ -34,6 +36,7 @@ test("a worker's assigned model loses its positive badge and actions on cooldown
   await expect(use).toBeVisible();
   await expect(page.getByText("Assigned", { exact: true })).toBeVisible();
   await expect(page.getByText(/shared across the workspace/)).toBeVisible();
+  expect(setupReads).toEqual([]);
   cooldown = true;
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(use).toHaveCount(0);
@@ -42,4 +45,7 @@ test("a worker's assigned model loses its positive badge and actions on cooldown
   await expect(page.getByText("Cooling down", { exact: true })).toHaveCount(2);
   expect(reads.length).toBeGreaterThanOrEqual(2);
   expect(reads.every((id) => id === agentId)).toBe(true);
+  await page.getByRole("tab", { name: "Providers" }).click();
+  await expect.poll(() => setupReads).toContain(agentId);
+  expect(setupReads).toContain(null);
 });

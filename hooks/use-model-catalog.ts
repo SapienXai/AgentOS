@@ -161,30 +161,25 @@ export function useModelCatalog({
     }
   }
   const reconcileCatalog = useEffectEvent(() => {
-    void refresh(true);
+    void refresh();
   });
 
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-
-    void refresh();
-    return () => { sequence.current += 1; };
-    // Catalog loading is intentionally keyed only by visibility; snapshot updates are merged below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentId, enabled, sessionKey, view]);
-
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-
-    const interval = window.setInterval(() => {
+    if (!enabled) return;
+    let interval: number | undefined;
+    const syncVisibility = () => {
+      window.clearInterval(interval);
+      if (document.hidden) return;
       reconcileCatalog();
-    }, MODEL_CATALOG_RECONCILE_INTERVAL_MS);
-
-    return () => window.clearInterval(interval);
+      interval = window.setInterval(() => reconcileCatalog(), MODEL_CATALOG_RECONCILE_INTERVAL_MS);
+    };
+    document.addEventListener("visibilitychange", syncVisibility);
+    syncVisibility();
+    return () => {
+      sequence.current += 1;
+      document.removeEventListener("visibilitychange", syncVisibility);
+      window.clearInterval(interval);
+    };
   }, [agentId, enabled, sessionKey, view]);
 
   const models = useMemo(

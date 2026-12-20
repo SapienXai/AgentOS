@@ -141,9 +141,9 @@ export class AgentOsGatewayRequestPolicy {
       .then(send)
       .then((payload) => {
         const current = connection.getCurrentState();
-        const generationMatches = startedConnected
-          ? current.generation === requestGeneration
-          : current.lifecycleState === "connected";
+        // A queued request may wait for one native hello, never a second reconnect.
+        const generationMatches = current.generation === requestGeneration ||
+          (!startedConnected && current.generation === requestGeneration + 1);
 
         if (
           requestEpoch === this.#epoch &&

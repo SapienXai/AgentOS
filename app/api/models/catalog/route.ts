@@ -12,6 +12,7 @@ import {
 } from "@/lib/openclaw/application/model-provider-state-service";
 import {
   beginCatalogRead,
+  captureCatalogConnection,
   clearModelCatalogCache,
   readModelCatalogCache,
   resolveModelCatalogCacheAgeMs,
@@ -52,10 +53,12 @@ const catalogAddSchema = z.object({
 
 export async function GET() {
   try {
+    const connection = captureCatalogConnection();
     const [result, configuredModelIds] = await Promise.all([
       readGlobalCatalog(),
       readOpenClawConfiguredModelIds()
     ]);
+    connection.assertCurrent();
     return NextResponse.json(
       redactSecrets({
         ...result,
@@ -136,6 +139,7 @@ async function readGlobalCatalog(): Promise<CatalogReadResult> {
     if (!writeModelCatalogCache(models, read, started)) throw new Error("Catalog read superseded.");
     return { models, source: "openclaw", checkedAt: new Date(started).toISOString(), age: 0 };
   } catch (catalogError) {
+    read.connection.assertCurrent();
     const cachedCatalog = readModelCatalogCache();
     if (cachedCatalog) {
       return {

@@ -371,3 +371,48 @@ test("a failed refresh cannot be resurrected by an older successful request", as
   assert.equal(await old, null);
   await assert.rejects(catalog.loadModelCatalog("all"), /offline/);
 });
+
+test("a reconnect during a scoped catalog read discards the old generation", async () => {
+  let generation = 1;
+  setOpenClawAdapterForTesting({
+    getNativeConnectionGeneration: () => generation,
+    listModels: async () => ({ models: [] }),
+    listAgents: async () => ({ agents: [] }),
+    getConfig: async () => ({}),
+    call: async () => ({ providers: [] })
+  } as unknown as OpenClawAdapter);
+  const pending = read({ agentId: "worker" });
+  generation++;
+  await assert.rejects(pending, /connection changed/i);
+  assert.deepEqual((await read({ agentId: "worker" })).models, []);
+});
+
+test("global fallback stays with the native client and connection that produced it", () => {
+  let generation = 0;
+  let client = {};
+  setOpenClawAdapterForTesting({
+    getNativeConnectionGeneration: () => generation,
+    getConnectionIdentity: () => ({ client, connectionId: null })
+  } as unknown as OpenClawAdapter);
+  clearModelCatalogCache();
+  const initial = beginCatalogRead();
+  generation = 1;
+  assert.equal(writeModelCatalogCache([], initial), true);
+  assert.ok(readModelCatalogCache());
+  const old = beginCatalogRead();
+  generation++;
+  assert.equal(readModelCatalogCache(), null);
+  assert.equal(writeModelCatalogCache([], old), false);
+  assert.equal(writeModelCatalogCache([]), true);
+  client = {};
+  assert.equal(readModelCatalogCache(), null);
+});
+
+test("a cached offline result is invalid after the first successful hello", () => {
+  let generation = 0;
+  setOpenClawAdapterForTesting({ getNativeConnectionGeneration: () => generation } as unknown as OpenClawAdapter);
+  clearModelCatalogCache();
+  writeModelCatalogCache([]);
+  generation = 1;
+  assert.equal(readModelCatalogCache(), null);
+});

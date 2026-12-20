@@ -34,6 +34,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const sourceMission = params.get("mission");
   const catalogProvider = params.get("provider") || "";
   const connectTarget = params.get("connect");
+  const needsSetup = section !== "catalog" || Boolean(connectTarget);
   const requestedAgentId = params.get("agent");
   const scope = snapshot.agents.find((agent) => agent.id === requestedAgentId);
   const [scopedConnection, setScopedConnection] = useState<{ agentId: string; state: ModelManagementSnapshot } | null>(null);
@@ -46,7 +47,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const catalogReadRef = useRef(0);
   const employeeReadRef = useRef(0);
-  const [catalogEvidence, setCatalogEvidence] = useState<Pick<ModelManagementSnapshot, "checkedAt" | "diagnostics"> | null>(null);
+  const [catalogEvidence, setCatalogEvidence] = useState<Pick<ModelManagementSnapshot, "checkedAt" | "diagnostics" | "selection" | "permissions" | "defaultModel" | "fallbackModels"> | null>(null);
   const modelsReadRef = useRef(0);
   const connectTriggerRef = useRef<HTMLElement | null>(null);
   const headerConnectRef = useRef<HTMLButtonElement>(null);
@@ -132,7 +133,8 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
       const payload = await readManagement({ view: "all", force, agentId: scopedAgentId });
       if (read === catalogReadRef.current) {
         setCatalog(payload.models);
-        setCatalogEvidence({ checkedAt: payload.checkedAt, diagnostics: payload.diagnostics });
+        const { checkedAt, diagnostics, selection, permissions, defaultModel, fallbackModels } = payload;
+        setCatalogEvidence({ checkedAt, diagnostics, selection, permissions, defaultModel, fallbackModels });
       }
     } catch (cause) {
       if (read === catalogReadRef.current) {
@@ -145,7 +147,11 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
     }
   }, [scopedAgentId]);
 
-  useEffect(() => { void loadManagement(); }, []);
+  // The native all-model response already includes scoped selection and permissions.
+  // Load provider setup only when opening the dialog or leaving the catalog.
+  useEffect(() => {
+    if (needsSetup) void loadManagement();
+  }, [needsSetup]);
   useEffect(() => {
     setCatalog([]);
     setCatalogEvidence(null);
@@ -155,7 +161,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
     if (section === "catalog" && (!requestedAgentId || scopedAgentId)) void loadCatalog();
     return () => { catalogReadRef.current += 1; };
   }, [section, requestedAgentId, scopedAgentId, loadCatalog]);
-  const connectionPermissionsLoaded = management?.permissions !== undefined;
+  const connectionPermissionsLoaded = needsSetup && management?.permissions !== undefined;
   useEffect(() => {
     if (!scopedAgentId || !connectionPermissionsLoaded) return;
     const controller = new AbortController();
@@ -166,13 +172,13 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
 
   const models = management?.models ?? [];
   const evidence = section === "catalog" ? catalogEvidence : scope ? scopedState : management;
-  const defaultModel = management?.defaultModel !== undefined ? management.defaultModel :
+  const defaultModel = evidence?.defaultModel !== undefined ? evidence.defaultModel :
     snapshot.diagnostics.modelReadiness.resolvedDefaultModel ?? snapshot.diagnostics.modelReadiness.defaultModel ?? null;
   const displayModels = requestedAgentId ? scopedState?.models ?? [] : models;
   const shownModel = scope
-    ? scopedState?.selection?.inherited ? scopedState.defaultModel : scopedState?.selection?.configuredModelId ?? null
+    ? evidence?.selection?.inherited ? evidence.defaultModel : evidence?.selection?.configuredModelId ?? null
     : defaultModel;
-  const displayFallbacks = scope ? scopedState?.selection?.fallbackModels ?? [] : management?.fallbackModels ?? [];
+  const displayFallbacks = scope ? evidence?.selection?.fallbackModels ?? [] : evidence?.fallbackModels ?? [];
   const fallbackModels = management?.fallbackModels ?? [];
   const availableModels = models.filter((model) => model.available === true && !model.advanced.disabled && !model.advanced.deprecated);
   const selectedModel = displayModels.find((model) => model.id === selectedModelId) ?? catalog.find(model => model.id === inspectedCatalogModel?.id);
@@ -180,9 +186,10 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const visibleModels = displayModels.filter((model) =>
     !query || `${model.name} ${model.providerName} ${model.id} ${model.tags.join(" ")}`.toLowerCase().includes(query));
   const providers = requestedAgentId ? scopedState?.providers ?? buildFallbackProviders(displayModels) : management?.providers ?? buildFallbackProviders(models);
-  const canManageModels = management?.permissions?.canManageModels === true;
-  const canManageSecrets = management?.permissions?.canManageSecrets === true;
-  const canManageAgentModels = management?.permissions?.canManageAgentModels === true;
+  const permissions = needsSetup ? management?.permissions : catalogEvidence?.permissions;
+  const canManageModels = permissions?.canManageModels === true;
+  const canManageSecrets = permissions?.canManageSecrets === true;
+  const canManageAgentModels = permissions?.canManageAgentModels === true;
   const defaultAgent = management?.permissions?.canSetDefaultAgent ? management.defaultAgent : undefined;
   const visibleFallbacks = fallbackDraft;
   const modalProviders = !scope || scopedState ? providers : null;
@@ -243,7 +250,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
           actions={canManageSecrets ? <Button ref={headerConnectRef} className="min-h-11 w-full sm:w-auto"
             onClick={(event) => openConnection("all", event.currentTarget)}>
             <Plus aria-hidden="true" className="mr-1.5 size-4" />Connect provider
-          </Button> : loading && !management ? <div aria-hidden className="h-11 w-full rounded-lg bg-muted motion-safe:animate-pulse sm:w-44" /> : null} />
+          </Button> : (needsSetup ? loading && !management : catalogLoading) ? <div aria-hidden className="h-11 w-full rounded-lg bg-muted motion-safe:animate-pulse sm:w-44" /> : null} />
         {evidence?.checkedAt && <div role="status" className="text-xs text-muted-foreground">
           OpenClaw · {scope?.name ?? "Workspace"} · Checked <time dateTime={evidence.checkedAt}>{new Date(evidence.checkedAt).toLocaleTimeString()}</time>
           {evidence.diagnostics?.catalogWarning && <p>{evidence.diagnostics.catalogWarning}</p>}
@@ -333,7 +340,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
               onAdd={async (provider, modelIds) => {
                 const saved = await mutate({ action: "add-models", provider, modelIds, agentId: scopedAgentId }, modelIds.length === 1 ? "Model added." : "Models added.");
                 if (saved) {
-                  await Promise.all([loadCatalog(true), scopedAgentId && readEmployee(scopedAgentId, true)]);
+                  await loadCatalog(true);
                 }
                 return saved;
               }} />
@@ -356,7 +363,10 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
       open agentId={scope.id} snapshot={snapshot} initialModelId={agentModelPicker.initialModelId}
       surfaceTheme={surfaceTheme}
       onOpenChange={(open) => { if (!open) setAgentModelPicker(null); }}
-      onRefresh={async () => { await Promise.all([refresh(), readEmployee(scope.id, true), loadManagement()]); }}
+      onRefresh={async () => {
+        if (section === "catalog") await Promise.all([refresh(), loadCatalog(true)]);
+        else await Promise.all([refresh(), readEmployee(scope.id, true), loadManagement()]);
+      }}
       onOpenAddModels={(provider) => provider ? openConnection(provider) : setLocation({ view: "all" })}
     /> : null}
     {showConnection && modalProviders ? <ConnectProviderDialog key={connectTarget} open providers={modalProviders} onBrowse={openCatalog}
