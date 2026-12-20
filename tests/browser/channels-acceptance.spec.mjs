@@ -292,3 +292,34 @@ test("Agent badges show Telegram 2 and Discord 1 while default-only routes stay 
   await expect(page.getByRole("tooltip")).toContainText("Discord · 1 route");
   expect(await page.getByRole("button", { name: "Open Telegram connections for Main" }).count()).toBe(0);
 });
+
+for (const [theme, width] of [["light", 1280], ["dark", 390]]) {
+  test(`MCP sign-in refreshes on the native deadline and after reconnect · ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.addInitScript(mode => localStorage.setItem("mission-control-surface-theme", mode), theme);
+    await new ChannelAcceptanceFixture().install(page);
+    let reads = 0;
+    let renewed = false;
+    let expired = false;
+    await page.route("**/api/integrations/mcp", async route => {
+      expect(route.request().method()).toBe("GET");
+      reads++;
+      await route.fulfill({ json: {
+        servers: [{ name: "calendar", auth: "shared", enabled: true, transport: "streamable-http",
+          sharedSignIn: !expired || renewed ? "authorized" : "requires-authorization" }],
+        ...(!expired ? { recheckAfterMs: 1800 } : {})
+      } });
+    });
+    await page.goto(`/mission-control?connectApp=mcp&connectAgent=${ids.agentId}&connectWorkspace=${ids.workspaceId}`);
+    const verified = page.getByText("Shared sign-in verified at last refresh.");
+    await expect(verified).toBeVisible({ timeout: 25000 });
+    expired = true;
+    const before = reads;
+    await expect(page.getByText("Shared sign-in needs authorization.")).toBeVisible({ timeout: 6000 });
+    expect(reads).toBe(before + 1);
+    renewed = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(verified).toBeVisible();
+    expect(reads).toBe(before + 2);
+  });
+}

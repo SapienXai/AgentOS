@@ -1,11 +1,13 @@
 import runtimeTarget from "@/lib/openclaw/runtime-target.json";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { GET as readMcp } from "@/app/api/integrations/mcp/route";
+import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { setOpenClawGatewayClientForTesting } from "@/lib/openclaw/client/gateway-client-factory";
 import { NativeWsOpenClawGatewayClient } from "@/lib/openclaw/client/native-ws-gateway-client";
 import { isGatewayMutationMethod } from "@/lib/openclaw/client/native-ws-gateway-policy";
@@ -640,4 +642,55 @@ test("identity inventory follows the exact runtime descriptor and current AgentO
   assert.deepEqual(OPENCLAW_CAPABILITY_SCOPES.canUseTalkSecrets, ["operator.talk.secrets"]);
   assert.ok(OPENCLAW_8_2_IDENTITY_INVENTORY.some((entry) => entry.methodOrField === "users.list"));
   assert.ok(OPENCLAW_8_2_IDENTITY_INVENTORY.some((entry) => entry.methodOrField === "sessions.create/patch/delete/dispatch" && entry.dynamicAuthorization));
+});
+
+test("MCP inventory retains only native shared status and its recheck deadline", async () => {
+  const previous = process.env.AGENTOS_RUNTIME_DIR;
+  const root = await mkdtemp(path.join(tmpdir(), "agentos-mcp-"));
+  const env = process.env as Record<string, string | undefined>;
+  const previousMode = env.NODE_ENV;
+  env.NODE_ENV = "development";
+  process.env.AGENTOS_RUNTIME_DIR = root;
+  const calls: string[] = [];
+  const request = new Request("http://127.0.0.1:3000/api/integrations/mcp", { headers: { host: "127.0.0.1:3000" } });
+  const servers = {
+    shared: { url: "https://example.com/private-path", auth: "oauth" },
+    individual: { url: "https://example.com/private-path", auth: "oauth", oauth: { identity: "per-requester" } }
+  };
+  let invalid = false;
+  setOpenClawGatewayClientForTesting(fakeClient(nativeIdentity(["operator.admin", "operator.read"])));
+  setOpenClawAdapterForTesting({
+    async call(method: string, _params: unknown, options: { allowCliFallback?: boolean }) {
+      calls.push(method);
+      assert.equal(options.allowCliFallback, false);
+      if (method === "config.get") return { valid: true, hash: "hash", config: { mcp: { servers } } };
+      return {
+        recheckAfterMs: invalid ? -1 : 1500,
+        servers: Object.keys(servers).map(serverName => ({ serverName, state: "authorized", extra: "private-field" }))
+      };
+    }
+  } as unknown as OpenClawAdapter);
+  try {
+    const response = await readMcp(request);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Cache-Control") ?? "", /no-store/);
+    const result = await response.json();
+    assert.deepEqual(calls, ["config.get", "mcp.authStatus"]);
+    assert.equal(result.recheckAfterMs, 1500);
+    assert.equal(result.servers[0].sharedSignIn, undefined);
+    assert.equal(result.servers[1].sharedSignIn, "authorized");
+    assert.doesNotMatch(JSON.stringify(result), /private-path|private-field/);
+    invalid = true;
+    const unknown = await (await readMcp(request)).json();
+    assert.equal(unknown.recheckAfterMs, undefined);
+    assert.equal(unknown.servers[1].sharedSignIn, null);
+  } finally {
+    setOpenClawAdapterForTesting(null);
+    setOpenClawGatewayClientForTesting(null);
+    if (previousMode === undefined) delete env.NODE_ENV;
+    else env.NODE_ENV = previousMode;
+    if (previous === undefined) delete process.env.AGENTOS_RUNTIME_DIR;
+    else process.env.AGENTOS_RUNTIME_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  }
 });

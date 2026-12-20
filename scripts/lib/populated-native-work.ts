@@ -6,6 +6,7 @@ import net from "node:net";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createOfficialBackedOpenClawGatewayClient } from "@/lib/openclaw/client/official-gateway-factory";
+import { getWorkerEffectiveCapabilities } from "@/lib/openclaw/application/worker-capability-service";
 import { OPENCLAW_TARGET_VERSION } from "@/lib/openclaw/versions";
 import { createOpenClawRuntimeProviderFixture } from "@/scripts/openclaw-runtime-provider-fixture";
 import { isDisposableProcessStopped, stopDisposableProcess } from "./disposable-openclaw-env";
@@ -120,6 +121,17 @@ export async function proveNativeWork(repetitions: number, deps: MissionDispatch
         else {
           assert(!JSON.stringify(history).includes(nonce));
           assert.match(answer, /^DENIED$|can't use the tool "read" here because it isn't available/);
+        }
+        // Compare the employee projection with the tool outcome for this exact session.
+        // Sample both policies once, without multiplying inventory RPCs across restarts.
+        if (i === 0) {
+          const access = await getWorkerEffectiveCapabilities(agentId, { sessionKey });
+          assert.equal(access.sources.toolsEffective, "native");
+          const read = access.capabilities.find(item => item.evidence.tool?.toolIds?.includes("read"));
+          assert.ok(read, "Missing read capability in the native inventory");
+          if (agentId === "main") assert.equal(read.status, "available");
+          else assert.ok(read.status === "blocked" || read.status === "unavailable",
+            "The restricted worker cannot read the proof file but the session projection did not reflect that");
         }
         await reconcileMissionDispatchRuntimeState(created, {
           id: "runtime:gateway:" + result.runId, source: "turn", key: sessionKey!, title: created.mission,

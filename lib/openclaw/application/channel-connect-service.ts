@@ -3,6 +3,7 @@ import "server-only";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { getOpenClawLifecycleService } from "@/lib/openclaw/lifecycle/service";
 import {
+  channelPluginState,
   isPluginApiVersionMismatch,
   resolveChannelPluginActivation
 } from "@/lib/openclaw/application/channel-plugin-compat";
@@ -22,6 +23,8 @@ import { resolveGatewayUrl } from "@/lib/openclaw/client/native-ws-gateway-polic
 import { getOpenClawStateRootPath } from "@/lib/openclaw/state/paths";
 import { isLoopbackHost } from "@/lib/security/local-operator";
 import type { ConnectorCatalogResponse, NativeChannelListing } from "@/lib/agentos/integrations/connector-catalog";
+
+export { channelPluginState };
 
 export const CHANNEL_CONNECT_PROVIDERS = [
   "whatsapp",
@@ -254,22 +257,6 @@ export async function getChannelConnectRuntimeEvidence(): Promise<ChannelConnect
     pluginDiscoveryError: pluginsResult.error,
     configAccounts
   };
-}
-
-// Account configuration survives plugin disablement and removal.
-export function channelPluginState(plugin?: {
-  installed?: boolean; enabled?: boolean; status?: string; runtimeState?: string;
-  capabilityConsentRequired?: boolean;
-} | null) {
-  const status = plugin?.status?.trim().toLowerCase();
-  const runtime = plugin?.runtimeState?.trim().toLowerCase();
-  const pluginInstalled = Boolean(plugin && plugin.installed !== false &&
-    !["missing", "uninstalled", "not-installed"].includes(status ?? ""));
-  const pluginEnabled = pluginInstalled && plugin?.enabled !== false && !plugin?.capabilityConsentRequired &&
-    !["disabled", "error", "failed", "blocked", "inactive", "unloaded"].includes(status ?? "") &&
-    (runtime ? ["active", "loaded", "ready"].includes(runtime)
-      : plugin?.enabled === true || status === "enabled" || status === "loaded");
-  return { pluginInstalled, pluginEnabled };
 }
 
 export async function getChannelConnectOverview(runtimeEvidence?: ChannelConnectRuntimeEvidence): Promise<ChannelConnectOverview> {

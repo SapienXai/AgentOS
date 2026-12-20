@@ -47,13 +47,23 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    void (async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending = false;
+    let retryOnReturn = false;
+    async function readInventory() {
+      if (pending || controller.signal.aborted) return;
+      pending = true;
+      clearTimeout(timer);
+      retryOnReturn = true;
       try {
         const response = await fetch("/api/integrations/mcp", { cache: "no-store", signal: controller.signal });
-        const result = await response.json() as { servers?: Server[]; controlUiUrl?: string | null; error?: string };
+        const result = await response.json() as {
+          servers?: Server[]; controlUiUrl?: string | null; recheckAfterMs?: number; error?: string;
+        };
         if (controller.signal.aborted) return;
-        if (!response.ok || !result.servers) {
+        if (!response.ok || !Array.isArray(result.servers)) {
           setInventory(null);
+          retryOnReturn = response.status >= 500;
           setReadError(response.status === 401 || response.status === 403
             ? "MCP configuration is available to authorized operators."
             : (result.error || "OpenClaw could not read the MCP inventory."));
@@ -61,14 +71,40 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
         }
         setReadError("");
         setInventory({ servers: result.servers, controlUiUrl: result.controlUiUrl });
+        retryOnReturn = result.servers.some(server => server.auth === "shared" && server.sharedSignIn !== "authorized");
+        // Only OpenClaw knows when the shared OAuth evidence expires.
+        if (result.recheckAfterMs && result.recheckAfterMs > 0) {
+          timer = setTimeout(() => {
+            setInventory(current => current && {
+              ...current,
+              servers: current.servers.map(server => server.sharedSignIn === "authorized"
+                ? { ...server, sharedSignIn: null } : server)
+            });
+            if (document.hidden) retryOnReturn = true;
+            else void readInventory();
+          }, Math.min(2_147_483_647, Math.max(1000, result.recheckAfterMs)));
+        }
       } catch {
         if (!controller.signal.aborted) {
           setInventory(null);
           setReadError("OpenClaw could not read the MCP inventory.");
         }
+      } finally {
+        pending = false;
       }
-    })();
-    return () => controller.abort();
+    }
+    function checkOnReturn() {
+      if (retryOnReturn && !document.hidden) void readInventory();
+    }
+    void readInventory();
+    window.addEventListener("focus", checkOnReturn);
+    document.addEventListener("visibilitychange", checkOnReturn);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      window.removeEventListener("focus", checkOnReturn);
+      document.removeEventListener("visibilitychange", checkOnReturn);
+    };
   }, [open, revision]);
 
   const refresh = () => {
@@ -133,7 +169,10 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
   }
 
   return (
-    <details open={open} className="border-t border-border/70 pt-3" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details open={open} className="border-t border-border/70 pt-3" onToggle={(event) => {
+      setOpen(event.currentTarget.open);
+      if (!event.currentTarget.open) setInventory(null);
+    }}>
       <summary className="cursor-pointer text-xs font-semibold">MCP integrations</summary>
       {open ? (
         <div className="mt-2 space-y-3 text-xs">
@@ -180,7 +219,7 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
                         </p>}
                         {server.auth === "shared" ? (
                           <>
-                            <p className="text-muted-foreground">
+                            <p className="text-muted-foreground" aria-live="polite">
                               {server.sharedSignIn ? sharedSignInLabels[server.sharedSignIn] : "Shared sign-in status unavailable."}
                             </p>
                             <p className="text-muted-foreground">
@@ -196,7 +235,9 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
                       </div>
                       <div className="flex flex-wrap gap-1">
                         {agentAccess && namespaceVerified && (available || disconnected) ? (
-                          <Button type="button" size="sm" variant="secondary" disabled={busy}
+                          <Button type="button" size="sm" variant="secondary"
+                            disabled={busy || (disconnected && (!server.enabled ||
+                              (server.auth === "shared" && server.sharedSignIn !== "authorized")))}
                             onClick={() => void updateAgentServer(server.name, pattern, !disconnected)}>
                             {disconnected ? "Connect to agent" : "Disconnect"}
                           </Button>
@@ -259,7 +300,7 @@ export function McpIntegrationsPanel({ agentAccess, effectiveTools, initiallyOpe
             {effectiveTools?.length ? (
               <ul className="space-y-1 text-muted-foreground">
                 {effectiveTools.map(({ id, available }) => (
-                  <li key={id} className="break-words">{id} · {available ? "Available" : "Denied by session"}</li>
+                  <li key={id} className="break-words">{id} · {available ? "Listed for session" : "Denied by session"}</li>
                 ))}
               </ul>
             ) : <p className="text-muted-foreground">{effectiveTools

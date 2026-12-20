@@ -157,6 +157,36 @@ export async function createBrowserAccount(input: {
   };
 }
 
+function requireVerificationView(
+  registry: BrowserAccountRegistry,
+  account: BrowserAccountRecord,
+  ownerUserId: string,
+  providerSessionId: string,
+  now: Date,
+  expectedViewId?: string
+) {
+  const view = registry.liveViews.find((entry) =>
+    entry.accountId === account.id &&
+    entry.providerSessionId === providerSessionId &&
+    entry.ownerUserId === ownerUserId &&
+    !entry.revokedAt
+  );
+  const lease = account.concurrencyLease;
+  if (
+    !view || (expectedViewId && view.id !== expectedViewId) ||
+    !(Date.parse(view.sessionExpiresAt) > now.getTime()) ||
+    !lease || !(Date.parse(lease.expiresAt) > now.getTime()) ||
+    lease.leaseId !== view.leaseId || lease.fencingToken !== view.fencingToken
+  ) {
+    throw new BrowserAccountError(
+      "The browser login session is invalid or expired.",
+      409,
+      "browser-verification-session-invalid"
+    );
+  }
+  return view;
+}
+
 export async function confirmBrowserAccountLogin(input: {
   actor: BrowserAccountActor;
   accountId: string;
@@ -167,29 +197,14 @@ export async function confirmBrowserAccountLogin(input: {
   const actor = normalizeActor(input.actor);
   const now = input.now ?? new Date();
   let authenticationStatus: BrowserAuthenticationStatus = "unknown";
+  let viewId: string | undefined;
   let providerVerifiedAt: string | null = null;
 
   if (input.providerSessionId) {
     const registry = await readRegistry();
     const account = requireOwnedAccount(registry, input);
-    const liveView = registry.liveViews.find((entry) =>
-      entry.accountId === account.id &&
-      entry.providerSessionId === input.providerSessionId &&
-      entry.ownerUserId === actor.userId &&
-      !entry.revokedAt
-    );
-    if (
-      !liveView ||
-      Date.parse(liveView.sessionExpiresAt) <= now.getTime() ||
-      account.concurrencyLease?.leaseId !== liveView.leaseId ||
-      account.concurrencyLease.fencingToken !== liveView.fencingToken
-    ) {
-      throw new BrowserAccountError(
-        "The browser login session is invalid or expired.",
-        409,
-        "browser-verification-session-invalid"
-      );
-    }
+    const liveView = requireVerificationView(registry, account, actor.userId, input.providerSessionId, now);
+    viewId = liveView.id;
     try {
       const verification = await getBrowserProvider(account.provider).verifyAuthentication({
         sessionId: liveView.providerSessionId,
@@ -208,6 +223,10 @@ export async function confirmBrowserAccountLogin(input: {
   await mutateRegistry((registry) => {
     const account = requireOwnedAccount(registry, input);
     assertAccountUsable(account, { allowExpired: true, allowNeedsVerification: true });
+    if (input.providerSessionId) {
+      // The operator can close or replace the view while the provider is checking it.
+      requireVerificationView(registry, account, actor.userId, input.providerSessionId, input.now ?? new Date(), viewId);
+    }
     account.connectionStatus =
       authenticationStatus === "verified"
         ? "connected"
@@ -301,13 +320,18 @@ export async function recordBrowserAuthenticationVerification(input: {
   actor: BrowserAccountActor;
   accountId: string;
   workspaceId: string;
+  leaseId: string;
+  fencingToken: number;
   status: BrowserAuthenticationStatus;
   verifiedAt: string | null;
 }) {
   let result: BrowserAccountRecord | null = null;
   await mutateRegistry((registry) => {
     const account = requireOwnedAccount(registry, input);
-    const now = new Date().toISOString();
+    const checkedAt = new Date();
+    requireMatchingLease(account, input.leaseId, input.fencingToken, checkedAt);
+    assertAccountUsable(account);
+    const now = checkedAt.toISOString();
     if (input.status === "verified") {
       account.connectionStatus = "connected";
       account.verificationSource = "provider_verified";
@@ -878,12 +902,8 @@ export async function completeBrowserAccountTaskSession(input: {
     const account = requireOwnedAccount(nextRegistry, input);
     const current = account.concurrencyLease;
     const now = new Date().toISOString();
-    if (
-      current?.leaseId === input.leaseId &&
-      current.fencingToken === input.fencingToken
-    ) {
-      account.concurrencyLease = null;
-    }
+    if (current?.leaseId !== input.leaseId || current.fencingToken !== input.fencingToken) return;
+    account.concurrencyLease = null;
     account.sessionState = cleanupFailed ? "recovery_required" : "idle";
     account.lastUsedAt = now;
     account.updatedAt = now;

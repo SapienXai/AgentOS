@@ -73,13 +73,12 @@ export async function listOpenClawBrowserProfiles(): Promise<OpenClawBrowserProf
     timeoutMs: browserRequestTimeoutMs
   });
 
+  if (!Array.isArray(payload?.profiles)) throw new Error("OpenClaw could not confirm browser profiles.");
   return {
     ok: true,
     generatedAt: new Date().toISOString(),
     source: "openclaw.browser.request",
-    profiles: Array.isArray(payload.profiles)
-      ? payload.profiles.map((profile) => normalizeBrowserProfile(profile)).filter(isBrowserProfileView)
-      : []
+    profiles: payload.profiles.map(normalizeBrowserProfile).filter(isBrowserProfileView)
   };
 }
 
@@ -88,12 +87,23 @@ export async function startOpenClawBrowserProfile(input: {
 }): Promise<OpenClawBrowserProfileMutationResponse> {
   const profileName = normalizeExistingProfileName(input.profileName);
 
-  await callBrowserRequest({
-    method: "POST",
-    path: "/start",
-    query: { profile: profileName },
-    timeoutMs: browserRequestTimeoutMs
-  });
+  try {
+    const reply = await callBrowserRequest<unknown>({
+      method: "POST",
+      path: "/start",
+      query: { profile: profileName },
+      timeoutMs: browserRequestTimeoutMs
+    });
+    if (!isRecord(reply) || reply.ok !== true || reply.profile !== profileName) {
+      throw new Error("OpenClaw did not confirm the requested browser profile.");
+    }
+  } catch (error) {
+    if (!isBrowserTimeout(error)) throw error;
+    const inventory = await listOpenClawBrowserProfiles().catch(() => null);
+    if (!inventory?.profiles.some((profile) =>
+      profile.name === profileName && profile.running && !profile.missingFromConfig
+    )) throw error;
+  }
 
   return {
     ok: true,
@@ -139,11 +149,13 @@ export async function openLoginUrlInOpenClawBrowserProfile(input: {
     tab = recoveredTab;
   }
 
+  const confirmed = confirmedBrowserTab(tab, profileName);
+  if (!confirmed) throw new Error("OpenClaw did not confirm a login tab for this browser profile.");
   return {
     ok: true,
     generatedAt: new Date().toISOString(),
     source: "openclaw.browser.request",
-    tab: normalizeBrowserTab(tab)
+    tab: confirmed
   };
 }
 
@@ -153,41 +165,36 @@ async function recoverOpenLoginTabAfterTimeout(input: {
   loginUrl: string;
   label?: string;
 }) {
-  const message = input.error instanceof Error ? input.error.message : String(input.error);
-  if (!/Timed out waiting for OpenClaw Gateway method "browser\.request"|browser request timed out|timeout/i.test(message)) {
-    return null;
-  }
+  if (!isBrowserTimeout(input.error)) return null;
 
   try {
-    const payload = await callBrowserRequest<{ tabs?: unknown[] }>({
+    const payload = await callBrowserRequest<{ running?: boolean; tabs?: unknown[] }>({
       method: "GET",
       path: "/tabs",
       query: { profile: input.profileName },
       timeoutMs: browserTabRecoveryTimeoutMs
     });
-    const tabs = Array.isArray(payload.tabs) ? payload.tabs.map((tab) => normalizeBrowserTab(tab)) : [];
-    return tabs.find((tab) => isRecoveredLoginTab(tab, input)) ?? null;
+    if (payload.running === false || !Array.isArray(payload.tabs)) return null;
+    const matches = payload.tabs.filter((raw) => {
+      const tab = confirmedBrowserTab(raw, input.profileName);
+      return tab?.url === input.loginUrl && (!input.label || !tab.label || tab.label === input.label);
+    });
+    return matches.length === 1 ? matches[0] : null;
   } catch {
     return null;
   }
 }
 
-function isRecoveredLoginTab(
-  tab: OpenClawBrowserTabView | undefined,
-  input: {
-    loginUrl: string;
-    label?: string;
-  }
-) {
-  if (!tab) {
-    return false;
-  }
+function isBrowserTimeout(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return /Timed out waiting for OpenClaw Gateway method "browser\.request"|browser request timed out|timeout/i.test(message);
+}
 
-  if (input.label && tab.label === input.label) {
-    return true;
-  }
-
-  return tab.url === input.loginUrl;
+function confirmedBrowserTab(raw: unknown, profileName: string) {
+  if (!isRecord(raw) || raw.ok === false ||
+      (raw.resolvedProfile !== undefined && raw.resolvedProfile !== profileName)) return;
+  const tab = normalizeBrowserTab(raw);
+  return tab?.targetId || tab?.tabId ? tab : undefined;
 }
 
 async function callBrowserRequest<TPayload>(params: BrowserRequestParams): Promise<TPayload> {
@@ -201,7 +208,7 @@ async function callBrowserRequest<TPayload>(params: BrowserRequestParams): Promi
         ...(params.body ? { body: params.body } : {}),
         ...(params.timeoutMs ? { timeoutMs: params.timeoutMs } : {})
       },
-      { timeoutMs: params.timeoutMs ?? browserRequestTimeoutMs }
+      { timeoutMs: params.timeoutMs ?? browserRequestTimeoutMs, allowCliFallback: false }
     );
   } catch (error) {
     throw new Error(normalizeBrowserRequestErrorMessage(error, params));

@@ -1,7 +1,7 @@
 import "server-only";
 
+import { channelPluginState } from "@/lib/openclaw/application/channel-plugin-compat";
 import {
-  channelPluginState,
   getChannelConnectOverview,
   getChannelConnectRuntimeEvidence,
   type ChannelConnectProviderView,

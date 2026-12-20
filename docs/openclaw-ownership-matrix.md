@@ -79,6 +79,32 @@ denials, profile binding, explicit empty fallback lists and strict session
 overrides. Never switch the default, replay work or declare success just because
 a deadline elapsed. Refresh through the existing Gateway reads.
 
+## Phase 10 session and integration evidence
+
+OpenClaw owns session policy, tool visibility and channel connections (A).
+The pinned 2026.12.7 Gateway and the 2026.12.16 and 2026.12.18-beta.2
+projections preserve the agent ID, channel ID and session denial on
+`tools.effective`. AgentOS groups these facts for employee and Human Control
+views (C). Grouping by category alone hid restrictions on individual tools.
+Keep distinct decisions and channel dependencies separate. Treat malformed
+or cross-worker responses as unknown. A failed `channels.status` read cannot
+establish account access. Even a connected instance account does not establish
+employee authorization. No extra probes, CLI retries or local grants are needed.
+
+OpenClaw also owns shared MCP authorization, browser profiles and plugin
+activation (A). Project the shared `mcp.authStatus` deadline only while the
+inventory is open (C). Recheck on return from native sign-in when required.
+Keep per-requester authorization native. Tool visibility alone cannot prove
+a successful request. Never copy credentials or run a background refresh loop.
+
+Use `browser.request` for profiles and tabs. After a timeout, read back the
+requested running profile or a unique matching login tab once. Never replay
+the write. The secure browser sidecar (D) fences verification by the current
+lease and Live View. A lost or expired login requires provider verification
+before another assignment. The directory CLI fallback (B) uses the same
+native plugin inventory decision as channel setup. Explicit denial, failed
+runtime and pending consent prevent implicit activation.
+
 ## Reading the matrix
 
 The owner column uses the approved five-way classification:

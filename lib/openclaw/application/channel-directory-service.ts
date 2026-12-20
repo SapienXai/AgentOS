@@ -1,5 +1,6 @@
 import "server-only";
 
+import { channelPluginState } from "@/lib/openclaw/application/channel-plugin-compat";
 import { runOpenClawJson } from "@/lib/openclaw/cli";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import {
@@ -295,15 +296,15 @@ async function readCliDirectoryProviderAvailability(provider: string) {
       (candidate) => candidate.id === provider || candidate.channelIds?.includes(provider)
     );
 
-    if (!plugin) {
+    const { pluginInstalled, pluginEnabled } = channelPluginState(plugin);
+    if (!pluginInstalled) {
       return {
         available: false,
         reason: `OpenClaw provider ${provider} is not installed; directory lookup was skipped to avoid an implicit plugin install.`
       } as const;
     }
 
-    const active = plugin.enabled === true || plugin.status === "loaded" || plugin.status === "enabled";
-    if (!active) {
+    if (!pluginEnabled) {
       return {
         available: false,
         reason: `OpenClaw provider ${provider} is installed but not enabled; directory lookup was skipped to avoid an implicit plugin activation.`

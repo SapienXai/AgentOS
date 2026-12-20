@@ -88,20 +88,17 @@ export async function prepareBrowserTaskBinding(input: {
     const authentication = await provider.verifyAuthentication({
       sessionId: session.sessionId,
       allowedDomains: account.allowedDomains
-    });
+    }).catch(() => ({ status: "unknown" as const, verifiedAt: null }));
     await recordBrowserAuthenticationVerification({
       actor,
+      leaseId: lease.leaseId,
+      fencingToken: lease.fencingToken,
       accountId: account.id,
       workspaceId: account.workspaceId,
       status: authentication.status,
       verifiedAt: authentication.verifiedAt
     });
-    if (
-      authentication.status === "expired" ||
-      authentication.status === "unverified" ||
-      authentication.status === "needs_user_action" ||
-      authentication.status === "unknown"
-    ) {
+    if (authentication.status !== "verified") {
       throw new Error(
         "The browser login could not be revalidated. Open Live View and sign in again."
       );

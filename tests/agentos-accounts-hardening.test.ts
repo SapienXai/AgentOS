@@ -169,6 +169,7 @@ test("browser profile service uses OpenClaw browser.request and sanitizes URL fi
       };
     }
 
+    if (params.path === "/start") return { ok: true, profile: "openclaw" };
     if (params.path === "/tabs/open" && isRecord(params.body)) {
       return {
         tabId: "tab-1",
@@ -389,3 +390,46 @@ function createBrowserAdapter(
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
+
+test("a different profile or malformed native response never confirms a browser start or login tab", async () => {
+  for (const reply of [{ ok: true, profile: "other", resolvedProfile: "other", targetId: "wrong" }, {}]) {
+    setOpenClawAdapterForTesting(createBrowserAdapter(async () => reply));
+    await assert.rejects(startOpenClawBrowserProfile({ profileName: "work" }), /confirm/i);
+    await assert.rejects(openLoginUrlInOpenClawBrowserProfile({
+      profileName: "work", loginUrl: "https://example.com/login"
+    }), /confirm/i);
+  }
+});
+
+test("login timeout cannot select an unrelated or ambiguous tab or replay the write", async () => {
+  for (const tabs of [
+    [{ label: "sign-in", targetId: "x", url: "https://another.example/login" }],
+    ["a", "b"].map(targetId => ({ targetId, label: "sign-in", url: "https://example.com/login" }))
+  ]) {
+    const calls: unknown[] = [];
+    setOpenClawAdapterForTesting(createBrowserAdapter(async (_, params) => {
+      calls.push(params.path);
+      if (params.path === "/tabs/open") throw new Error("browser request timed out");
+      return { tabs };
+    }));
+    await assert.rejects(openLoginUrlInOpenClawBrowserProfile({
+      profileName: "work", label: "sign-in", loginUrl: "https://example.com/login"
+    }));
+    assert.deepEqual(calls, ["/tabs/open", "/tabs"]);
+  }
+});
+
+test("a timed out start is confirmed only by a running native profile without replay", async () => {
+  for (const running of [true, false]) {
+    const calls: unknown[] = [];
+    setOpenClawAdapterForTesting(createBrowserAdapter(async (_, params) => {
+      calls.push(params.path);
+      if (params.path === "/start") throw new Error("browser request timed out");
+      return { profiles: [{ name: "work", driver: "openclaw", running }] };
+    }));
+    const result = startOpenClawBrowserProfile({ profileName: "work" });
+    if (running) assert.equal((await result).ok, true);
+    else await assert.rejects(result, /timed out/);
+    assert.deepEqual(calls, ["/start", "/profiles"]);
+  }
+});

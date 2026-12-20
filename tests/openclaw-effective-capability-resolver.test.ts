@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
+import { isCapabilityOperationallyRelevant } from "@/lib/openclaw/application/human-control-inbox-service";
 import { afterEach, test } from "node:test";
 
 import {
   getWorkerEffectiveCapabilities,
+  readAgentToolPreview,
   normalizeSkillLibraryDetail,
   normalizeSkillLibraryItem,
   readSkillLibraryDetail,
   resolveEffectiveCapability,
   type CapabilityResolutionInput
 } from "@/lib/openclaw/application/worker-capability-service";
-import { setOpenClawAdapterForTesting } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { setOpenClawAdapterForTesting, type OpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 
 afterEach(() => setOpenClawAdapterForTesting(null));
 
@@ -487,4 +489,90 @@ test("worker capability resolution does not turn an effective-tools read failure
   assert.equal(shell?.evidence.effectiveTools?.status, "failed");
   assert.equal(shell?.reasons[0]?.code, "effective_state_unavailable");
   assert.equal(result.sources.toolsEffective, "failed");
+});
+
+function sessionAdapter(
+  tools: Array<{ id: string; deniedBySession?: boolean; channelId?: string }>,
+  options: { agentId?: string; channelError?: boolean; invalid?: boolean } = {}
+) {
+  const agentId = options.agentId ?? "worker";
+  return {
+    async listAgents() { return { agents: [{ id: "worker", tools: tools.map(tool => tool.id) }] }; },
+    async listSessions() { return { sessions: [{ key: "agent:worker:main" }] }; },
+    async getToolsCatalog() { return { agentId: "worker", groups: [] }; },
+    async getEffectiveTools() {
+      return { agentId, profile: "coding", groups: options.invalid ? null : [{
+        id: "core", source: "core", label: "Core",
+        tools: tools.map(tool => ({ label: tool.id, source: tool.channelId ? "channel" : "core", ...tool }))
+      }] };
+    },
+    async getChannelStatus() {
+      if (options.channelError) throw new Error("Gateway timeout");
+      return { channelLabels: {}, channelAccounts: { slack: [{ connected: false }], telegram: [{ connected: true }] } };
+    }
+  } as unknown as OpenClawAdapter;
+}
+
+test("a session denial survives aggregation alongside an allowed tool", async () => {
+  const adapter = sessionAdapter([{ id: "write", deniedBySession: true }, { id: "read" }]);
+  const { capabilities, summary } = await getWorkerEffectiveCapabilities("worker", { adapter });
+  assert.equal(summary.blocked, 1);
+  assert.equal(summary.available, 1);
+  const blocked = capabilities.find(item => item.status === "blocked");
+  assert.deepEqual(blocked?.evidence.tool?.toolIds, ["write"]);
+  assert.equal(blocked?.evidence.tool?.deniedBySession, true);
+  assert.deepEqual(capabilities.find(item => item.status === "available")?.evidence.tool?.toolIds, ["read"]);
+  assert.equal(new Set(capabilities.map(item => item.id)).size, 2);
+  assert.ok(blocked);
+  assert.equal(isCapabilityOperationallyRelevant(blocked, { toolIds: ["read"], sourceKinds: ["session.tool"] }), false);
+  assert.equal(isCapabilityOperationallyRelevant(blocked, { toolIds: ["write"], sourceKinds: ["session.tool"] }), true);
+  const reversed = await getWorkerEffectiveCapabilities("worker", {
+    adapter: sessionAdapter([{ id: "read" }, { id: "write", deniedBySession: true }])
+  });
+  assert.equal(reversed.capabilities.find(item => item.status === "blocked")?.id, blocked.id);
+});
+
+test("a failed channel inventory never improves worker access", async () => {
+  const adapter = sessionAdapter([{ id: "message", channelId: "telegram" }], { channelError: true });
+  const result = await getWorkerEffectiveCapabilities("worker", { adapter });
+  assert.equal(result.sources.accounts, "unavailable");
+  assert.equal(result.capabilities[0].status, "unknown");
+  assert.equal(result.capabilities[0].evidence.account?.connected, null);
+});
+
+test("one channel's setup problem is not attributed to another channel", async () => {
+  const adapter = sessionAdapter([
+    { id: "message.slack", channelId: "slack" }, { id: "message.telegram", channelId: "telegram" }
+  ]);
+  const { capabilities } = await getWorkerEffectiveCapabilities("worker", { adapter });
+  assert.deepEqual(capabilities.find(c => c.status === "needs-setup")?.evidence.tool?.toolIds, ["message.slack"]);
+  assert.deepEqual(capabilities.find(c => c.status === "unknown")?.evidence.tool?.toolIds, ["message.telegram"]);
+});
+
+for (const options of [{ agentId: "another" }, { invalid: true }]) {
+  test(`ignore ${options.agentId ? "another worker's" : "malformed"} effective tool evidence`, async () => {
+    const adapter = sessionAdapter([{ id: "browser" }], options);
+    setOpenClawAdapterForTesting(adapter);
+    const result = await getWorkerEffectiveCapabilities("worker", { adapter });
+    assert.equal(result.sources.toolsEffective, "failed");
+    assert.equal(result.capabilities[0].status, "unknown");
+    assert.equal(result.capabilities[0].evidence.effectiveTools?.failure, "malformed");
+    assert.equal(result.mcpTools, null);
+    assert.equal(await readAgentToolPreview("worker"), null);
+  });
+}
+
+test("the generic message tool alone cannot certify a worker's delivery route", async () => {
+  const adapter = sessionAdapter([{ id: "message" }]);
+  const { capabilities } = await getWorkerEffectiveCapabilities("worker", { adapter });
+  assert.equal(capabilities[0].status, "unknown");
+  assert.equal(capabilities[0].evidence.tool?.effectivePresent, true);
+  assert.equal(capabilities[0].evidence.account?.connected, null);
+});
+
+test("conflicting evidence for the same tool cannot override a session denial", async () => {
+  const adapter = sessionAdapter([{ id: "browser" }, { id: "browser", deniedBySession: true }]);
+  const result = await getWorkerEffectiveCapabilities("worker", { adapter });
+  assert.equal(result.sources.toolsEffective, "failed");
+  assert.equal(result.summary.available, 0);
 });

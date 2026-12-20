@@ -44,6 +44,22 @@ type CapabilityAccountFact = {
 
 export type EffectiveToolsReadStatus = "available" | "failed" | "not-requested";
 
+// Check only the fields used for access decisions, allowing new Gateway metadata.
+function isWorkerToolInventory(payload: OpenClawToolsEffectivePayload | null, agentId: string) {
+  if (payload?.agentId !== agentId || !Array.isArray(payload.groups)) return false;
+  const seen = new Set<string>();
+  for (const group of payload.groups) {
+    if (!Array.isArray(group?.tools)) return false;
+    for (const tool of group.tools) {
+      if (typeof tool?.id !== "string" || !tool.id.trim() || seen.has(tool.id)) return false;
+      if (tool.deniedBySession !== undefined && typeof tool.deniedBySession !== "boolean") return false;
+      if (tool.channelId !== undefined && (typeof tool.channelId !== "string" || !tool.channelId.trim())) return false;
+      seen.add(tool.id);
+    }
+  }
+  return true;
+}
+
 export async function readAgentToolPreview(agentId: string) {
   const adapter = getOpenClawAdapter();
   const { sessions } = await adapter.listSessions({ agentId, limit: 16, includeGlobal: false }, { timeoutMs: 8_000 });
@@ -51,6 +67,7 @@ export async function readAgentToolPreview(agentId: string) {
   const session = selectLatestSession(direct.length ? direct : sessions, agentId);
   if (!session) return null;
   const effective = await adapter.getEffectiveTools({ agentId, sessionKey: session.key }, { timeoutMs: 8_000 });
+  if (!isWorkerToolInventory(effective, agentId)) return null;
   return effective.groups.flatMap(({ tools }) => tools.map(({ id, deniedBySession }) => ({
     id,
     denied: deniedBySession === true
@@ -335,11 +352,12 @@ export async function getWorkerEffectiveCapabilities(
   const libraryResult = reads[2];
   const accountResult = reads[3];
   const catalog = catalogResult.status === "fulfilled" ? catalogResult.value : null;
-  const effective = effectiveResult.status === "fulfilled" ? effectiveResult.value : null;
+  const effective = effectiveResult.status === "fulfilled" && isWorkerToolInventory(effectiveResult.value, workerId)
+    ? effectiveResult.value : null;
   const library = libraryResult.status === "fulfilled" ? libraryResult.value : null;
-  const accounts = accountResult.status === "fulfilled" ? accountResult.value : null;
+  const accounts = accountResult.status === "fulfilled" && accountResult.value?.channelAccounts
+    ? accountResult.value : null;
   const catalogAvailable = catalogResult.status === "fulfilled";
-  const effectiveAvailable = effectiveResult.status === "fulfilled" && Boolean(effective);
   const libraryAvailable = libraryResult.status === "fulfilled";
 
   const capabilities = buildCapabilities({
@@ -350,11 +368,12 @@ export async function getWorkerEffectiveCapabilities(
     sessionKey,
     sessionProfile: effective?.profile ?? null,
     runtimeAvailable: sessionKey ? true : null,
-    effectiveToolsRead: sessionKey
-      ? effectiveResult.status === "fulfilled"
+    effectiveToolsRead: !sessionKey
+      ? { status: "not-requested" }
+      : effective
         ? { status: "available" }
-        : { status: "failed", failure: classifyEffectiveToolsReadFailure(effectiveResult.reason) }
-      : { status: "not-requested" }
+        : { status: "failed", failure: effectiveResult.status === "rejected"
+            ? classifyEffectiveToolsReadFailure(effectiveResult.reason) : "malformed" }
   });
 
   const skills = library ? normalizeSkillLibraryItems(library, sessionKey) : [];
@@ -382,9 +401,9 @@ export async function getWorkerEffectiveCapabilities(
     },
     sources: {
       toolsCatalog: catalogAvailable ? "native" : "unavailable",
-      toolsEffective: sessionKey ? (effectiveAvailable ? "native" : "failed") : "not-requested",
+      toolsEffective: sessionKey ? (effective ? "native" : "failed") : "not-requested",
       skillsLibrary: libraryAvailable ? "native" : "unavailable",
-      accounts: accountResult.status === "fulfilled" ? "native" : "unavailable"
+      accounts: accounts ? "native" : "unavailable"
     },
     summary
   } satisfies WorkerEffectiveCapabilitiesPayload;
@@ -532,28 +551,37 @@ function buildCapabilities(input: {
     });
   }
 
+  const groupCounts = new Map<string, number>();
   const groups = new Map<string, {
+    key: string;
+    suffix: string;
     definition: (typeof TOOL_CAPABILITY_GROUPS)[number] | null;
     tools: CapabilityToolFact[];
   }>();
   for (const fact of facts.values()) {
     const definition = TOOL_CAPABILITY_GROUPS.find((candidate) => candidate.matches(fact.id)) ?? null;
-    // Keep unknown native tools visible without turning the primary Worker
-    // Profile into a raw tool catalog.
+    // A category can contain both permitted and denied tools. Human Control
+    // matches a task by tool ID, so only group equivalent native decisions.
     const key = definition?.key ?? "other";
-    const current = groups.get(key) ?? { definition, tools: [] };
-    current.tools.push(fact);
-    groups.set(key, current);
+    const decision = fact.deniedBySession ? "blocked" : fact.effectivePresent === false ? "absent" : "default";
+    const suffix = fact.channelId ? `${decision}:${fact.channelId}` : decision;
+    const bucket = `${key}:${suffix}`;
+    const current = groups.get(bucket);
+    if (current) {
+      current.tools.push(fact);
+    } else {
+      groupCounts.set(key, (groupCounts.get(key) ?? 0) + 1);
+      groups.set(bucket, { key, suffix, definition, tools: [fact] });
+    }
   }
 
   return Array.from(groups.values()).map((group) => {
     const first = group.tools[0];
     const definition = group.definition;
-    const effectivePresent = group.tools.some((tool) => tool.effectivePresent === true)
-      ? true
-      : group.tools.every((tool) => tool.effectivePresent === false)
-        ? false
-        : null;
+    const { deniedBySession } = first;
+    const split = (groupCounts.get(group.key) ?? 0) > 1;
+    const suffix = split && group.suffix !== "default" ? `:${group.suffix}` : "";
+    const id = `openclaw:${group.key}${suffix}`;
     const catalogPresent = group.tools.some((tool) => tool.catalogPresent);
     const configured = group.tools.some((tool) => declaredTools.includes(tool.id)) ||
       group.tools.some((tool) => input.agent.toolPolicy?.allow?.includes(tool.id) === true)
@@ -561,20 +589,17 @@ function buildCapabilities(input: {
       : group.tools.some((tool) => input.agent.toolPolicy?.deny?.includes(tool.id) === true)
         ? false
         : null;
-    const deniedBySession = effectivePresent !== true && group.tools.some((tool) => tool.deniedBySession);
-    const account = resolveAccountFact(group.tools, input.accounts);
+    const account = resolveAccountFact(first.channelId, input.accounts, group.key === "messaging");
     return resolveEffectiveCapability({
-      id: `openclaw:${definition?.key ?? "other"}`,
-      label: definition?.label ?? "Other",
+      id,
+      label: split ? `${definition?.label ?? "Other"} · ${first.channelId ?? first.label}` : definition?.label ?? "Other",
       category: definition?.category ?? "Other",
-      description: definition?.description ?? `Additional OpenClaw tools available for this session (${group.tools.length}).`,
+      description: definition?.description ?? `Additional OpenClaw tools (${group.tools.length}).`,
       configured,
       tool: {
         ...first,
         toolIds: group.tools.map((tool) => tool.id),
-        catalogPresent,
-        effectivePresent,
-        deniedBySession
+        catalogPresent
       },
       account,
       policy: deniedBySession ? { denied: true, layer: "OpenClaw session policy" } : { denied: false },
@@ -631,19 +656,24 @@ function flattenEffectiveTools(payload: OpenClawToolsEffectivePayload | null) {
   return result;
 }
 
-function resolveAccountFact(tools: CapabilityToolFact[], payload: OpenClawChannelStatusPayload | null): CapabilityAccountFact | null {
-  const channelId = tools.find((tool) => tool.channelId)?.channelId;
-  if (!channelId || !payload) {
-    return null;
-  }
-  const accounts = payload.channelAccounts[channelId] ?? [];
-  const connected = accounts.some((account) => account.connected === true)
+function resolveAccountFact(
+  channelId: string | null,
+  payload: OpenClawChannelStatusPayload | null,
+  messaging: boolean
+): CapabilityAccountFact | null {
+  // The generic message tool does not identify a destination or prove access.
+  if (!channelId) return messaging
+    ? { provider: "Messaging", connected: null, accountId: null, scope: "instance" }
+    : null;
+  const rows = payload?.channelAccounts[channelId];
+  const accounts = Array.isArray(rows) ? rows : [];
+  const connected = accounts.some((account) => account?.connected === true)
     ? true
-    : accounts.length > 0 && accounts.every((account) => account.connected === false)
+    : accounts.length > 0 && accounts.every((account) => account?.connected === false)
       ? false
       : null;
   return {
-    provider: payload.channelLabels[channelId] ?? channelId,
+    provider: payload?.channelLabels?.[channelId] ?? channelId,
     connected,
     accountId: null,
     scope: "instance"

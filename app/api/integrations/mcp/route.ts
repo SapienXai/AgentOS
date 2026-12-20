@@ -28,6 +28,7 @@ const serverFields = {
   enabled: z.boolean()
 };
 const mcpAuthStatus = z.object({
+  recheckAfterMs: z.number().int().positive().optional(),
   servers: z.array(z.object({
     serverName: z.string(),
     state: z.enum(["authorized", "requires-authorization", "pending-authorization", "unauthenticated"])
@@ -114,6 +115,9 @@ export async function GET(request: Request) {
       servers: servers.map((server) => server.auth === "shared"
         ? { ...server, sharedSignIn: signInByServer.get(server.name) ?? null }
         : server),
+      ...(sharedAuth?.success && sharedAuth.data.recheckAfterMs
+        ? { recheckAfterMs: sharedAuth.data.recheckAfterMs }
+        : {}),
       controlUiUrl: localControlUiUrl(request, snapshot)
     }, { headers });
   } catch {

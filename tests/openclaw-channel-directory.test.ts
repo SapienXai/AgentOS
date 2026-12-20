@@ -328,3 +328,17 @@ test("an authored empty native binding list does not resurrect a legacy assignme
   assert.equal(result.entries[0]?.bindingSource, null);
   assert.equal(result.entries[0]?.bindingMatch, "none");
 });
+
+test("CLI directory access respects native plugin denial even with a stale loaded flag", async () => {
+  for (const evidence of [
+    { enabled: false }, { installed: false }, { capabilityConsentRequired: true }, { runtimeState: "failed" }
+  ]) {
+    setOpenClawAdapterForTesting({
+      listPlugins: async () => ({ plugins: [{ id: "discord", enabled: true, status: "loaded", ...evidence }] }),
+      getConfig: async () => ({})
+    } as unknown as OpenClawAdapter);
+    const result = await listChannelGroups({ provider: "discord", accountId: "default" });
+    assert.equal(result.source, "openclaw-config");
+    assert.match(result.fallbackReason ?? "", /directory lookup was skipped/i);
+  }
+});

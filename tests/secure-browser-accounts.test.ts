@@ -15,6 +15,7 @@ import {
   getBrowserAccountRegistryPathForTesting,
   listBrowserAccounts,
   markBrowserWorkerSessionsInterrupted,
+  recordBrowserAuthenticationVerification,
   releaseBrowserAccountLease,
   revokeBrowserAccount,
   startBrowserAccountLiveView,
@@ -195,6 +196,14 @@ test("durable leases enforce agent ACL, single writer, stale recovery, and fenci
     now: new Date(start.getTime() + 16_000)
   });
   assert.ok(second.fencingToken > first.fencingToken);
+  await assert.rejects(
+    recordBrowserAuthenticationVerification({
+      ...account, leaseId: first.leaseId, fencingToken: first.fencingToken,
+      status: "expired", verifiedAt: null
+    }),
+    (error) => error instanceof BrowserAccountError && error.code === "lease-fenced"
+  );
+  assert.equal((await getBrowserAccount(account)).connectionStatus, "connected");
 
   await assert.rejects(
     () => releaseBrowserAccountLease({
@@ -1021,4 +1030,52 @@ function escapeRegExp(value: string) {
 
 function accessDenied(error: unknown) {
   return error instanceof BrowserAccountError && error.code === "account-access-denied";
+}
+
+test("a Live View closed during verification cannot promote the account", async () => {
+  await useTemporaryRegistry();
+  const provider = fakeProvider({}, "verified");
+  setBrowserProviderForTesting(provider);
+  const created = await createBrowserAccount(baseCreateInput());
+  const scope = { actor: { userId: "owner-a" }, workspaceId: "workspace-a", accountId: created.account.id };
+  const live = await startBrowserAccountLiveView(scope);
+  const { providerSessionId } = await exchangeBrowserLiveViewCapability({
+    actor: scope.actor, capability: decodeURIComponent(live.launchUrl.split("capability=")[1])
+  });
+  provider.verifyAuthentication = async () => {
+    await stopBrowserAccountLiveView({ ...scope, providerSessionId });
+    return { status: "verified", verifiedAt: new Date().toISOString() };
+  };
+  await assert.rejects(confirmBrowserAccountLogin({ ...scope, providerSessionId }), /invalid or expired/);
+  assert.equal((await getBrowserAccount(scope)).connectionStatus, "needs_verification");
+});
+
+for (const outcome of ["expired", "interrupted"]) {
+  test(`${outcome} verification clears stale access, releases the lease and permits verified reconnect`, async () => {
+    setBrowserTaskBindingRegistryRootForTesting(await useTemporaryRegistry());
+    const provider = fakeProvider({}, "verified");
+    const verify = provider.verifyAuthentication;
+    provider.verifyAuthentication = async () => {
+      if (outcome === "expired") return { status: "expired", verifiedAt: null };
+      throw new Error("probe unavailable");
+    };
+    setBrowserProviderForTesting(provider);
+    const created = await createBrowserAccount(baseCreateInput());
+    const scope = { actor: { userId: "owner-a" }, workspaceId: "workspace-a", accountId: created.account.id };
+    await markAccountProviderVerified(scope.accountId);
+    await assert.rejects(prepareBrowserTaskBinding({
+      request: { accountId: scope.accountId, actorUserId: scope.actor.userId },
+      workspaceId: scope.workspaceId, agentId: "agent-a", dispatchId: "interrupted"
+    }), /Open Live View/);
+    const stale = await getBrowserAccount(scope);
+    assert.equal(stale.connectionStatus, outcome === "expired" ? "expired" : "needs_verification");
+    assert.equal(stale.lastVerifiedAt, null);
+    assert.equal(stale.concurrencyLease, null);
+    provider.verifyAuthentication = verify;
+    const live = await startBrowserAccountLiveView(scope);
+    const { providerSessionId } = await exchangeBrowserLiveViewCapability({
+      actor: scope.actor, capability: decodeURIComponent(live.launchUrl.split("capability=")[1])
+    });
+    assert.equal((await confirmBrowserAccountLogin({ ...scope, providerSessionId })).connectionStatus, "connected");
+  });
 }
