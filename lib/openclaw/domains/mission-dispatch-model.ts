@@ -443,7 +443,7 @@ export function createMissionDispatchResultFromRuntimeOutput(
   const hasAgentMeta = Boolean(runtime.agentId || runtime.sessionId || runtime.modelId || usage);
 
   return {
-    runId: runtime.runId || (runtime.metadata.recoveredFromObservation ? undefined : `runtime:${runtime.id}`),
+    runId: runtime.runId || (runtime.metadata?.recoveredFromObservation ? undefined : `runtime:${runtime.id}`),
     status: output.errorMessage ? "error" : "ok",
     summary: output.errorMessage || "completed",
     ...(hasAgentMeta
