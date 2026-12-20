@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { providerRefreshStatus } from "@/lib/agentos/integrations/state";
+import { useLayoutEffect, useRef, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ExternalLink, Layers3, LoaderCircle, MessageCircle, PackageOpen, RefreshCw, SearchCheck, ArrowUpRight, Slack, SlidersHorizontal } from "lucide-react";
@@ -32,7 +33,13 @@ export function IntegrationsPageContent({
 }) {
   const router = useRouter();
   const baseIntegrations = useMemo(() => buildIntegrationViews(snapshot), [snapshot]);
-  const [runtimeOverrides, setRuntimeOverrides] = useState<Record<string, IntegrationRuntimeOverride>>({});
+  const scope = JSON.stringify([activeWorkspaceId, snapshot.generatedAt]);
+  const reads = useRef(new Map<string, symbol>());
+  useLayoutEffect(() => {
+    const requests = reads.current;
+    return () => requests.clear();
+  }, [scope]);
+  const [runtimeOverrides, setRuntimeOverrides] = useState<Record<string, IntegrationRuntimeOverride & { scope: string }>>({});
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All Categories");
   const [status, setStatus] = useState<"All Statuses" | IntegrationStatus>("All Statuses");
@@ -42,7 +49,8 @@ export function IntegrationsPageContent({
   const [showAllMobileIntegrations, setShowAllMobileIntegrations] = useState(true);
   const [selectedId, setSelectedId] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [runningAction, setRunningAction] = useState<string | null>(null);
+  const [pending, setRunningAction] = useState<string | null>(null);
+  const runningAction = pending?.startsWith(scope + ":") ? pending.slice(scope.length + 1) : null;
 
   useEffect(() => {
     if (window.matchMedia("(max-width: 639px)").matches) {
@@ -102,7 +110,7 @@ export function IntegrationsPageContent({
     () =>
       baseIntegrations.map((integration) => {
         const override = runtimeOverrides[integration.id];
-        if (!override) {
+        if (!override || override.scope !== scope) {
           return integration;
         }
 
@@ -124,7 +132,7 @@ export function IntegrationsPageContent({
           ]))
         };
       }),
-    [baseIntegrations, runtimeOverrides]
+    [baseIntegrations, runtimeOverrides, scope]
   );
   const categories = ["All Categories", ...Array.from(new Set(integrations.map((integration) => integration.category)))];
   const statuses: Array<"All Statuses" | IntegrationStatus> = [
@@ -234,7 +242,10 @@ export function IntegrationsPageContent({
     }
 
     const actionKey = `${integration.id}:reconnect`;
-    setRunningAction(actionKey);
+    const read = Symbol();
+    reads.current.set(actionKey, read);
+    const currentRead = () => reads.current.get(actionKey) === read;
+    setRunningAction(scope + ":" + actionKey);
 
     try {
       if (integration.modelProvider) {
@@ -253,33 +264,35 @@ export function IntegrationsPageContent({
           error?: string;
           connection?: {
             connected?: boolean;
+            verification?: string;
+            stale?: boolean;
+            degraded?: boolean;
             detail?: string | null;
             canConnect?: boolean;
           };
           snapshot?: MissionControlSnapshot;
         } | null;
 
-        if (!response.ok || !result) {
+        if (!currentRead()) return;
+        if (!response.ok || !result || result.ok === false) {
           throw new Error(result?.error || "Model provider status check failed.");
         }
-
-        if (result.snapshot) {
-          setSnapshot(result.snapshot);
+        const fresh = result.snapshot;
+        if (fresh && Date.parse(fresh.generatedAt) < Date.parse(snapshot.generatedAt)) return;
+        const route = fresh && buildIntegrationViews(fresh).find(item => item.id === integration.id);
+        const nextStatus = providerRefreshStatus(result.connection, route?.status ?? "unknown");
+        if (fresh) {
+          setSnapshot(previous => Date.parse(previous.generatedAt) > Date.parse(fresh.generatedAt) ? previous : fresh);
         }
-
-        const nextStatus: IntegrationStatus = result.connection?.connected
-          ? "connected"
-          : integration.modelProvider === "ollama"
-            ? "pending-setup"
-            : "missing-credentials";
         setRuntimeOverrides((current) => ({
           ...current,
           [integration.id]: {
+            scope: JSON.stringify([activeWorkspaceId, fresh?.generatedAt ?? snapshot.generatedAt]),
             status: nextStatus,
             statusLabel: formatIntegrationStatusLabel(nextStatus),
             statusTone: integrationStatusToneMap[nextStatus],
             connectionHealth: {
-              label: result.connection?.connected ? "Provider status verified" : "Provider not connected",
+              label: nextStatus === "configured" ? "Credential stored · Model access unverified" : formatIntegrationStatusLabel(nextStatus),
               detail: result.connection?.detail ?? result.message ?? "Provider status was refreshed through /api/models/providers."
             },
             lastSyncLabel: "Checked just now",
@@ -287,7 +300,7 @@ export function IntegrationsPageContent({
           }
         }));
 
-        toast.message(result.connection?.connected ? "Provider is ready." : "Provider needs setup.", {
+        toast.message(nextStatus === "connected" ? "Provider is ready." : formatIntegrationStatusLabel(nextStatus), {
           description: result.connection?.detail ?? result.message
         });
         return;
@@ -311,6 +324,7 @@ export function IntegrationsPageContent({
           error?: string;
         } | null;
 
+        if (!currentRead()) return;
         const resultStatus = result?.status;
         if (!response.ok || !resultStatus) {
           throw new Error(result?.error || "Integration status check failed.");
@@ -319,6 +333,7 @@ export function IntegrationsPageContent({
         setRuntimeOverrides((current) => ({
           ...current,
           [integration.id]: {
+            scope,
             status: resultStatus,
             statusLabel: result.statusLabel ?? formatIntegrationStatusLabel(resultStatus),
             statusTone: integrationStatusToneMap[resultStatus],
@@ -344,10 +359,12 @@ export function IntegrationsPageContent({
         description: integration.actionSupport.reconnect.reason
       });
     } catch (error) {
+      if (!currentRead()) return;
       const message = readClientError(error);
       setRuntimeOverrides((current) => ({
         ...current,
         [integration.id]: {
+          scope,
           status: "unknown",
           statusLabel: "Unknown",
           statusTone: "muted",
@@ -363,7 +380,7 @@ export function IntegrationsPageContent({
         description: message
       });
     } finally {
-      setRunningAction(null);
+      if (currentRead()) setRunningAction(current => current === scope + ":" + actionKey ? null : current);
     }
   };
 

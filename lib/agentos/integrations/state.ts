@@ -1,3 +1,4 @@
+import { resolveModelAvailability } from "@/lib/openclaw/domains/model-management";
 import type {
   AgentRecord,
   MissionControlSnapshot,
@@ -165,7 +166,9 @@ export function buildIntegrationStates(snapshot: MissionControlSnapshot): Integr
       linkedAgents,
       snapshot
     });
-    const lastActiveMs = state.hasOperationalData && Number.isFinite(generatedAtMs) ? generatedAtMs : null;
+    const checkedAt = descriptor.modelProvider ? models.find(model => model.availabilityCheckedAt)?.availabilityCheckedAt : null;
+    const lastActiveMs = checkedAt ? Date.parse(checkedAt)
+      : state.hasOperationalData && Number.isFinite(generatedAtMs) ? generatedAtMs : null;
 
     return {
       id: descriptor.id,
@@ -181,7 +184,7 @@ export function buildIntegrationStates(snapshot: MissionControlSnapshot): Integr
         ? state.statusLabel
         : integrationStatusLabels[state.status],
       connectionHealth: state.connectionHealth,
-      lastSyncLabel: lastActiveMs ? `Snapshot ${formatRelativeTime(lastActiveMs, referenceMs)}` : "Unavailable",
+      lastSyncLabel: checkedAt ? `OpenClaw · Workspace · ${new Date(checkedAt).toLocaleTimeString()}` : lastActiveMs ? `Snapshot ${formatRelativeTime(lastActiveMs, referenceMs)}` : "Unavailable",
       lastActiveMs,
       uptimeLabel: state.uptimeLabel,
       rateLimitLabel: state.rateLimitLabel,
@@ -389,6 +392,18 @@ function resolveIntegrationStatus(input: {
   };
 }
 
+export function providerRefreshStatus(
+  connection: {connected?: boolean; verification?: string; degraded?: boolean; stale?: boolean} | undefined,
+  route: IntegrationStatus
+): IntegrationStatus {
+  if (!connection || connection.stale || connection.degraded) return "unknown";
+  if (route === "failed") return route;
+  if (connection.verification === "credential-stored") return "configured";
+  if (connection.verification === "not-configured") return "missing-credentials";
+  if (connection.verification !== "verified") return "unknown";
+  return connection.connected ? route : "failed";
+}
+
 function resolveModelProviderStatus(
   descriptor: IntegrationDescriptor,
   models: ModelRecord[],
@@ -411,7 +426,22 @@ function resolveModelProviderStatus(
     };
   }
 
-  if (models.every((model) => model.missing || model.available === false)) {
+  const ready = models.filter(model => resolveModelAvailability(model) === "ready");
+  if (!ready.length && models.some(model => resolveModelAvailability(model) === "unknown")) {
+    return {
+      status: "unknown" as const,
+      connectionHealth: {
+        label: "Availability unknown",
+        detail: "OpenClaw has not confirmed a usable workspace model. Refresh to check again."
+      },
+      missingConfiguration: [],
+      errorMessage: null,
+      uptimeLabel: "Unavailable",
+      rateLimitLabel: "Unavailable",
+      hasOperationalData: false
+    };
+  }
+  if (!ready.length) {
     return {
       status: "failed" as const,
       connectionHealth: {
@@ -428,14 +458,14 @@ function resolveModelProviderStatus(
 
   const defaultModel = snapshot.diagnostics.modelReadiness.resolvedDefaultModel ?? snapshot.diagnostics.modelReadiness.defaultModel;
   const defaultMatchesProvider = defaultModel
-    ? normalizeModelProviderKey(defaultModel) === descriptor.modelProvider
+    ? ready.some(model => model.id === defaultModel)
     : false;
 
   return {
     status: "connected" as const,
     connectionHealth: {
       label: defaultMatchesProvider ? "Connected and default-capable" : "Connected",
-      detail: `${models.length} configured model route${models.length === 1 ? "" : "s"} found in the OpenClaw model snapshot.`
+      detail: `${ready.length} of ${models.length} workspace models ready in OpenClaw.`
     },
     missingConfiguration: [],
     errorMessage: null,

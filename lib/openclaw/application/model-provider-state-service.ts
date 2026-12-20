@@ -22,7 +22,9 @@ import {
 } from "@/lib/openclaw/domains/model-provider-connection";
 import {
   collectConfiguredProviderModelIds,
-  isLocalProviderEndpoint
+  isLocalProviderEndpoint,
+  isSelectableModel,
+  providerEvidence
 } from "@/lib/openclaw/domains/model-management";
 import {
   getModelProviderDescriptor,
@@ -283,8 +285,8 @@ export async function isOpenClawAgentModelReady(input: {
 
     return Boolean(
       model &&
-      model.missing !== true &&
-      model.available !== false &&
+      isSelectableModel(model) &&
+      !providerEvidence(catalog.providerOutcomes)(provider).blocked &&
       (localProviderModelConfigured || connection?.connected)
     );
   } catch {
@@ -1068,13 +1070,6 @@ async function addModelsToConfigViaGatewayOnce(provider: AddModelsProviderId, no
   }
 
   nextDefaults.models = nextModels;
-
-  if (!nextDefaults.model?.primary && normalizedModelIds[0]) {
-    nextDefaults.model = {
-      ...(nextDefaults.model || {}),
-      primary: normalizedModelIds[0]
-    };
-  }
 
   await adapter.setConfig("agents.defaults", nextDefaults, { timeoutMs: 5_000 });
 }

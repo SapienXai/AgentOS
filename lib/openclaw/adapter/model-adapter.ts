@@ -1,3 +1,4 @@
+import { resolveModelAvailability } from "@/lib/openclaw/domains/model-management";
 import type {
   AgentConfigPayload,
   ModelsPayload,
@@ -46,7 +47,7 @@ export function buildModelsPayloadFromFallbackSources(
         input: "text",
         contextWindow: fallbackMetadata.contextWindow,
         local: fallbackMetadata.local,
-        available: true,
+        available: null,
         tags: [],
         missing: false
       };
@@ -76,7 +77,7 @@ export function mergeConfiguredModelsIntoModelsPayload(
       input: "text",
       contextWindow: fallbackMetadata.contextWindow,
       local: fallbackMetadata.local,
-      available: true,
+      available: null,
       tags: [],
       missing: false
     });
@@ -325,7 +326,9 @@ function resolveModelRecordAvailability(
   provider: string,
   modelStatus?: ModelsStatusPayload
 ) {
-  if (model.available === false || model.missing || model.local === true || !modelStatus) {
+  const availability = resolveModelAvailability(model);
+  if (availability !== "ready") return availability === "unknown" ? null : false;
+  if (model.local === true || !modelStatus) {
     return model.available;
   }
 

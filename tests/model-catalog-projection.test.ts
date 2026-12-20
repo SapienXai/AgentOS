@@ -30,7 +30,7 @@ test("configured model projection removes stale catalog configuration state", ()
   assert.equal(models[0]?.alreadyAdded, false);
 });
 
-test("configured model projection combines catalog metadata with snapshot readiness", () => {
+test("configured model projection retains native rejection despite snapshot readiness", () => {
   const configuredModel: ModelRecord = {
     id: "openai/o4-mini",
     name: "openai/o4-mini",
@@ -48,7 +48,7 @@ test("configured model projection combines catalog metadata with snapshot readin
 
   assert.deepEqual(models[0], {
     ...catalogModel,
-    available: true,
+    available: false,
     alreadyAdded: true,
     tags: ["catalog", "configured"]
   });

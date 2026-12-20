@@ -65,10 +65,10 @@ export function ModelCatalogPanel({
             {providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
         </SearchToolbar>
+        {canAdd && <p className="text-xs text-muted-foreground">Added models are shared across the workspace. Your default stays the same.{agentName && ` Choose Use to assign one to ${agentName}.`}</p>}
         {providerId && !loading && !error && <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex-1 text-xs text-muted-foreground">
             <p role="status">{addable.length} ready to add · {entries.filter(model => model.tags.includes("configured")).length} added</p>
-            {agentName && <p>Adding saves models to the workspace. Choose Use to assign one to {agentName}.</p>}
           </div>
           {canAdd && addable.length > 1 && <Button type="button" size="sm" variant="secondary" disabled={saving}
             onClick={() => setSelectedIds(addable.slice(0, 32).map(model => model.id))}>
@@ -106,14 +106,14 @@ export function ModelCatalogPanel({
                   </span>
                   <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                 </button>
-                {configured && model.id === currentModel ? <StatusBadge label="In use" tone="success" /> :
+                {configured && model.id === currentModel && isReady(model) ? <StatusBadge label={agentName ? "Assigned" : "Default"} tone="info" /> :
                   configured && onUse && isReady(model) ? (
                     <Button type="button" size="sm" disabled={saving || loading} aria-label={`Use ${model.name} for ${agentName}`}
                       onClick={() => onUse(model.id)}>Use</Button>
                   ) : !isReady(model) ? (
                     onConnect && (model.availability === "needs-auth" || model.availability === "auth-failed")
                       ? <Button type="button" variant="secondary" size="sm" disabled={saving || loading} onClick={() => onConnect(model.provider)}>Connect</Button>
-                      : <StatusBadge label={model.availability === "unknown" ? "Unverified" : "Unavailable"} tone="muted" />
+                      : <StatusBadge label={model.availability === "cooldown" ? "Cooling down" : model.availability === "unknown" ? "Unverified" : "Unavailable"} tone="muted" />
                   ) : configured ? <StatusBadge label="Added" tone="muted" /> : canAdd && canAddModel(model) ? (
                   <Button type="button" variant="secondary" size="sm" aria-label={`Add ${model.name}`} disabled={saving || loading}
                     className="min-h-10 shrink-0" onClick={() => void add(model.provider, [model.id])}>

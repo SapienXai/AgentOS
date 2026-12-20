@@ -1,5 +1,7 @@
 "use client";
 
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
+
 import { ArrowRight, Copy, LoaderCircle, RefreshCw, Search, SquareTerminal } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 
@@ -225,8 +227,7 @@ export function OpenClawOnboardingProviderFlow({
         .filter(
           (model) =>
             modelMatchesProvider(activeProviderId, model.id, model.provider) &&
-            model.available !== false &&
-            !model.missing
+            isSelectableModel(model)
         )
         .map((model) => ({
           id: model.id,
@@ -235,7 +236,7 @@ export function OpenClawOnboardingProviderFlow({
           input: model.input,
           contextWindow: model.contextWindow,
           local: Boolean(model.local),
-          available: model.available !== false,
+          available: model.available,
           missing: model.missing,
           alreadyAdded: true,
           recommended:
@@ -270,7 +271,7 @@ export function OpenClawOnboardingProviderFlow({
     const query = activeDraft.search.trim().toLowerCase();
 
     return activeCatalogModels
-      .filter((model) => model.available !== false && !model.missing)
+      .filter((model) => isSelectableModel(model))
       .slice()
       .sort((left, right) => {
         const rightScore = Number(right.recommended) + Number(right.isFree) + Number(right.supportsTools);
@@ -524,8 +525,7 @@ export function OpenClawOnboardingProviderFlow({
     return snapshot.models.some(
       (model) =>
         modelMatchesProvider(providerId, model.id, model.provider) &&
-        model.available !== false &&
-        !model.missing
+        isSelectableModel(model)
     );
   }
 
@@ -1120,7 +1120,7 @@ function resolveConnectionDetail(
   const readinessProvider = snapshot.diagnostics.modelReadiness.authProviders.find(
     (provider) => provider.provider === providerId
   );
-  const localModelCount = snapshot.models.filter((model) => modelMatchesProvider(providerId, model.id, model.provider)).length;
+  const localModelCount = snapshot.models.filter((model) => isSelectableModel(model) && modelMatchesProvider(providerId, model.id, model.provider)).length;
 
   if (providerId === "ollama") {
     return {

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { listOpenClawModels } from "@/lib/openclaw/application/catalog-service";
 import { getMissionControlSnapshot } from "@/lib/agentos/control-plane";
+import { providerEvidence } from "@/lib/openclaw/domains/model-management";
 import { buildModelRecords } from "@/lib/openclaw/adapter/model-adapter";
 import {
   addOpenClawModelsToConfig,
@@ -10,6 +11,7 @@ import {
   readOpenClawConfiguredModelIds
 } from "@/lib/openclaw/application/model-provider-state-service";
 import {
+  beginCatalogRead,
   clearModelCatalogCache,
   readModelCatalogCache,
   resolveModelCatalogCacheAgeMs,
@@ -35,6 +37,7 @@ export const dynamic = "force-dynamic";
 type CatalogReadResult = {
   models: GlobalCatalogModel[];
   source: ModelCatalogCacheSource;
+  checkedAt: string;
   age: number | null;
   warning?: string;
 };
@@ -56,7 +59,6 @@ export async function GET() {
     return NextResponse.json(
       redactSecrets({
         ...result,
-        checkedAt: new Date().toISOString(),
         models: markConfiguredCatalogModels(result.models, configuredModelIds)
       }),
       { status: 200 }
@@ -123,19 +125,22 @@ export async function POST(request: Request) {
 }
 
 async function readGlobalCatalog(): Promise<CatalogReadResult> {
+  const read = beginCatalogRead();
+  const started = Date.now();
   try {
     const [payload, modelStatus] = await Promise.all([
       listOpenClawModels({ all: true }, { timeoutMs: OPENCLAW_CATALOG_TIMEOUT_MS }),
       readModelStatus()
     ]);
-    const models = normalizeCatalogModels(payload.models, modelStatus);
-    writeModelCatalogCache(models);
-    return { models, source: "openclaw", age: 0 };
+    const models = normalizeCatalogModels(payload, modelStatus);
+    if (!writeModelCatalogCache(models, read, started)) throw new Error("Catalog read superseded.");
+    return { models, source: "openclaw", checkedAt: new Date(started).toISOString(), age: 0 };
   } catch (catalogError) {
     const cachedCatalog = readModelCatalogCache();
     if (cachedCatalog) {
       return {
-        models: cachedCatalog.models,
+        models: cachedCatalog.models.map(model => ({ ...model, available: model.available === false ? false : null })),
+        checkedAt: new Date(cachedCatalog.storedAt).toISOString(),
         source: "openclaw-cache",
         age: resolveModelCatalogCacheAgeMs(),
         warning: "OpenClaw catalog refresh failed. Showing the last successful catalog response."
@@ -149,11 +154,11 @@ async function readGlobalCatalog(): Promise<CatalogReadResult> {
         "OpenClaw snapshot fallback timed out."
       );
       const models = normalizeSnapshotModels(snapshot);
-      writeModelCatalogCache(models);
       return {
         models,
         source: "snapshot",
-        age: 0,
+        checkedAt: snapshot.generatedAt,
+        age: Date.now() - Date.parse(snapshot.generatedAt),
         warning: "OpenClaw catalog refresh failed. Showing models from the latest OpenClaw snapshot."
       };
     } catch {
@@ -184,9 +189,10 @@ async function readModelStatus(): Promise<ModelsStatusPayload | null> {
 }
 
 function normalizeCatalogModels(
-  models: ModelsPayload["models"],
+  { models, providerOutcomes }: ModelsPayload,
   modelStatus: ModelsStatusPayload | null
 ): GlobalCatalogModel[] {
+  const evidence = providerEvidence(providerOutcomes);
   return buildModelRecords(models || [], [], modelStatus ?? undefined).map((model) => ({
     id: model.id,
     name: model.name,
@@ -194,7 +200,7 @@ function normalizeCatalogModels(
     input: model.input,
     contextWindow: model.contextWindow ?? null,
     local: Boolean(model.local),
-    available: model.available !== false,
+    available: evidence(model.provider).blocked ? false : model.available,
     missing: Boolean(model.missing),
     recommended: hasNativeRecommendationTag(model.tags),
     supportsTools: model.input.includes("text"),
@@ -214,7 +220,7 @@ function normalizeSnapshotModels(
       input: model.input,
       contextWindow: model.contextWindow,
       local: Boolean(model.local),
-      available: model.available !== false,
+      available: model.available === false ? false : null,
       missing: Boolean(model.missing),
       recommended: hasNativeRecommendationTag(model.tags),
       supportsTools: model.input.includes("text"),

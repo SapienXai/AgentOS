@@ -256,6 +256,7 @@ function describePayloadError(result: PromiseSettledResult<unknown>) {
 }
 
 export function buildMissionControlModelRecords(input: {
+  checkedAt?: string;
   models: ModelsPayload["models"];
   agents: OpenClawAgent[];
   modelStatus?: ModelsStatusPayload;
@@ -268,7 +269,7 @@ export function buildMissionControlModelRecords(input: {
     filterModelsToConfiguredSelection(mergedModels, configuredModelIds, input.agents),
     input.agents,
     input.modelStatus
-  );
+  ).map(model => input.checkedAt ? { ...model, availabilityCheckedAt: input.checkedAt } : model);
 }
 
 export function buildFallbackModels(input: {

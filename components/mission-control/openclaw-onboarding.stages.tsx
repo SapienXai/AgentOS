@@ -1,5 +1,6 @@
 "use client";
 
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { AlertTriangle, ArrowRight, Check, Copy, Info, LoaderCircle, SquareTerminal } from "lucide-react";
 import { motion } from "motion/react";
 import { useMemo, useState } from "react";
@@ -342,7 +343,7 @@ export function ModelStage({
     return localModels.length > 0 ? { ...snapshot, models: [...snapshot.models, ...localModels] } : snapshot;
   }, [localModelStatus, snapshot]);
   const availableModels = useMemo(
-    () => effectiveSnapshot.models.filter((model) => model.available !== false && !model.missing),
+    () => effectiveSnapshot.models.filter((model) => isSelectableModel(model)),
     [effectiveSnapshot.models]
   );
   const selectedModelLabel = useMemo(

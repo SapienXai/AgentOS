@@ -221,6 +221,7 @@ export type ModelSelectionProjectionInput = {
     modelProvider?: string;
     modelOverrideSource?: "user" | "auto" | null;
   }>;
+  defaultsReadOk?: boolean;
   sessionReadOk: boolean;
   models: ReadonlyArray<Pick<ModelManagementModel, "id" | "provider" | "availability">>;
 };
@@ -260,13 +261,39 @@ export type ModelManagementReadOptions = {
   sessionKey?: string;
 };
 
+type ProviderOutcome = { provider: string; profileId?: string; status: string };
+
+// A rejection applies to its own profile. Only an independent ready profile
+// can keep a route usable when another profile fails.
+export function providerEvidence(outcomes: ProviderOutcome[] = []) {
+  const byProvider = new Map<string, Map<string, string>>();
+  const priority = ["auth-rejected", "unavailable", "ready"];
+  for (const { provider, profileId = "", status } of outcomes) {
+    const profiles = byProvider.get(provider) ?? new Map<string, string>();
+    const previous = profiles.get(profileId);
+    if (priority.includes(status) && (!previous || priority.indexOf(status) < priority.indexOf(previous))) {
+      profiles.set(profileId, status);
+    }
+    byProvider.set(provider, profiles);
+  }
+  const verdicts = new Map<string, { profiles: Map<string, string>; worst?: string; blocked?: string }>();
+  for (const [provider, profiles] of byProvider) {
+    const statuses = new Set(profiles.values());
+    const worst = priority.find(status => statuses.has(status));
+    const aggregate = profiles.get("");
+    const blocked = aggregate && aggregate !== "ready" ? aggregate
+      : statuses.has("ready") ? undefined : worst;
+    verdicts.set(provider, { profiles, worst, blocked });
+  }
+  return (provider: string) => verdicts.get(provider) ?? { profiles: undefined, worst: undefined, blocked: undefined };
+}
+
 export function resolveModelAvailability(model: Pick<ModelManagementModel, "available" | "unavailableReason"> & { disabled?: boolean; deprecated?: boolean; missing?: boolean }): ModelAvailabilityStatus {
-  if (model.available === true) return "ready";
   if (model.unavailableReason === "missing-auth") return "needs-auth";
   if (model.unavailableReason === "auth-failed") return "auth-failed";
   if (model.unavailableReason === "cooldown") return "cooldown";
-  if (model.available === false || model.disabled === true || model.deprecated === true || model.missing === true) return "unavailable";
-  return "unknown";
+  if (model.unavailableReason || model.available === false || model.disabled === true || model.deprecated === true || model.missing === true) return "unavailable";
+  return model.available === true ? "ready" : "unknown";
 }
 
 export function resolveModelSelectability(model: NativeModelSelectabilityFacts): ModelSelectability {
@@ -331,7 +358,7 @@ export function buildModelSelectionProjection(
       configuredModelId,
       configuredStatus: configuredModelId
         ? resolveConfiguredModelStatus(configuredModelId, input.models)
-        : overrideSource === "user"
+        : !input.sessionReadOk || !session || overrideSource === "user"
           ? "unknown"
           : "not-configured",
       effectiveModelId: sessionModelId,
@@ -355,7 +382,7 @@ export function buildModelSelectionProjection(
     const configuredModelId = normalizeOptionalModelRef(agent?.model?.primary);
     const configuredStatus = configuredModelId
       ? resolveConfiguredModelStatus(configuredModelId, input.models)
-      : "not-configured";
+      : agent ? "not-configured" : "unknown";
 
     return {
       scope: "worker",
@@ -366,9 +393,9 @@ export function buildModelSelectionProjection(
       effectiveProvider: null,
       effectiveStatus: "unknown",
       source: "unknown",
-      inherited: !configuredModelId,
+      inherited: agent ? !configuredModelId : null,
       fallbackModels: agent?.model?.fallbacks ?? input.defaults.model.fallbacks,
-      explanation: configuredModelId
+      explanation: !agent ? "OpenClaw did not return this worker’s model settings." : configuredModelId
         ? `OpenClaw reports this worker model as configured and ${configuredStatus}; the current runtime model is unknown until a session reports it.`
         : "This worker inherits the OpenClaw default; the current runtime model is unknown until a session reports it."
     };
@@ -376,7 +403,7 @@ export function buildModelSelectionProjection(
 
   const configuredStatus = defaultModelId
     ? resolveConfiguredModelStatus(defaultModelId, input.models)
-    : "not-configured";
+    : input.defaultsReadOk === false ? "unknown" : "not-configured";
 
   return {
     scope: "default",
@@ -388,7 +415,7 @@ export function buildModelSelectionProjection(
     source: "unknown",
     inherited: false,
     fallbackModels: input.defaults.model.fallbacks,
-    explanation: defaultModelId
+    explanation: input.defaultsReadOk === false ? "OpenClaw default settings could not be read." : defaultModelId
       ? `OpenClaw reports the configured default as ${configuredStatus}; the current runtime model is unknown until a session reports it.`
       : "OpenClaw did not report a default model; the current runtime model is unknown."
   };

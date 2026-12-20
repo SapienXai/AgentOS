@@ -1,3 +1,4 @@
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import type {
   AddModelsProviderAuthMethod,
   AgentStatus,
@@ -256,7 +257,7 @@ export function resolveModelReadiness(
     const oauthStatus = oauthProviderMap.get(provider);
     const connected =
       provider === "ollama"
-        ? providerModels.some((model) => model.local)
+        ? providerModels.some((model) => model.local && isReadyModelRecord(model))
         : provider === "openai"
           ? isOpenAiAuthConnected(providerAuth, oauthStatus, modelStatus)
           : (providerAuth?.profiles?.count ?? 0) > 0 || oauthStatus?.status === "ok";
@@ -547,7 +548,7 @@ function resolveAuthProvidersForModel(provider: string) {
 }
 
 export function isReadyModelRecord(model: ModelLike) {
-  return model.available !== false && !model.missing;
+  return isSelectableModel(model);
 }
 
 export function resolveModelProviderId(modelId: string) {

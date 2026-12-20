@@ -1,5 +1,6 @@
 import "server-only";
 
+import { providerEvidence } from "@/lib/openclaw/domains/model-management";
 import { z } from "zod";
 
 import { OpenClawGatewayClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
@@ -697,7 +698,12 @@ export function normalizeModelsPayload(payload: unknown): ModelsPayload {
 
 export function normalizeModelStatusPayload(authPayload: unknown, modelsPayload: unknown): ModelsStatusPayload {
   const auth = isObjectRecord(authPayload) ? authPayload : {};
-  const models = modelsPayload ? normalizeModelsPayload(modelsPayload).models : [];
+  const catalog = modelsPayload ? normalizeModelsPayload(modelsPayload) : null;
+  const evidence = providerEvidence(catalog?.providerOutcomes);
+  const models = catalog?.models.map(model => {
+    const blocked = evidence(model.provider ?? model.key.split("/")[0]).blocked;
+    return blocked ? { ...model, available: false } : model;
+  }) ?? [];
   const allowed = models.map((model) => model.key).filter(Boolean);
   const defaultModel = resolveDefaultModelFromStatus(auth, models);
   const resolvedDefault = readNonEmptyString(auth.resolvedDefault) ??
@@ -710,6 +716,7 @@ export function normalizeModelStatusPayload(authPayload: unknown, modelsPayload:
   return {
     defaultModel,
     resolvedDefault,
+    ...(catalog ? { configuredModels: models } : {}),
     allowed,
     auth: {
       providers: authProviders.map((entry) => {

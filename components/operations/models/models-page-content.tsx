@@ -45,6 +45,8 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const catalogReadRef = useRef(0);
+  const employeeReadRef = useRef(0);
+  const [catalogEvidence, setCatalogEvidence] = useState<Pick<ModelManagementSnapshot, "checkedAt" | "diagnostics"> | null>(null);
   const modelsReadRef = useRef(0);
   const connectTriggerRef = useRef<HTMLElement | null>(null);
   const headerConnectRef = useRef<HTMLButtonElement>(null);
@@ -74,12 +76,18 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const [policyDraft, setPolicyDraft] = useState<string[]>([]);
   const [saving, setSaving] = useState<string | null>(null);
   const readEmployee = async (agentId: string, force: boolean, signal?: AbortSignal) => {
+    const read = ++employeeReadRef.current;
     try {
       const state = await readManagement({ setup: true, force, agentId, signal });
-      if (!signal?.aborted) setScopedConnection({ agentId, state });
+      if (signal?.aborted || read !== employeeReadRef.current) return null;
+      setConnectionError(null);
+      setScopedConnection({ agentId, state });
       return state;
     } catch (cause) {
-      if (!signal?.aborted) setConnectionError(readClientError(cause));
+      if (!signal?.aborted && read === employeeReadRef.current) {
+        setScopedConnection(null);
+        setConnectionError(readClientError(cause));
+      }
       return null;
     }
   };
@@ -96,7 +104,10 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
       setPolicyDraft(payload.modelPolicy?.allow ?? []);
       return payload;
     } catch (cause) {
-      if (read === modelsReadRef.current) setError(readClientError(cause));
+      if (read === modelsReadRef.current) {
+        setManagement(null);
+        setError(readClientError(cause));
+      }
       return null;
     } finally {
       if (read === modelsReadRef.current) {
@@ -119,9 +130,16 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
     setCatalogError(null);
     try {
       const payload = await readManagement({ view: "all", force, agentId: scopedAgentId });
-      if (read === catalogReadRef.current) setCatalog(payload.models);
+      if (read === catalogReadRef.current) {
+        setCatalog(payload.models);
+        setCatalogEvidence({ checkedAt: payload.checkedAt, diagnostics: payload.diagnostics });
+      }
     } catch (cause) {
-      if (read === catalogReadRef.current) setCatalogError(readClientError(cause));
+      if (read === catalogReadRef.current) {
+        setCatalog([]);
+        setCatalogEvidence(null);
+        setCatalogError(readClientError(cause));
+      }
     } finally {
       if (read === catalogReadRef.current) setCatalogLoading(false);
     }
@@ -130,6 +148,8 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   useEffect(() => { void loadManagement(); }, []);
   useEffect(() => {
     setCatalog([]);
+    setCatalogEvidence(null);
+    setInspectedCatalogModel(null);
     setCatalogLoading(false);
     setCatalogError(null);
     if (section === "catalog" && (!requestedAgentId || scopedAgentId)) void loadCatalog();
@@ -140,36 +160,26 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
     if (!scopedAgentId || !connectionPermissionsLoaded) return;
     const controller = new AbortController();
     void readEmployee(scopedAgentId, false, controller.signal);
-    return () => controller.abort();
+    return () => { controller.abort(); employeeReadRef.current += 1; };
   }, [scopedAgentId, connectionPermissionsLoaded]);
 
 
-  const models = management?.models ?? snapshot.models.map((model) => ({
-    id: model.id,
-    name: model.name && model.name !== model.id ? model.name : humanizeModelId(model.id),
-    provider: model.provider,
-    providerName: formatModelProviderLabel(model.provider),
-    input: model.input,
-    contextWindow: model.contextWindow,
-    available: model.available,
-    availability: model.available === true ? "ready" as const : model.available === false ? "unavailable" as const : "unknown" as const,
-    tags: model.tags,
-    role: model.available === true ? "available" as const : model.available === false ? "unavailable" as const : "unknown" as const,
-    linkedAgents: model.usageCount,
-    advanced: { rawId: model.id, providerId: model.provider, deprecated: false, disabled: false }
-  }));
+  const models = management?.models ?? [];
+  const evidence = section === "catalog" ? catalogEvidence : scope ? scopedState : management;
   const defaultModel = management?.defaultModel !== undefined ? management.defaultModel :
     snapshot.diagnostics.modelReadiness.resolvedDefaultModel ?? snapshot.diagnostics.modelReadiness.defaultModel ?? null;
-  const displayModels = scope ? scopedState?.models ?? [] : models;
-  const shownModel = scope ? scopedState?.selection?.configuredModelId ?? scope.modelId ?? null : defaultModel;
+  const displayModels = requestedAgentId ? scopedState?.models ?? [] : models;
+  const shownModel = scope
+    ? scopedState?.selection?.inherited ? scopedState.defaultModel : scopedState?.selection?.configuredModelId ?? null
+    : defaultModel;
   const displayFallbacks = scope ? scopedState?.selection?.fallbackModels ?? [] : management?.fallbackModels ?? [];
   const fallbackModels = management?.fallbackModels ?? [];
   const availableModels = models.filter((model) => model.available === true && !model.advanced.disabled && !model.advanced.deprecated);
-  const selectedModel = displayModels.find((model) => model.id === selectedModelId) ?? inspectedCatalogModel;
+  const selectedModel = displayModels.find((model) => model.id === selectedModelId) ?? catalog.find(model => model.id === inspectedCatalogModel?.id);
   const query = search.trim().toLowerCase();
   const visibleModels = displayModels.filter((model) =>
     !query || `${model.name} ${model.providerName} ${model.id} ${model.tags.join(" ")}`.toLowerCase().includes(query));
-  const providers = scope ? scopedState?.providers ?? buildFallbackProviders(displayModels) : management?.providers ?? buildFallbackProviders(models);
+  const providers = requestedAgentId ? scopedState?.providers ?? buildFallbackProviders(displayModels) : management?.providers ?? buildFallbackProviders(models);
   const canManageModels = management?.permissions?.canManageModels === true;
   const canManageSecrets = management?.permissions?.canManageSecrets === true;
   const canManageAgentModels = management?.permissions?.canManageAgentModels === true;
@@ -193,6 +203,8 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
       if (!response.ok || !payload?.state) throw new Error(payload?.error || "OpenClaw could not save this setting.");
       modelsReadRef.current += 1;
       setRefreshing(false);
+      invalidateModelCatalogCache();
+      setError(null);
       setManagement(payload.state);
       setDraftDefault(payload.state.defaultModel ?? "");
       setFallbackDraft(payload.state.fallbackModels ?? []);
@@ -209,6 +221,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   };
 
   const refreshModels = async () => {
+    invalidateModelCatalogCache();
     setConnectionError(null);
     await Promise.all([loadManagement(true), scopedAgentId && readEmployee(scopedAgentId, true)]);
   };
@@ -220,7 +233,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   };
   const saveFallbacks = () => void mutate({ action: "set-fallbacks", modelIds: fallbackDraft }, "Fallback order updated.");
   const savePolicy = () => void mutate({ action: "set-policy", allow: policyDraft.length ? policyDraft : null }, policyDraft.length ? "Model access policy updated." : "All models are allowed.");
-  const statusText = loading ? "Loading OpenClaw catalog..." : error ? error : `${models.length} models from OpenClaw`;
+  const statusText = loading ? "Loading OpenClaw catalog..." : error ?? `${displayModels.length} models from OpenClaw`;
 
   return <>
     <OperationsPageLayout
@@ -231,6 +244,11 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
             onClick={(event) => openConnection("all", event.currentTarget)}>
             <Plus aria-hidden="true" className="mr-1.5 size-4" />Connect provider
           </Button> : loading && !management ? <div aria-hidden className="h-11 w-full rounded-lg bg-muted motion-safe:animate-pulse sm:w-44" /> : null} />
+        {evidence?.checkedAt && <div role="status" className="text-xs text-muted-foreground">
+          OpenClaw · {scope?.name ?? "Workspace"} · Checked <time dateTime={evidence.checkedAt}>{new Date(evidence.checkedAt).toLocaleTimeString()}</time>
+          {evidence.diagnostics?.catalogWarning && <p>{evidence.diagnostics.catalogWarning}</p>}
+          {evidence.diagnostics?.configWarning && <p>{evidence.diagnostics.configWarning}</p>}
+        </div>}
         {requestedAgentId && !scope ? <p role="status" className="text-sm text-muted-foreground">OpenClaw did not report this employee. <Link href="/models" className="underline">Open global models</Link></p> : null}
         {scope ? <div className="flex flex-wrap gap-x-4">
           <Link href={`/agents/${encodeURIComponent(scope.id)}`} className="inline-flex min-h-10 items-center text-sm text-muted-foreground hover:text-foreground">Back to {scope.name}</Link>
@@ -238,8 +256,7 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
         </div> : null}
         {error || connectionError ? <div role="alert" className="flex items-start gap-3 rounded-xl border border-border bg-muted/40 px-3 py-2.5 text-sm">
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><span className="flex-1">{connectionError || error}</span>
-          {connectionError ? <Button variant="ghost" size="sm" onClick={() => { setConnectionError(null); closeConnection(); }}>Close</Button> :
-            <Button variant="secondary" size="sm" onClick={() => void refreshModels()} disabled={refreshing}>Retry</Button>}
+          <Button variant="secondary" size="sm" onClick={() => void refreshModels()} disabled={refreshing}>Retry</Button>
         </div> : null}
         {connectTarget && !loading && management && !canManageSecrets ? <p role="status" className="rounded-xl border border-border p-3 text-sm text-muted-foreground">A workspace owner can connect providers.</p> : null}
         {connectTarget && scopedAgentId && canManageSecrets && !modalProviders && !connectionError ? <p role="status" className="rounded-xl border border-border p-3 text-sm text-muted-foreground">Loading employee connection options…</p> : null}
@@ -316,7 +333,6 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
               onAdd={async (provider, modelIds) => {
                 const saved = await mutate({ action: "add-models", provider, modelIds, agentId: scopedAgentId }, modelIds.length === 1 ? "Model added." : "Models added.");
                 if (saved) {
-                  invalidateModelCatalogCache();
                   await Promise.all([loadCatalog(true), scopedAgentId && readEmployee(scopedAgentId, true)]);
                 }
                 return saved;

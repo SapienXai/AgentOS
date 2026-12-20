@@ -1,3 +1,4 @@
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import type { AgentHeartbeatDraft } from "@/lib/openclaw/agent-heartbeat";
 import {
   applyPresetHeartbeat,
@@ -138,7 +139,7 @@ export function isSnapshotModelUsable(
     return false;
   }
 
-  return model.missing !== true && model.available !== false;
+  return isSelectableModel(model);
 }
 
 export function buildUniqueAgentId(

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { lstat, readFile, rename, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -2278,7 +2279,7 @@ function isSnapshotModelUsable(snapshot: MissionControlSnapshot, modelId: string
     return false;
   }
 
-  return model.missing !== true && model.available !== false;
+  return isSelectableModel(model);
 }
 
 function resolveWorkspaceRoot(configuredWorkspaceRoot?: string | null) {

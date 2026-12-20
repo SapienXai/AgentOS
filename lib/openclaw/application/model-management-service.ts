@@ -20,6 +20,7 @@ import {
   buildModelSelectionProjection,
   collectConfiguredProviderModelIds,
   collectLocalProviderIds,
+  providerEvidence,
   resolveModelAvailability
 } from "@/lib/openclaw/domains/model-management";
 
@@ -68,6 +69,7 @@ type SetupMetadata = {
 export async function readModelManagementState(
   options: ModelManagementReadOptions = {}
 ): Promise<ModelManagementSnapshot> {
+  const checkedAt = new Date().toISOString();
   const view = options.view ?? "default";
   const adapter = getOpenClawAdapter();
   const [catalogResult, authResult, configResult, agentsResult, setupResult, sessionsResult] = await Promise.all([
@@ -88,7 +90,7 @@ export async function readModelManagementState(
     readDefaultsConfig(adapter),
     adapter.listAgents({ timeoutMs: 8_000 }).then((value) => ({ ok: true as const, value })).catch((error) => ({ ok: false as const, error })),
     options.includeSetup
-      ? readSetupMetadata(adapter)
+      ? readSetupMetadata(adapter, options.agentId)
       : Promise.resolve({ ok: true as const, value: null }),
     options.sessionKey
       ? adapter.listSessions({
@@ -103,7 +105,7 @@ export async function readModelManagementState(
     throw new Error("OpenClaw model catalog is temporarily unavailable.");
   }
 
-  const defaults = configResult.ok ? configResult.value : emptyDefaults();
+  const defaults = configResult.value;
   const auth = authResult.ok ? authResult.value : null;
   const setup = setupResult.ok ? setupResult.value : null;
   const defaultModel = normalizeOptionalModelRef(defaults.model?.primary);
@@ -115,7 +117,18 @@ export async function readModelManagementState(
     ...fallbackModels,
     ...collectConfiguredProviderModelIds(defaults.providers)
   ].map((id) => normalizeOpenAiModelId(id).toLowerCase()));
+  // Worker references require the same scoped lookup, but don't imply
+  // that a model has been added to the shared workspace catalog.
+  const workerModel = agentsResult.ok && options.agentId
+    ? agentsResult.value.agents.find(agent => agent.id === options.agentId)?.model
+    : undefined;
+  const lookupIds = new Set(configuredModelIds);
+  for (const id of normalizeModelRefs([workerModel?.primary, ...(workerModel?.fallbacks ?? [])])) {
+    lookupIds.add(id.toLowerCase());
+  }
   const localProviderIds = new Set(collectLocalProviderIds(defaults.providers));
+  let supplementFailed = false;
+  const outcomes = [...(catalogResult.value.providerOutcomes ?? [])];
   let catalogModels = catalogResult.value.models;
 
   // OpenClaw's default view is intentionally narrow and may omit a model that
@@ -123,14 +136,15 @@ export async function readModelManagementState(
   // identities from the native all-model view so Change Model stays curated.
   if (view === "default") {
     const catalogModelIds = new Set(catalogModels.map((model) => normalizeOpenAiModelId(model.key).toLowerCase()));
-    const needsConfiguredSupplement = [...configuredModelIds].some((id) => !catalogModelIds.has(id));
+    const needsConfiguredSupplement = [...lookupIds].some((id) => !catalogModelIds.has(id));
 
     if (needsConfiguredSupplement) {
       const expandedCatalogResult = await listOpenClawModels(
         {
           view: "all",
           refresh: options.refresh,
-          includeProviderCapabilities: true
+          includeProviderCapabilities: true,
+          ...(options.agentId ? { agentId: options.agentId } : {})
         },
         { timeoutMs: 20_000 }
       ).then((value) => ({ ok: true as const, value })).catch(() => ({ ok: false as const }));
@@ -142,12 +156,19 @@ export async function readModelManagementState(
 
         for (const model of expandedCatalogResult.value.models) {
           const id = normalizeOpenAiModelId(model.key).toLowerCase();
-          if (configuredModelIds.has(id)) {
+          if (lookupIds.has(id) && !configuredCatalogModels.has(id)) {
             configuredCatalogModels.set(id, model);
           }
         }
 
         catalogModels = [...configuredCatalogModels.values()];
+        const existing = new Set([
+          ...outcomes.map(o => o.provider),
+          ...catalogResult.value.models.map(model => model.provider ?? model.key.split("/")[0])
+        ]);
+        outcomes.push(...(expandedCatalogResult.value.providerOutcomes ?? []).filter(o => !existing.has(o.provider)));
+      } else {
+        supplementFailed = true;
       }
     }
   }
@@ -165,7 +186,8 @@ export async function readModelManagementState(
     }
   }
 
-  const models = catalogModels.map((model) => {
+  const evidence = providerEvidence(outcomes);
+  const models: ModelManagementModel[] = catalogModels.map((model) => {
     const id = normalizeOpenAiModelId(model.key);
     const key = id.toLowerCase();
     const fallbackPosition = fallbackById.get(key);
@@ -177,14 +199,12 @@ export async function readModelManagementState(
     const isDefault = Boolean(defaultModel && defaultModel.toLowerCase() === key) || tags.includes("default");
     const provider = model.provider ?? id.split("/", 1)[0] ?? "unknown";
     const locallyConfigured = configured && localProviderIds.has(provider);
-    const available = locallyConfigured ? true : model.available;
+    const blocked = evidence(provider).blocked;
+    const unavailableReason = model.unavailableReason ?? (blocked === "auth-rejected" ? "auth-failed" : undefined);
     const availability = resolveModelAvailability({
-      available,
-      missing: locallyConfigured ? false : model.missing,
-      unavailableReason: available === true ? undefined : model.unavailableReason,
-      disabled: model.disabled,
-      deprecated: model.deprecated
+      ...model, available: blocked ? false : model.available, unavailableReason
     });
+    const available = availability === "unknown" ? null : availability === "ready";
     const unavailable = availability === "unavailable";
     return {
       id,
@@ -197,8 +217,8 @@ export async function readModelManagementState(
       local: model.local === true || locallyConfigured,
       available,
       availability,
-      ...(!locallyConfigured && model.missing ? { missing: true } : {}),
-      ...(available !== true && model.unavailableReason ? { unavailableReason: model.unavailableReason } : {}),
+      ...(model.missing ? { missing: true } : {}),
+      ...(unavailableReason ? { unavailableReason } : {}),
       ...(model.unavailableUntil !== undefined ? { unavailableUntil: model.unavailableUntil } : {}),
       ...(model.reasoning !== undefined ? { reasoning: model.reasoning } : {}),
       ...(model.supportsTools !== undefined ? { supportsTools: model.supportsTools } : {}),
@@ -217,11 +237,12 @@ export async function readModelManagementState(
     } satisfies ModelManagementModel;
   });
 
-  for (const id of configuredModelIds) {
-    if (models.some((model) => model.id.toLowerCase() === id)) {
+  const returnedIds = new Set(models.map(model => model.id.toLowerCase()));
+  for (const id of lookupIds) {
+    if (returnedIds.has(id)) {
       continue;
     }
-    const rawId = [...configuredModelIds].find((candidate) => candidate === id) ?? id;
+    const rawId = id;
     const fallbackPosition = fallbackById.get(id);
     const isDefault = Boolean(defaultModel && defaultModel.toLowerCase() === id);
     const provider = rawId.split("/", 1)[0] ?? "unknown";
@@ -234,10 +255,10 @@ export async function readModelManagementState(
       contextWindow: null,
       local: false,
       available: null,
-      availability: "unavailable",
-      missing: true,
-      tags: ["configured", "missing"],
-      role: isDefault ? "default" : fallbackPosition ? "fallback" : "unavailable",
+      availability: supplementFailed ? "unknown" : "unavailable",
+      missing: !supplementFailed,
+      tags: [...(configuredModelIds.has(id) ? ["configured"] : []), ...(supplementFailed ? [] : ["missing"])],
+      role: isDefault ? "default" : fallbackPosition ? "fallback" : supplementFailed ? "unknown" : "unavailable",
       ...(fallbackPosition ? { fallbackPosition } : {}),
       linkedAgents: linkedAgents.get(id) ?? 0,
       advanced: {
@@ -253,14 +274,14 @@ export async function readModelManagementState(
     models,
     auth,
     setup,
-    outcomes: catalogResult.value.providerOutcomes ?? [],
-    providerConfigs: configResult.ok ? configResult.value.providers : null
+    outcomes,
+    providerConfigs: defaults.providers
   });
 
   return {
     source: "openclaw",
     view,
-    checkedAt: new Date().toISOString(),
+    checkedAt,
     defaultModel,
     fallbackModels,
     modelPolicy: { allow: defaults.modelPolicy.allow },
@@ -279,14 +300,17 @@ export async function readModelManagementState(
       defaults,
       agents: agentsResult.ok ? agentsResult.value.agents : [],
       sessions: sessionsResult.ok ? sessionsResult.value?.sessions ?? [] : [],
+      defaultsReadOk: configResult.defaultsOk,
       sessionReadOk: sessionsResult.ok,
       models
     }),
     diagnostics: {
       authStatusAvailable: authResult.ok,
       setupMetadataAvailable: Boolean(setup),
-      catalogWarning: null,
-      configWarning: configResult.ok ? null : "OpenClaw configuration could not be read; defaults may be incomplete."
+      catalogWarning: supplementFailed ? "OpenClaw could not verify all configured models." : null,
+      configWarning: !configResult.defaultsOk ? "OpenClaw defaults could not be read."
+        : !configResult.providersOk ? "OpenClaw provider settings could not be read."
+        : !agentsResult.ok ? "OpenClaw worker assignments could not be read." : null
     }
   };
 }
@@ -294,8 +318,9 @@ export async function readModelManagementState(
 export async function addModelManagementCatalogEntries(provider: string, modelIds: string[], agentId?: string) {
   if (!isAddModelsProviderId(provider)) throw new Error("OpenClaw does not support this provider.");
   const catalog = await listOpenClawModels({ view: "all", provider, ...(agentId ? { agentId } : {}) }, { timeoutMs: 20_000 });
+  const evidence = providerEvidence(catalog.providerOutcomes);
   const selectable = new Set(catalog.models.filter((model) =>
-    model.available === true && !model.missing && !model.disabled && !model.deprecated
+    !evidence(provider).blocked && resolveModelAvailability(model) === "ready"
   ).map((model) => normalizeOpenAiModelId(model.key)));
   const ids = [...new Set(modelIds.map(normalizeOpenAiModelId))];
   if (ids.some((id) => !id.startsWith(`${provider}/`) || !selectable.has(id))) {
@@ -374,20 +399,23 @@ async function updateDefaultsModel(patch: { primary?: string; fallbacks?: string
 }
 
 async function readDefaultsConfig(adapter: ReturnType<typeof getOpenClawAdapter>) {
-  try {
-    const [defaults, providers] = await Promise.all([
-      adapter.getConfig<JsonRecord>("agents.defaults", { timeoutMs: 8_000 }),
-      adapter.getConfig<JsonRecord>("models.providers", { timeoutMs: 8_000 })
-    ]);
-    return { ok: true as const, value: { ...normalizeDefaults(defaults), providers } };
-  } catch (error) {
-    return { ok: false as const, error, value: { ...emptyDefaults(), providers: null } };
-  }
+  const [defaults, providers] = await Promise.allSettled([
+    adapter.getConfig<JsonRecord>("agents.defaults", { timeoutMs: 8_000 }),
+    adapter.getConfig<JsonRecord>("models.providers", { timeoutMs: 8_000 })
+  ]);
+  return {
+    defaultsOk: defaults.status === "fulfilled",
+    providersOk: providers.status === "fulfilled",
+    value: {
+      ...normalizeDefaults(defaults.status === "fulfilled" ? defaults.value : null),
+      providers: providers.status === "fulfilled" ? providers.value : null
+    }
+  };
 }
 
-async function readSetupMetadata(adapter: ReturnType<typeof getOpenClawAdapter>) {
+async function readSetupMetadata(adapter: ReturnType<typeof getOpenClawAdapter>, agentId?: string) {
   try {
-    const payload = await adapter.call<JsonRecord>("openclaw.setup.detect", {}, { timeoutMs: 12_000 });
+    const payload = await adapter.call<JsonRecord>("openclaw.setup.detect", agentId ? { agentId } : {}, { timeoutMs: 12_000 });
     return { ok: true as const, value: normalizeSetupMetadata(payload) };
   } catch (error) {
     return { ok: false as const, error, value: null };
@@ -413,15 +441,17 @@ function buildProviders(input: {
 
   const authByProvider = new Map((input.auth?.providers ?? []).map((entry) => [entry.provider ?? "", entry]));
   const capabilityByProvider = new Map((input.auth?.providerCapabilities ?? []).map((entry) => [entry.provider ?? "", entry]));
-  const outcomeByProvider = new Map(input.outcomes.map((outcome) => [outcome.provider, outcome.status]));
+  const evidence = providerEvidence(input.outcomes);
 
   const providers = [...providerIds].filter(Boolean).map((id) => {
     const models = input.models.filter((model) => model.provider === id);
     const auth = authByProvider.get(id);
+    const { profiles: verdicts, worst } = evidence(id);
     const profiles = (auth?.profiles ?? []).flatMap((profile) => profile.profileId ? [{
       id: profile.profileId,
       type: profile.type ?? "other",
-      status: profile.status ?? "unknown",
+      status: verdicts?.get(profile.profileId) === "ready" ? profile.status ?? "ok"
+        : verdicts?.get(profile.profileId) ?? profile.status ?? "unknown",
       ...(profile.reasonCode ? { reasonCode: profile.reasonCode } : {}),
       ...(profile.expiry?.at ? { expiryAt: profile.expiry.at } : {}),
       logoutSupported: profile.logoutSupported === true
@@ -432,7 +462,7 @@ function buildProviders(input: {
     const customConnection = !isBuiltInAddModelsProviderId(id) && isRecord(config) && !setupMethods.length && !prepareOptions.length
       ? { baseUrl: safeProviderEndpoint(config.baseUrl ?? config.baseURL), api: typeof config.api === "string" ? config.api : null }
       : undefined;
-    const status = resolveProviderStatus(auth?.status, outcomeByProvider.get(id), models, profiles, id);
+    const status = resolveProviderStatus(auth?.status, worst, models, profiles);
     return {
       id,
       name: modelProviderPresentationRegistry[id]?.displayName || auth?.displayName || formatModelProviderLabel(id),
@@ -447,7 +477,7 @@ function buildProviders(input: {
       setupAvailable: setupMethods.length > 0 || prepareOptions.length > 0 || capabilityByProvider.has(id),
       canLogout: profiles.some((profile) => profile.logoutSupported),
       ...(customConnection ? { customConnection } : {}),
-      ...(outcomeByProvider.has(id) ? { nativeOutcome: outcomeByProvider.get(id) } : {}),
+      ...(worst ? { nativeOutcome: worst } : {}),
       presentation: {
         ...(modelProviderPresentationRegistry[id]?.accent ? { accent: modelProviderPresentationRegistry[id].accent } : {})
       }
@@ -495,19 +525,16 @@ function resolveProviderStatus(
   authStatus: string | undefined,
   outcome: string | undefined,
   models: ModelManagementModel[],
-  profiles: ModelManagementAuthProfile[],
-  providerId: string
+  profiles: ModelManagementAuthProfile[]
 ): ModelManagementProvider["status"] {
   const auth = authStatus?.toLowerCase();
-  if (outcome === "ready" || (models.some((model) => model.availability === "ready") &&
-    (auth === "ok" || auth === "static" || auth === "expiring"))) return "connected";
-  if (outcome === "auth-rejected") return "needs-attention";
-  if (auth === "expired" || auth === "missing" || auth === "expiring") return "needs-attention";
+  if (outcome === "auth-rejected" || profiles.some(p => ["expired", "auth-rejected", "unavailable"].includes(p.status) || p.reasonCode === "refresh_failed")
+    || auth === "expired" || auth === "missing" || auth === "expiring") return "needs-attention";
   if (outcome === "unavailable") return "unavailable";
-  if (auth === "ok" || auth === "static" || profiles.some((profile) => ["ok", "static", "expiring"].includes(profile.status))) return "connected";
-  if (providerId === "ollama" && models.some((model) => model.available === true)) return "connected";
-  if (models.length > 0 && models.every((model) => model.available === false)) return "unavailable";
-  return "not-connected";
+  if (models.some(model => model.availability === "ready")) return "connected";
+  if (models.some(model => ["needs-auth", "auth-failed"].includes(model.availability))) return "needs-attention";
+  if (models.length && models.every(model => model.availability !== "unknown")) return "unavailable";
+  return models.length || profiles.length || auth === "ok" || auth === "static" ? "unknown" : "not-connected";
 }
 
 function normalizeSetupMetadata(payload: JsonRecord): SetupMetadata {
@@ -548,10 +575,6 @@ function normalizeDefaults(value: JsonRecord | null) {
       ? { allow: Array.isArray(defaults.modelPolicy.allow) ? normalizeModelRefs(defaults.modelPolicy.allow) : null }
       : { allow: null }
   };
-}
-
-function emptyDefaults() {
-  return { model: { primary: null, fallbacks: [] as string[] }, models: {}, providers: null, modelPolicy: { allow: null } };
 }
 
 function readConfiguredProviderIds(value: JsonRecord | null) {

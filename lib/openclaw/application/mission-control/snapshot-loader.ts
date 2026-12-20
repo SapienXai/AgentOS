@@ -118,8 +118,8 @@ function createMissionControlPayloadCaches() {
   return {
     agent: null as CachedPayload<AgentPayload> | null,
     agentConfig: null as CachedPayload<AgentConfigPayload> | null,
-    models: null as CachedPayload<ModelsPayload> | null,
     modelsStatus: null as CachedPayload<ModelsStatusPayload> | null,
+    modelRead: 0,
     sessions: null as CachedPayload<MissionControlSessionsPayload> | null,
     taskList: null as CachedPayload<OpenClawTaskListPayload> | null,
     presence: null as CachedPayload<PresencePayload> | null
@@ -254,7 +254,7 @@ async function loadMissionControlSnapshots({
     let agentConfigResult: PromiseSettledResult<AgentConfigPayload>;
     let configuredModelIdsResult: PromiseSettledResult<string[]>;
     let credentialProviderIdsResult: PromiseSettledResult<AddModelsProviderId[]>;
-    let modelsResult: PromiseSettledResult<ModelsPayload>;
+    const statusStartedAt = Date.now();
     let modelStatusResult: PromiseSettledResult<ModelsStatusPayload>;
     let deviceAccessResult: PromiseSettledResult<OpenClawDeviceListPayload>;
     let taskListResult: PromiseSettledResult<OpenClawTaskListPayload> = createDeferredPayloadResult();
@@ -265,6 +265,8 @@ async function loadMissionControlSnapshots({
     const modelStatusCacheNeedsRefresh =
       !loadPayloadCaches.modelsStatus || Date.now() - loadPayloadCaches.modelsStatus.capturedAt > SLOW_PAYLOAD_CACHE_TTL_MS;
 
+    const modelRead = !systemProfile && (profile !== "interactive" || modelStatusCacheNeedsRefresh)
+      ? ++loadPayloadCaches.modelRead : null;
     if (profile === "interactive" || systemProfile) {
       const shouldHydrateGatewayStatus = gatewayStatusCacheNeedsRefresh;
       const shouldHydrateStatus = !localGatewayStatus && statusCacheNeedsRefresh;
@@ -310,7 +312,6 @@ async function loadMissionControlSnapshots({
         deviceAccessPromise
       ]);
       agentsResult = createDeferredPayloadResult();
-      modelsResult = createDeferredPayloadResult();
       presenceResult = createDeferredPayloadResult();
       if (statusCacheNeedsRefresh && !shouldHydrateStatus) {
         statusPayloadCache.scheduleRefresh(() => settleStatusPayloadFromOpenClaw(15_000));
@@ -341,7 +342,6 @@ async function loadMissionControlSnapshots({
         settleDeviceAccessPayloadFromOpenClaw(10_000)
       ]);
       agentsResult = createDeferredPayloadResult();
-      modelsResult = createDeferredPayloadResult();
       presenceResult = createDeferredPayloadResult();
     }
 
@@ -398,12 +398,22 @@ async function loadMissionControlSnapshots({
     const resolvedAgents = resolveCachedPayload(agentsResult, loadPayloadCaches.agent, (entry) => {
       loadPayloadCaches.agent = entry;
     });
-    const resolvedModels = resolveCachedPayload(modelsResult, loadPayloadCaches.models, (entry) => {
-      loadPayloadCaches.models = entry;
-    });
+    // getModelStatus already reads models.list. Keep both views in one cache
+    // generation and never reuse positive evidence after an actual read error.
+    if (modelRead !== null && modelRead !== loadPayloadCaches.modelRead) {
+      modelStatusResult = createDeferredPayloadResult();
+    }
+    const deferred = isDeferredPayloadResult(modelStatusResult);
+    if (!deferred && modelStatusResult.status === "rejected") loadPayloadCaches.modelsStatus = null;
     const resolvedModelStatus = resolveCachedPayload(modelStatusResult, loadPayloadCaches.modelsStatus, (entry) => {
-      loadPayloadCaches.modelsStatus = entry;
+      loadPayloadCaches.modelsStatus = { ...entry, capturedAt: statusStartedAt };
     });
+    const configuredRows = resolvedModelStatus.value?.configuredModels;
+    const checkedAt = configuredRows && loadPayloadCaches.modelsStatus
+      ? new Date(loadPayloadCaches.modelsStatus.capturedAt).toISOString() : undefined;
+    const modelsResult = configuredRows && !deferred
+      ? { status: "fulfilled" as const, value: { models: configuredRows } }
+      : createDeferredPayloadResult<ModelsPayload>();
     const resolvedSessions = resolveCachedPayload(sessionsResult, loadPayloadCaches.sessions, (entry) => {
       loadPayloadCaches.sessions = entry;
     });
@@ -441,7 +451,7 @@ async function loadMissionControlSnapshots({
       credentialProviderIds
     ) ?? undefined;
     const localModels = buildFallbackModels({ agentConfig, modelStatus, configuredModelIds });
-    const models = resolvedModels.value?.models ?? localModels.models;
+    const models = configuredRows ?? localModels.models;
     const presence = resolvedPresence.value ?? [];
     const hasOpenClawSignal =
       gatewayStatusResult.status === "fulfilled" ||
@@ -585,7 +595,7 @@ async function loadMissionControlSnapshots({
         updateStatus: resolvedUpdateStatus,
         agents: resolvedAgents,
         agentConfig: resolvedAgentConfig,
-        models: resolvedModels,
+        models: resolvedModelStatus,
         modelStatus: resolvedModelStatus,
         sessions: resolvedSessions,
         presence: resolvedPresence
@@ -612,7 +622,7 @@ async function loadMissionControlSnapshots({
         ...sharedSnapshotFields,
         workspaces,
         agents,
-        models: buildMissionControlModelRecords({ models, agents, modelStatus, configuredModelIds }),
+        models: buildMissionControlModelRecords({ checkedAt, models, agents, modelStatus, configuredModelIds }),
         runtimes,
         tasks,
         agentInbox,
@@ -623,7 +633,7 @@ async function loadMissionControlSnapshots({
         ...sharedSnapshotFields,
         workspaces: visibleWorkspaces,
         agents: visibleAgents,
-        models: buildMissionControlModelRecords({ models, agents: visibleAgents, modelStatus, configuredModelIds }),
+        models: buildMissionControlModelRecords({ checkedAt, models, agents: visibleAgents, modelStatus, configuredModelIds }),
         runtimes: visibleRuntimes,
         tasks: visibleTasks,
         agentInbox: visibleAgentInbox,

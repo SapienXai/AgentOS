@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { CliOpenClawGatewayClient } from "@/lib/openclaw/client/cli-gateway-client";
 import {
   OPENCLAW_GATEWAY_PROTOCOL_RANGE
@@ -371,7 +372,7 @@ export async function runOpenClawCompatibilitySmokeTest(): Promise<OpenClawCompa
       }
 
       modelsPayload = await adapter.listModels({}, { timeoutMs: cliCheckTimeoutMs });
-      const readyCount = modelsPayload.models.filter((model) => model.available !== false && !model.missing).length;
+      const readyCount = modelsPayload.models.filter(isSelectableModel).length;
 
       return {
         status: modelsPayload.models.length > 0 ? "pass" : "warning",

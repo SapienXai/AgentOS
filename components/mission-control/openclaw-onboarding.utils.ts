@@ -1,3 +1,4 @@
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { formatModelLabel } from "@/lib/openclaw/presenters";
 import {
   isOpenClawOnboardingModelReady,
@@ -785,8 +786,7 @@ export function resolveInitialOnboardingModelId(snapshot: MissionControlSnapshot
   const preferredModel = (snapshot.models ?? []).find(
     (model) =>
       model.id.trim().toLowerCase() === OPENAI_ONBOARDING_DEFAULT_MODEL_ID &&
-      model.available !== false &&
-      !model.missing
+      isSelectableModel(model)
   );
 
   if (preferredModel) {

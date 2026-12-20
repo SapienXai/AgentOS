@@ -1,3 +1,4 @@
+import { isSelectableModel, providerEvidence } from "@/lib/openclaw/domains/model-management";
 import {
   composeMissionWithOutputRouting,
   prepareMissionOutputPlan
@@ -51,8 +52,6 @@ export type MissionDispatchWorkflowDependencies = {
   invalidateMissionControlCaches: () => void;
 };
 
-const missionSubmissionLocks = new Map<string, Promise<void>>();
-
 async function findReadyNativeMissionModel(agentId: string, modelRef: string, options: OpenClawCommandOptions) {
   // OpenClaw publishes model keys and the selected auth profile separately.
   // Match the complete reference so another account cannot satisfy the check.
@@ -61,14 +60,14 @@ async function findReadyNativeMissionModel(agentId: string, modelRef: string, op
     { ...options, timeoutMs: 8_000, allowCliFallback: false }
   ).catch(() => null);
 
-  return catalog?.models.find((model) =>
-    model.available === true && !model.missing && !model.disabled &&
-    (model.key === modelRef || catalog.providerOutcomes?.some((outcome) =>
-      outcome.status === "ready" && outcome.profileId &&
-      outcome.provider === model.key.split("/", 1)[0] &&
-      `${model.key}@${outcome.profileId}` === modelRef
-    ))
-  );
+  const evidence = providerEvidence(catalog?.providerOutcomes);
+  return catalog?.models.find(model => {
+    const { blocked, profiles } = evidence(model.key.split("/", 1)[0]);
+    if (blocked || !isSelectableModel(model)) return false;
+    if (model.key === modelRef) return true;
+    const prefix = model.key + "@";
+    return modelRef.startsWith(prefix) && profiles?.get(modelRef.slice(prefix.length)) === "ready";
+  });
 }
 
 export async function submitMissionDispatch(
@@ -77,40 +76,15 @@ export async function submitMissionDispatch(
   gatewayOptions: OpenClawCommandOptions = {}
 ): Promise<MissionResponse> {
   const requestId = input.requestId?.trim() || null;
-  if (requestId?.startsWith("workspace-manager:")) {
+  if (requestId) {
     return withLifecycleOperationLock({
       kind: "mission.dispatch",
       targetId: requestId,
+      waitMs: 75_000,
       run: () => submitMissionDispatchOnce(input, deps, gatewayOptions)
     });
   }
-  return withRequestIdSubmissionLock(requestId, () => submitMissionDispatchOnce(input, deps, gatewayOptions));
-}
-
-async function withRequestIdSubmissionLock<T>(requestId: string | null, operation: () => Promise<T>): Promise<T> {
-  if (!requestId) {
-    return operation();
-  }
-
-  // This process-local critical section protects the sidecar read/create/write path for one request ID.
-  // It does not provide cross-process idempotency; OpenClaw remains authoritative for session and run creation.
-  const previous = missionSubmissionLocks.get(requestId) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const tail = previous.then(() => current);
-  missionSubmissionLocks.set(requestId, tail);
-  await previous;
-
-  try {
-    return await operation();
-  } finally {
-    release();
-    if (missionSubmissionLocks.get(requestId) === tail) {
-      missionSubmissionLocks.delete(requestId);
-    }
-  }
+  return submitMissionDispatchOnce(input, deps, gatewayOptions);
 }
 
 async function submitMissionDispatchOnce(

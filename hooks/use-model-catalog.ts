@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type { AddModelsCatalogModel, MissionControlSnapshot } from "@/lib/agentos/contracts";
 import type { ModelManagementSnapshot, ModelSelectionProjection } from "@/lib/openclaw/domains/model-management";
@@ -26,29 +26,45 @@ export type ModelCatalogView = "default" | "all";
 const MODEL_CATALOG_TIMEOUT_MS = 20_000;
 const MODEL_CATALOG_RECONCILE_INTERVAL_MS = 60_000;
 const cachedPayloads = new Map<string, ModelCatalogPayload>();
-const catalogRequests = new Map<string, Promise<ModelCatalogPayload>>();
+const catalogRequests = new Map<string, Promise<ModelCatalogPayload | null>>();
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+function catalogKey(view: ModelCatalogView, agentId?: string | null, sessionKey?: string | null) {
+  return JSON.stringify([view, agentId || null, sessionKey || null]);
+}
+
+function currentPayload(key: string) {
+  const payload = cachedPayloads.get(key);
+  return payload && Date.now() - Date.parse(payload.checkedAt) < MODEL_CATALOG_RECONCILE_INTERVAL_MS ? payload : null;
+}
 
 export function invalidateModelCatalogCache() {
   cachedPayloads.clear();
+  catalogRequests.clear();
+  listeners.forEach(listener => listener());
 }
 
-async function loadModelCatalog(view: ModelCatalogView, force = false, agentId?: string, sessionKey?: string) {
-  const cacheKey = `${view}:${agentId ?? "global"}:${sessionKey ?? "global"}`;
-  const cachedPayload = cachedPayloads.get(cacheKey);
-  if (cachedPayload && !force) {
-    return cachedPayload;
-  }
-
+export async function loadModelCatalog(view: ModelCatalogView, force = false, agentId?: string, sessionKey?: string) {
+  const cacheKey = catalogKey(view, agentId, sessionKey);
   const catalogRequest = catalogRequests.get(cacheKey);
   if (catalogRequest && !force) {
     return catalogRequest;
   }
 
-  const endpoint = view === "all" ? "/api/models/catalog" : "/api/models/management";
-  const query = view === "all"
+  const cachedPayload = currentPayload(cacheKey);
+  if (cachedPayload && !force) return cachedPayload;
+
+  const globalCatalog = view === "all" && !agentId && !sessionKey;
+  const endpoint = globalCatalog ? "/api/models/catalog" : "/api/models/management";
+  const query = globalCatalog
     ? ""
-    : `?view=${MODEL_SELECTION_CATALOG_VIEW}${agentId ? `&agentId=${encodeURIComponent(agentId)}` : ""}${sessionKey ? `&sessionKey=${encodeURIComponent(sessionKey)}` : ""}`;
-  const request = fetch(`${endpoint}${query}`, {
+    : `?view=${view === "all" ? view : MODEL_SELECTION_CATALOG_VIEW}${agentId ? `&agentId=${encodeURIComponent(agentId)}` : ""}${sessionKey ? `&sessionKey=${encodeURIComponent(sessionKey)}` : ""}`;
+  const request: Promise<ModelCatalogPayload | null> = fetch(`${endpoint}${query}`, {
     signal: AbortSignal.timeout(MODEL_CATALOG_TIMEOUT_MS)
   }).then(async (response) => {
     const payload = (await response.json().catch(() => null)) as
@@ -60,7 +76,7 @@ async function loadModelCatalog(view: ModelCatalogView, force = false, agentId?:
       throw new Error((payload && "error" in payload ? payload.error : undefined) || "OpenClaw catalog could not be loaded.");
     }
 
-    const managementPayload = view === "default" ? payload as ModelManagementSnapshot : null;
+    const managementPayload = !globalCatalog ? payload as ModelManagementSnapshot : null;
     const normalizedPayload: ModelCatalogPayload = managementPayload
       ? {
           models: Array.isArray(managementPayload.models) ? managementPayload.models.map(modelManagementModelToCatalogModel) : [],
@@ -80,10 +96,18 @@ async function loadModelCatalog(view: ModelCatalogView, force = false, agentId?:
           warning: (payload as ModelCatalogPayload).warning
         };
 
+    if (catalogRequests.get(cacheKey) !== request) return null;
+    for (const key of cachedPayloads.keys()) if (!currentPayload(key)) cachedPayloads.delete(key);
     cachedPayloads.set(cacheKey, normalizedPayload);
+    listeners.forEach(listener => listener());
     return normalizedPayload;
+  }).catch(error => {
+    if (catalogRequests.get(cacheKey) !== request) return null;
+    cachedPayloads.delete(cacheKey);
+    listeners.forEach(listener => listener());
+    throw error;
   }).finally(() => {
-    catalogRequests.delete(cacheKey);
+    if (catalogRequests.get(cacheKey) === request) catalogRequests.delete(cacheKey);
   });
   catalogRequests.set(cacheKey, request);
   return request;
@@ -102,9 +126,9 @@ export function useModelCatalog({
   agentId?: string | null;
   sessionKey?: string | null;
 }) {
-  const cacheKey = `${view}:${agentId ?? "global"}:${sessionKey ?? "global"}`;
-  const [loaded, setLoaded] = useState<{ key: string; payload: ModelCatalogPayload } | null>(null);
-  const payload = loaded?.key === cacheKey ? loaded.payload : cachedPayloads.get(cacheKey) ?? null;
+  const cacheKey = catalogKey(view, agentId, sessionKey);
+  const payload = useSyncExternalStore(subscribe, () => enabled ? currentPayload(cacheKey) : null, () => null);
+  const sequence = useRef(0);
   const [isLoading, setIsLoading] = useState(enabled && !cachedPayloads.has(cacheKey));
   const [error, setError] = useState<string | null>(null);
   const recommendedModelIds = useMemo(
@@ -121,19 +145,19 @@ export function useModelCatalog({
   );
 
   async function refresh(force = false) {
+    const read = ++sequence.current;
     setIsLoading(true);
     setError(null);
 
     try {
       const nextPayload = await loadModelCatalog(view, force, agentId ?? undefined, sessionKey ?? undefined);
-      setLoaded({ key: cacheKey, payload: nextPayload });
-      return nextPayload;
+      return read === sequence.current ? nextPayload : null;
     } catch (error) {
-      // Configured snapshot models remain usable when the optional global catalog is unavailable.
+      if (read !== sequence.current) return null;
       setError(error instanceof Error ? error.message : "OpenClaw catalog could not be loaded.");
       return null;
     } finally {
-      setIsLoading(false);
+      if (read === sequence.current) setIsLoading(false);
     }
   }
   const reconcileCatalog = useEffectEvent(() => {
@@ -146,6 +170,7 @@ export function useModelCatalog({
     }
 
     void refresh();
+    return () => { sequence.current += 1; };
     // Catalog loading is intentionally keyed only by visibility; snapshot updates are merged below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId, enabled, sessionKey, view]);
@@ -163,8 +188,13 @@ export function useModelCatalog({
   }, [agentId, enabled, sessionKey, view]);
 
   const models = useMemo(
-    () => mergeCatalogWithConfiguredModels(payload?.models ?? [], snapshot.models, recommendedModelIds),
-    [payload?.models, recommendedModelIds, snapshot.models]
+    () => {
+      if (agentId || sessionKey) return payload?.models ?? [];
+      const merged = mergeCatalogWithConfiguredModels(payload?.models ?? [], snapshot.models, recommendedModelIds);
+      if (payload?.source === "openclaw" || (!error && !payload)) return merged;
+      return merged.map(model => ({ ...model, available: model.available === false ? false : null }));
+    },
+    [agentId, sessionKey, payload, error, recommendedModelIds, snapshot.models]
   );
 
   return {

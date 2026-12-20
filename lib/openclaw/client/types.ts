@@ -1626,6 +1626,8 @@ export type OpenClawChannelLifecycleResult = Record<string, unknown> & {
 };
 
 export type ModelsStatusPayload = {
+  /** Normalized rows from the configured models.list read paired with auth status. */
+  configuredModels?: ModelsPayload["models"];
   agentDir?: string | null;
   defaultModel?: string | null;
   resolvedDefault?: string | null;

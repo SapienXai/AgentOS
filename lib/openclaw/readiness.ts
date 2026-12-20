@@ -1,3 +1,4 @@
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import type { MissionControlSnapshot } from "@/lib/openclaw/types";
 import { redactSecretText } from "@/lib/security/redaction";
 
@@ -128,7 +129,8 @@ export async function resolveAgentModelAssignmentReadinessErrorWithNativeAgentEv
   return resolveReadinessErrorWithNativeAgentEvidence(
     snapshot,
     input,
-    resolveAgentModelAssignmentReadinessError
+    (state, id) => resolveAgentModelAssignmentReadinessError(state, id)
+      ?? (id ? "OpenClaw could not verify this model for the selected agent. Refresh models and try again." : null)
   );
 }
 
@@ -331,7 +333,7 @@ function findSnapshotModel(snapshot: MissionControlSnapshot, modelId: string) {
 }
 
 function isSnapshotModelRecordUsable(model: MissionControlSnapshot["models"][number]) {
-  return model.missing !== true && model.available !== false;
+  return isSelectableModel(model);
 }
 
 function isConfiguredModelReference(snapshot: MissionControlSnapshot, modelId: string) {

@@ -1,3 +1,4 @@
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { compactPath, formatAgentDisplayName } from "@/lib/openclaw/presenters";
 import { isOpenClawOnboardingSystemReady } from "@/lib/openclaw/readiness";
 import type {
@@ -978,5 +979,5 @@ function isSnapshotModelUsable(snapshot: MissionControlSnapshot, modelId: string
     return false;
   }
 
-  return model.missing !== true && model.available !== false;
+  return isSelectableModel(model);
 }

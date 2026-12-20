@@ -20,8 +20,7 @@ export function mergeOllamaCatalogModels(
           input: existing.input || model.input,
           contextWindow: existing.contextWindow ?? model.contextWindow,
           local: true,
-          available: existing.available || model.available,
-          missing: existing.missing && model.missing,
+          // Local installation does not override OpenClaw route health.
           alreadyAdded: existing.alreadyAdded || model.alreadyAdded,
           recommended: existing.recommended || model.recommended,
           supportsTools: existing.supportsTools || model.supportsTools,

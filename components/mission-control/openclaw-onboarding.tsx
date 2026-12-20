@@ -1,5 +1,6 @@
 "use client";
 
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import Image from "next/image";
@@ -237,7 +238,7 @@ export function OpenClawOnboarding({
     runtimeWritable,
     cliInstalled: verifiedInstalledVersion ? true : cliInstalled
   });
-  const availableModels = snapshot.models.filter((model) => model.available !== false && !model.missing);
+  const availableModels = snapshot.models.filter((model) => isSelectableModel(model));
   const selectedModelLabel =
     availableModels.find((model) => model.id === selectedModelId)?.name || selectedModelId || null;
   const defaultVisualStage: OnboardingVisualStage = canShowFinish ? "finish" : showLaunchpad ? "finish" : stage;

@@ -12,18 +12,30 @@ export interface ModelCatalogCacheEntry {
 
 let lastSuccessfulCatalog: ModelCatalogCacheEntry | null = null;
 
+let generation = 0;
+
+export function beginCatalogRead() {
+  return ++generation;
+}
+
 export function readModelCatalogCache() {
+  if (lastSuccessfulCatalog && Date.now() - lastSuccessfulCatalog.storedAt >= 300_000) {
+    lastSuccessfulCatalog = null;
+  }
   return lastSuccessfulCatalog;
 }
 
-export function writeModelCatalogCache(models: GlobalCatalogModel[]) {
+export function writeModelCatalogCache(models: GlobalCatalogModel[], read = beginCatalogRead(), storedAt = Date.now()) {
+  if (generation !== read) return false;
   lastSuccessfulCatalog = {
     models,
-    storedAt: Date.now()
+    storedAt
   };
+  return true;
 }
 
 export function clearModelCatalogCache() {
+  generation++;
   lastSuccessfulCatalog = null;
 }
 

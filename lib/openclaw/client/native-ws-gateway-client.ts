@@ -846,7 +846,8 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
       );
 
       try {
-        return await this.fallback.getModelStatus(options);
+        const fallback = await this.fallback.getModelStatus(options);
+        return { ...fallback, configuredModels: status.configuredModels };
       } catch {
         return status;
       }
@@ -911,7 +912,8 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
       );
 
       try {
-        return await this.fallback.getAgentModelStatus(input, options);
+        const fallback = await this.fallback.getAgentModelStatus(input, options);
+        return { ...fallback, configuredModels: status.configuredModels };
       } catch {
         return status;
       }

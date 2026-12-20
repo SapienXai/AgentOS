@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { clearMissionControlCaches, getMissionControlSnapshot } from "@/lib/agentos/control-plane";
 import { clearModelCatalogCache } from "@/lib/openclaw/application/model-catalog-cache-service";
 import { updateAgent } from "@/lib/openclaw/application/agent-service";
@@ -348,7 +349,7 @@ function scoreReplacementModel(model: ModelRecord) {
 }
 
 function isUsableReplacement(model: ModelRecord) {
-  return model.id !== "unassigned" && !model.missing && model.available !== false;
+  return model.id !== "unassigned" && isSelectableModel(model);
 }
 
 function modelBelongsToProvider(

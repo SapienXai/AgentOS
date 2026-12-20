@@ -94,6 +94,8 @@ export function AgentModelPickerDialog({
     defaultAgent,
     isLoading: catalogLoading,
     error: catalogError,
+    checkedAt,
+    warning: catalogWarning,
     refresh: refreshSharedCatalog,
     selection: nativeSelection
   } = useModelCatalog({
@@ -580,8 +582,10 @@ export function AgentModelPickerDialog({
                 </span>
                 {nativeSelection.scope === "session"
                   ? nativeSelection.effectiveModelId ? formatModelLabel(nativeSelection.effectiveModelId) : "Unknown"
-                  : nativeSelection.configuredModelId ? formatModelLabel(nativeSelection.configuredModelId) : "Automatic — OpenClaw global default"}
+                  : nativeSelection.configuredModelId ? formatModelLabel(nativeSelection.configuredModelId) : nativeSelection.inherited ? "Automatic — OpenClaw global default" : "Unknown"}
                 <span className={cn("ml-1.5", isLight ? "text-muted-foreground" : "text-slate-400")}>{nativeSelection.explanation}</span>
+                {checkedAt && <p className="mt-1 text-muted-foreground">OpenClaw · {agent.name} · Checked <time dateTime={checkedAt}>{new Date(checkedAt).toLocaleTimeString()}</time></p>}
+                {catalogWarning && <p role="status">{catalogWarning}</p>}
               </div>
             ) : null}
             {permissions?.canSetDefaultAgent && defaultAgent ? (

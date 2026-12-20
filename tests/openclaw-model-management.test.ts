@@ -345,7 +345,7 @@ test("model picker and session mutation share the native default catalog view an
   assert.equal(isSelectableModel({ available: true, missing: false }), true);
   assert.equal(isSelectableModel({ available: null, missing: false }), false);
   assert.equal(isSelectableModel({ available: false, unavailableReason: "missing-auth" }), false);
-  assert.equal(isSelectableModel({ available: true, disabled: true }), true);
+  assert.equal(isSelectableModel({ available: true, disabled: true }), false);
   assert.equal(isSelectableModel({ available: false, disabled: true }), false);
   assert.equal(isSelectableModel({ available: false, deprecated: true }), false);
 

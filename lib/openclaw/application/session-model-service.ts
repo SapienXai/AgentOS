@@ -5,6 +5,7 @@ import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
 import { buildSessionModelOverrides } from "@/lib/openclaw/domains/session-model-scope";
 import {
   isSelectableModel,
+  providerEvidence,
   MODEL_SELECTION_CATALOG_VIEW
 } from "@/lib/openclaw/domains/model-management";
 import { redactSecretText } from "@/lib/security/redaction";
@@ -51,7 +52,7 @@ export async function setSessionModelOverride(input: {
     throw new Error("OpenClaw did not return that model for this worker.");
   }
   const selectability = isSelectableModel(selected);
-  if (!selectability) {
+  if (!selectability || providerEvidence(catalog.providerOutcomes)(selected.provider ?? modelId.split("/")[0]).blocked) {
     throw new Error(selected.unavailableReason === "missing-auth"
       ? "Connect this provider in OpenClaw before selecting the model."
       : "OpenClaw reports that model is not ready for this worker.");

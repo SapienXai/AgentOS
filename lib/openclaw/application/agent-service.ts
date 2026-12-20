@@ -1,5 +1,7 @@
 import "server-only";
 
+import { readModelManagementState } from "@/lib/openclaw/application/model-management-service";
+import { isSelectableModel } from "@/lib/openclaw/domains/model-management";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
@@ -736,7 +738,10 @@ export async function updateAgent(input: AgentUpdateInput, gatewayOptions: OpenC
     const readinessError = await resolveAgentModelAssignmentReadinessErrorWithNativeAgentEvidence(snapshot, {
       requestedModelId: nextModelId,
       candidateAgentIds: [agentId],
-      verifyAgentModel: isOpenClawAgentModelReady
+      verifyAgentModel: async ({ agentId, modelId }) => {
+        const state = await readModelManagementState({ agentId, refresh: true });
+        return state.models.some(model => model.id.toLowerCase() === modelId.toLowerCase() && model.availability === "ready");
+      }
     });
 
     if (readinessError) {
@@ -1468,7 +1473,7 @@ function isSnapshotModelUsable(snapshot: MissionControlSnapshot, modelId: string
     return false;
   }
 
-  return model.missing !== true && model.available !== false;
+  return isSelectableModel(model);
 }
 
 export function assertAgentModelReadyForAssignment(

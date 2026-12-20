@@ -1410,9 +1410,6 @@ test("adding provider models retries transient Gateway restart during config upd
   assert.deepEqual(values.get("agents.defaults"), {
     models: {
       "openai/gpt-5.5": {}
-    },
-    model: {
-      primary: "openai/gpt-5.5"
     }
   });
 });
@@ -1460,9 +1457,6 @@ test("adding an Ollama model preserves redacted provider credentials", async () 
       value: {
         models: {
           "ollama/qwen3.5:9b": {}
-        },
-        model: {
-          primary: "ollama/qwen3.5:9b"
         }
       },
       replacePaths: undefined
@@ -1799,9 +1793,6 @@ test("adding a Gemini model registers the Google provider model before AgentOS d
   assert.deepEqual(values.get("agents.defaults"), {
     models: {
       "google/gemini-3.5-flash": {}
-    },
-    model: {
-      primary: "google/gemini-3.5-flash"
     }
   });
 });

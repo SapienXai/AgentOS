@@ -1332,6 +1332,7 @@ export type WorkerEffectiveCapabilitiesPayload = {
 };
 
 export interface ModelRecord {
+  availabilityCheckedAt?: string;
   id: string;
   name: string;
   provider: string;

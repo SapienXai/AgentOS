@@ -27,7 +27,7 @@ import {
   normalizeOpenAiModelId
 } from "@/lib/openclaw/domains/model-provider-connection";
 import { mergeOllamaCatalogModels } from "@/lib/openclaw/domains/model-provider-catalog";
-import { isLocalProviderEndpoint } from "@/lib/openclaw/domains/model-management";
+import { isLocalProviderEndpoint, isSelectableModel, providerEvidence } from "@/lib/openclaw/domains/model-management";
 import { clearMissionControlCaches, getMissionControlSnapshot } from "@/lib/agentos/control-plane";
 import { clearModelCatalogCache } from "@/lib/openclaw/application/model-catalog-cache-service";
 import { readLocalOllamaModels } from "@/lib/openclaw/application/local-model-provider-service";
@@ -561,7 +561,7 @@ async function handleProviderAction(
       : discovery.status === "failed" && connection.connected
         ? {
             ...connection,
-            verification: "verified" as const,
+            verification: "degraded" as const,
             degraded: true,
             recovery: "ChatGPT is connected. Retry model discovery when the OpenClaw catalog is available."
           }
@@ -1026,7 +1026,13 @@ async function discoverExplicitProviderModels(
   agentId?: string | null
 ): Promise<AddModelsProviderActionResult> {
   const statusContext = await readProviderConnectionContext(provider, { agentId });
-  const models = await readExplicitProviderCatalog(provider, statusContext.configuredModelIds);
+  const configured = await readExplicitProviderCatalog(provider, statusContext.configuredModelIds);
+  const native = await readProviderModelPayload(provider, {
+    view: "all", provider, ...(agentId ? { agentId } : {})
+  }).catch(() => null);
+  const routes = new Map(native ? normalizeCatalogModels(provider, native, statusContext.configuredModelIds)
+    .map(model => [model.id, model]) : []);
+  const models = configured.map(model => routes.get(model.id) ?? model);
 
   return buildActionResult({
     ok: true,
@@ -1302,7 +1308,7 @@ async function readProviderCatalog(
     ...(options.agentId?.trim() ? { agentId: options.agentId.trim() } : {}),
     ...(options.refresh ? { refresh: true } : {})
   });
-  const providerModels = normalizeCatalogModels(provider, providerPayload.models, configuredModelIds);
+  const providerModels = normalizeCatalogModels(provider, providerPayload, configuredModelIds);
 
   if (providerModels.length > 0) {
     return provider === "ollama"
@@ -1315,7 +1321,7 @@ async function readProviderCatalog(
     ...(options.agentId?.trim() ? { agentId: options.agentId.trim() } : {}),
     ...(options.refresh ? { refresh: true } : {})
   });
-  const globalModels = normalizeCatalogModels(provider, globalPayload.models, configuredModelIds);
+  const globalModels = normalizeCatalogModels(provider, globalPayload, configuredModelIds);
 
   if (globalModels.length > 0) {
     return provider === "ollama"
@@ -1387,7 +1393,7 @@ function normalizeExplicitProviderCatalogModels(
         input,
         contextWindow: typeof model.contextWindow === "number" ? model.contextWindow : null,
         local: isLocalProviderEndpoint(providerConfig),
-        available: true,
+        available: null,
         missing: false,
         alreadyAdded: configuredModelIds.has(scopedId),
         recommended: false,
@@ -1564,9 +1570,10 @@ function stringifyProviderError(error: unknown) {
 
 function normalizeCatalogModels(
   provider: AddModelsProviderId,
-  models: OpenClawModelsListPayload["models"],
+  { models, providerOutcomes }: OpenClawModelsListPayload,
   configuredModelIds: Set<string>
 ) {
+  const blocked = providerEvidence(providerOutcomes)(provider).blocked;
   const uniqueModels = new Map<string, typeof models[number]>();
   for (const model of models || []) {
     const modelKey = normalizeModelIdForProvider(provider, model.key);
@@ -1590,7 +1597,7 @@ function normalizeCatalogModels(
     input: model.input,
     contextWindow: model.contextWindow ?? null,
     local: Boolean(model.local),
-    available: model.available !== false,
+    available: blocked ? false : isSelectableModel(model) ? true : model.available === null ? null : false,
     missing: Boolean(model.missing),
     alreadyAdded: configuredModelIds.has(model.key),
     recommended: isRecommendedModel(provider, model.key),
@@ -1850,6 +1857,7 @@ async function buildExplicitProviderConnectionStatus(
   return {
     provider,
     connected: ready,
+    verification: apiKey ? "credential-stored" : local ? "unknown" : "not-configured",
     canConnect: true,
     needsTerminal: false,
     source: "openclaw-config",
@@ -1988,6 +1996,7 @@ function buildCustomOpenAiEndpointConnectionStatus(
     authMethod: hasApiKey ? "api-key" : null,
     availableAuthMethods: authMethods ? [...authMethods] : undefined,
     connected: hasApiKey,
+    verification: hasApiKey ? "credential-stored" : "not-configured",
     canConnect: true,
     needsTerminal: false,
     source: "openclaw-config",

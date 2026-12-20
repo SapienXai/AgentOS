@@ -2085,7 +2085,7 @@ test("snapshot model records include configured Codex routes missing from live p
   assert.equal(records.length, 1);
   assert.equal(records[0]?.id, "openai/gpt-5.5");
   assert.equal(records[0]?.provider, "openai");
-  assert.equal(records[0]?.available, true);
+  assert.equal(records[0]?.available, null);
   assert.equal(records[0]?.missing, false);
 });
 

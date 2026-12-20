@@ -1727,8 +1727,11 @@ test("native WS gateway client preserves Codex runtime auth routes for readiness
       status: "usable"
     }
   ]);
-  assert.equal(readiness.ready, true);
-  assert.equal(readiness.defaultModelReady, true);
+  assert.equal(readiness.ready, false);
+  assert.equal(readiness.defaultModelReady, false);
+  const live = resolveModelReadiness(models.models.map(model => ({ ...model, available: true })), status);
+  assert.equal(live.ready, true);
+  assert.equal(live.defaultModelReady, true);
   assert.equal(
     readiness.authProviders.find((provider) => provider.provider === "openai")?.connected,
     true
