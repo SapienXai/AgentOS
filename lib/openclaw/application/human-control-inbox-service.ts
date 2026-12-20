@@ -84,6 +84,49 @@ type QuestionRecord = NonNullable<OpenClawQuestionListPayload["questions"]>[numb
 
 const APPROVAL_DECISIONS = ["allow-once", "allow-always", "deny"] as const;
 
+function taskWorker(task: TaskRecord) {
+  return task.primaryAgentId ?? (task.agentIds.length === 1 ? task.agentIds[0] : null);
+}
+
+function matchesTaskScope(task: TaskRecord, runtime: MissionControlSnapshot["runtimes"][number]) {
+  return Boolean(!runtime.metadata.historical && runtime.agentId && runtime.agentId === taskWorker(task) &&
+    (!runtime.workspaceId || !task.workspaceId || runtime.workspaceId === task.workspaceId) &&
+    runtime.sessionId && task.sessionIds.includes(runtime.sessionId) &&
+    (!runtime.runId || task.runIds.includes(runtime.runId)));
+}
+
+function verifyTaskRecovery(snapshot: MissionControlSnapshot, options: HumanControlInboxOptions) {
+  if (!options.recheckTaskId) return "not-requested";
+  if (snapshot.mode !== "live" || !snapshot.diagnostics.rpcOk) return "unverified";
+  const matches = snapshot.tasks.filter(task => task.id === options.recheckTaskId);
+  const [task] = matches;
+  if (matches.length !== 1 || !taskWorker(task) ||
+      (options.workerId && options.workerId !== taskWorker(task)) ||
+      (options.missionId && options.missionId !== projectTaskMission(task).id) ||
+      !isAttentionItemVisibleToSnapshot(projectRuntimeTask(task), snapshot, options.directChatActorId)) return "unverified";
+
+  const meta = task.metadata;
+  const run = readString(meta.openClawRunId) ?? (task.runIds.length === 1 ? readString(task.runIds[0]) : null);
+  const session = readString(meta.openClawSessionId) ?? (task.sessionIds.length === 1 ? readString(task.sessionIds[0]) : null);
+  if (!run || run.startsWith("runtime:") || !session || !task.runIds.includes(run) || !task.sessionIds.includes(session) ||
+      (meta.admissionState != null && meta.admissionState !== "accepted") ||
+      (meta.dispatchStatus && meta.dispatchStatus !== task.status) || readString(meta.dispatchError)) return "unverified";
+
+  const current = snapshot.runtimes.filter(row => row.runId === run && row.sessionId === session && matchesTaskScope(task, row));
+  if (task.primaryRuntimeId && !current.some(row =>
+      row.id === task.primaryRuntimeId && row.status === task.status)) return "unverified";
+  if (task.status === "running" && task.liveRunCount > 0 && current.some(row =>
+      row.status === "running" && !row.metadata.recoveredFromObservation &&
+      (row.metadata.gatewayObjectKind === "runtime" || row.metadata.gatewayObjectKind === "task"))) return "active";
+
+  if (task.status !== "completed" || meta.admissionState !== "accepted" || meta.currentExecution ||
+      !readString(meta.dispatchResultText)) return "unverified";
+  if (task.dispatchId || meta.dispatchId || meta.dispatchResultRunId != null || meta.dispatchResultSessionId != null) {
+    if (meta.dispatchResultRunId !== run || meta.dispatchResultSessionId !== session) return "unverified";
+  }
+  return "confirmed-output";
+}
+
 export async function getHumanControlInbox(options: HumanControlInboxOptions = {}): Promise<HumanControlInbox> {
   const adapter = options.adapter ?? getOpenClawAdapter();
   const snapshotPromise = options.snapshot ? Promise.resolve(options.snapshot) : getMissionControlSnapshot({ force: options.recheck });
@@ -130,17 +173,10 @@ export async function getHumanControlInbox(options: HumanControlInboxOptions = {
     ...capabilityResolution.issues
   ];
 
-  const checked = options.recheckTaskId ? tasks.find(task => task.id === options.recheckTaskId) : null;
-  const visible = checked && isAttentionItemVisibleToSnapshot(projectRuntimeTask(checked), snapshot, options.directChatActorId);
-  const verified = visible && snapshot.mode === "live" && snapshot.diagnostics.rpcOk && checked &&
-    checked.metadata.admissionState !== "unknown" && checked.sessionIds.length && checked.runIds.length;
   return {
     ...(options.recheck ? { recheck: {
       doctor: doctor?.runtime.status ?? "unavailable",
-      task: !options.recheckTaskId ? "not-requested" as const :
-        verified && checked?.status === "completed" && readString(checked.metadata.dispatchResultText)
-          ? "confirmed-output" as const :
-        verified && checked?.status === "running" && checked.liveRunCount > 0 ? "active" as const : "unverified" as const
+      task: verifyTaskRecovery(snapshot, options)
     } } : {}),
     items: sortAttentionItems(filtered),
     summary: summarizeAttentionItems(filtered),
@@ -478,28 +514,31 @@ export function projectRuntimeAttention(snapshot: MissionControlSnapshot, agents
   }
   const add = (item: AttentionItem, task?: TaskRecord) => {
     if (task) covered.add(task.id);
-    const workerId = task?.primaryAgentId ?? (task?.agentIds.length === 1 ? task.agentIds[0] : null);
+    const workerId = task && taskWorker(task);
     if (workerId && !item.worker.id) item.worker = { id: workerId, label: resolveWorkerLabel(workerId, agents) };
-    const related = task?.sessionIds.flatMap(id => sessions.get(id) ?? [])
-      .filter(row => row.agentId === workerId && (!row.runId || task.runIds.includes(row.runId))) ?? [];
+    const related = task ? task.sessionIds.flatMap(id => sessions.get(id) ?? [])
+      .filter(row => matchesTaskScope(task, row)) : [];
     const primary = runtimes.get(task?.primaryRuntimeId ?? "");
-    const runtime = primary && primary.agentId === workerId ? primary : related.length === 1 ? related[0] : null;
-    const session = related.find(row => row.source === "session" && row.sessionId === runtime?.sessionId);
+    const runtime = primary && related.includes(primary) ? primary : related.length === 1 ? related[0] : null;
+    const scopedSessions = related.filter(row => row.source === "session" && row.sessionId === runtime?.sessionId);
+    const session = scopedSessions.length === 1 ? scopedSessions[0] : null;
     const suffix = session?.metadata.profileSuffix ?? runtime?.metadata.profileSuffix ??
       runtime?.modelId?.split("@")[1]?.slice(-6);
     const fallback = session?.metadata.activeFallback ?? runtime?.metadata.activeFallback;
-    const text = [task?.metadata.dispatchError, task?.metadata.initialAdmissionError, task?.subtitle, item.summary].filter(Boolean).join(" ");
     const type = item.evidence?.runtimeIssueType;
     const unconfirmed = task?.metadata.admissionState === "unknown";
+    const text = type === "task" ? [task?.metadata.dispatchError, unconfirmed && task?.metadata.initialAdmissionError,
+      task?.subtitle].filter(Boolean).join(" ") : item.summary;
+    const inferReason = type === "task";
     const authorization = type === "model_auth_required" || type === "scope_upgrade_pending" ||
-      /\b(?:401|403|unauthorized|invalid_grant|auth_failed)\b|credential[s]? expired|session refresh failed/i.test(text);
-    const limited = type === "rate_limit" || /\b429\b|rate.limit|too many requests/i.test(text);
+      inferReason && /\b(?:401|403|unauthorized|invalid_grant|auth_failed)\b|credential[s]? expired|session refresh failed/i.test(text);
+    const limited = type === "rate_limit" || inferReason && /\b429\b|rate.limit|too many requests/i.test(text);
     const reportedAt = Date.parse(item.createdAt ?? "");
     const submittedAt = Date.parse(readString(task?.metadata.dispatchSubmittedAt) ?? "");
     const started = Number.isFinite(submittedAt) && submittedAt <= reportedAt ? submittedAt : reportedAt;
     const now = Date.parse(snapshot.generatedAt);
     const delay = limited ? readRetryAfterMs(text) : null;
-    const until = delay === null ? NaN : (task?.updatedAt ?? reportedAt) + delay;
+    const until = delay === null ? NaN : reportedAt + delay;
     item.recovery = {
       reason: unconfirmed ? "unconfirmed" : authorization ? "authorization" : limited ? "cooldown" :
         type === "gateway_unreachable" ? "gateway" : type === "openclaw_doctor_warning" ? "doctor" : "review",
@@ -525,7 +564,8 @@ export function projectRuntimeAttention(snapshot: MissionControlSnapshot, agents
   for (const task of snapshot.tasks) {
     if (covered.has(task.id)) continue;
     const uncertain = task.metadata.admissionState === "unknown" && task.status !== "cancelled";
-    const disconnected = snapshot.diagnostics.rpcOk === false && task.status === "running";
+    const disconnected = (snapshot.mode === "fallback" || snapshot.diagnostics.rpcOk === false) &&
+      (task.status === "running" || (task.status === "queued" && task.metadata.admissionState === "accepted"));
     if (disconnected && !uncertain) {
       const item = projectRuntimeTask(task);
       item.title = "Task progress unverified";
@@ -593,7 +633,7 @@ export function dedupeAttentionItems(items: AttentionItem[]): AttentionItem[] {
   }
   const current = [...byId.values()];
   return current.filter((item) => {
-    if (item.recovery?.reason === "unconfirmed" || item.recovery?.reason === "authorization") return true;
+    if (item.recovery && item.recovery.reason !== "review") return true;
     if (item.type !== "blocked" && item.type !== "runtime-issue") return true;
     return !current.some((candidate) =>
       (candidate.type === "approval" || candidate.type === "question") &&

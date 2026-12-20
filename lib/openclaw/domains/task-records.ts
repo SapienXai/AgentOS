@@ -84,6 +84,10 @@ export function buildTaskRecord(
   const workspaceId = resolveTaskWorkspaceId(sortedRuntimes, primaryAgentId, agentIds, agentWorkspaceIdById);
   const latestRuntime = sortedRuntimes[0] ?? null;
   const dispatchId = resolveDispatchId(sortedRuntimes);
+  const receipt = sortedRuntimes.find(runtime =>
+    typeof runtime.metadata.dispatchResultText === "string" && runtime.metadata.dispatchResultText.trim()
+  )?.metadata;
+  const sameDispatch = receipt && receipt.dispatchId === dispatchId;
   const provenance = resolveTaskProvenance(sortedRuntimes, dispatchId);
   const openClawTaskId = resolveOpenClawTaskId(sortedRuntimes);
   const sessionKey = resolveTaskSessionKey(sortedRuntimes);
@@ -197,7 +201,9 @@ export function buildTaskRecord(
           ? primaryRuntime.metadata.dispatchRunnerStartedAt
           : null,
       dispatchRunnerFinishedAt: firstMetadataString(sortedRuntimes, "dispatchRunnerFinishedAt"),
-      dispatchResultText: firstMetadataString(sortedRuntimes, "dispatchResultText"),
+      dispatchResultText: receipt?.dispatchResultText ?? null,
+      dispatchResultRunId: sameDispatch ? receipt.dispatchResultRunId ?? null : null,
+      dispatchResultSessionId: sameDispatch ? receipt.dispatchResultSessionId ?? null : null,
       dispatchHeartbeatAt:
         typeof primaryRuntime?.metadata.dispatchHeartbeatAt === "string"
           ? primaryRuntime.metadata.dispatchHeartbeatAt

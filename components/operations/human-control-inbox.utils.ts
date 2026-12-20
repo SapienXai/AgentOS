@@ -9,6 +9,19 @@ export type HumanControlDisplayGroup = {
   items: AttentionItem[];
 };
 
+export function runtimeImpact(items: AttentionItem[]) {
+  const tasks = new Set<string>();
+  const workers = new Set<string>();
+  for (const item of items) {
+    if (item.type !== "runtime-issue" || item.status !== "pending" || !item.source.taskId) continue;
+    tasks.add(item.source.taskId);
+    if (item.worker.id) workers.add(item.worker.id);
+  }
+  if (!tasks.size) return null;
+  const employees = workers.size ? `${workers.size} employee${workers.size === 1 ? "" : "s"}` : "Employee unknown";
+  return `${tasks.size} affected task${tasks.size === 1 ? "" : "s"} · ${employees}`;
+}
+
 export function groupHumanControlItems(items: AttentionItem[]): HumanControlDisplayGroup[] {
   const groups = new Map<string, HumanControlDisplayGroup>();
   const result: HumanControlDisplayGroup[] = [];
@@ -44,7 +57,8 @@ function groupingKey(item: AttentionItem) {
     const reasonCode = item.evidence?.reasonCode?.trim() || runtimeIssueType;
     if (!runtimeIssueType) return null;
     const destination = resolveAttentionDestination(item, "inspect");
-    return `runtime-issue:${item.worker.id}:${runtimeIssueType}:${reasonCode ?? "unknown"}:${destination.href}`;
+    return JSON.stringify([item.type, item.worker.id, item.source.taskId, runtimeIssueType,
+      reasonCode, item.recovery?.reason, destination.href]);
   }
   return null;
 }

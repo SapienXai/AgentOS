@@ -349,3 +349,62 @@ test("a recovered transcript without a native run ID cannot manufacture a run re
   assert.equal(saved?.status, "completed");
   assert.equal(saved?.result?.runId, undefined);
 });
+
+test("slow snapshots rotate unresolved history reads without increasing the RPC budget", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-20T00:00:00Z") });
+  const root = await createTemporaryRoot();
+  const records = ["a", "b", "c"].map(id => createDispatchRecord(root, {
+    id: "rotate-" + id, status: "queued", admissionState: "unknown", sessionId: "session-" + id
+  }));
+  const probes: string[] = [];
+  for (let i = 0; i < records.length; i++) {
+    await buildMissionDispatchRuntimes([], records, {
+      buildObservedRuntime: async () => null, persistObservation: async () => {},
+      reconcileRuntimeState: async record => { probes.push(record.id); return record; }
+    });
+    assert.equal(probes.length, i + 1);
+    t.mock.timers.tick(31_000);
+  }
+  assert.deepEqual(probes, records.map(record => record.id));
+});
+
+test("a completed transcript retains only the receipt for its own session", async () => {
+  const { buildTaskRecords } = await import("@/lib/openclaw/domains/task-records");
+  const { buildMissionDispatchTranscriptRuntime } = await import("@/lib/openclaw/domains/mission-dispatch-runtime");
+  const record = createDispatchRecord(await createTemporaryRoot(), { status: "completed" });
+  record.result = { ...record.result, status: "completed", result: { payloads: [{ text: "Verified", mediaUrl: null }] } };
+  const [task] = buildTaskRecords([buildMissionDispatchTranscriptRuntime(record)], []);
+  assert.deepEqual(task.runIds, ["native-run-1"]);
+  assert.equal(task.metadata.dispatchResultSessionId, record.sessionId);
+  assert.equal(task.metadata.dispatchResultRunId, "native-run-1");
+  assert.equal(buildMissionDispatchTranscriptRuntime(record, "other").runId, undefined);
+});
+
+test("a history read remains single flight even past its cooldown", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-20T00:00:00Z") });
+  const record = createDispatchRecord(await createTemporaryRoot(), {
+    id: "slow-lookup", status: "queued", admissionState: "unknown"
+  });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let reads = 0;
+  const scan = () => buildMissionDispatchRuntimes([], [record], {
+    buildObservedRuntime: async () => null, persistObservation: async () => {},
+    reconcileRuntimeState: async () => {
+      if (++reads === 1) {
+        started.resolve();
+        await release.promise;
+      }
+    }
+  });
+  const first = scan();
+  await started.promise;
+  t.mock.timers.tick(35_000);
+  try {
+    await scan();
+    assert.equal(reads, 1);
+  } finally {
+    release.resolve();
+    await first;
+  }
+});

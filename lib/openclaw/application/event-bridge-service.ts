@@ -11,7 +11,7 @@ import type {
   OpenClawGatewayEventConnectionState,
   OpenClawGatewayEventSubscription
 } from "@/lib/openclaw/client/gateway-client";
-import { normalizeOpenClawGatewayEventToRuntime } from "@/lib/openclaw/application/runtime-state-service";
+import { gatewayExecutionPhase, normalizeOpenClawGatewayEventToRuntime } from "@/lib/openclaw/application/runtime-state-service";
 import { readGatewayRuntimeRecords, writeGatewayRuntimeRecord } from "@/lib/openclaw/application/gateway-event-store";
 import type { OpenClawEventBridgeStreamStatus, RuntimeRecord } from "@/lib/openclaw/types";
 import { redactErrorMessage } from "@/lib/security/redaction";
@@ -148,8 +148,10 @@ export function getOpenClawAttentionRevision() {
   return attentionRevision;
 }
 
-export function isHumanControlAttentionEvent(frame: Pick<GatewayEventFrame, "event">) {
-  return HUMAN_CONTROL_ATTENTION_EVENTS.has(frame.event);
+export function isHumanControlAttentionEvent(frame: Pick<GatewayEventFrame, "event" | "payload">) {
+  if (HUMAN_CONTROL_ATTENTION_EVENTS.has(frame.event)) return true;
+  const phase = gatewayExecutionPhase(frame.event, frame.payload);
+  return phase === "error" || (frame.event === "chat" ? phase === "aborted" || phase === "final" : phase === "end");
 }
 
 export function startOpenClawEventBridge() {

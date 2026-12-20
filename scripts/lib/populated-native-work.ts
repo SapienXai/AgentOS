@@ -15,6 +15,7 @@ import { GatewayBackedOpenClawAdapter, setOpenClawAdapterForTesting } from "@/li
 import { submitMissionDispatch, type MissionDispatchWorkflowDependencies } from "@/lib/openclaw/domains/mission-dispatch-workflow";
 import type { OpenClawModelAuthStatusPayload } from "@/lib/openclaw/client/types";
 import { extractMissionCommandPayloads } from "@/lib/openclaw/domains/mission-dispatch-model";
+import { buildTaskRecords } from "@/lib/openclaw/domains/task-records";
 import { buildMissionDispatchRuntimes } from "@/lib/openclaw/domains/mission-dispatch-runtime";
 import { buildObservedMissionDispatchRuntime, persistMissionDispatchObservation, readMissionDispatchRecordById, reconcileMissionDispatchRuntimeState, writeMissionDispatchRecord } from "@/lib/openclaw/domains/mission-dispatch-lifecycle";
 
@@ -164,7 +165,7 @@ export async function proveNativeWork(repetitions: number, deps: MissionDispatch
       await startGateway();
       const pending = await readMissionDispatchRecordById(interrupted.id);
       assert(pending && pending.admissionState === "unknown");
-      await buildMissionDispatchRuntimes([], [pending], {
+      const restoredRuntimes = await buildMissionDispatchRuntimes([], [pending], {
         buildObservedRuntime: buildObservedMissionDispatchRuntime,
         persistObservation: persistMissionDispatchObservation,
         reconcileRuntimeState: reconcileMissionDispatchRuntimeState
@@ -173,6 +174,11 @@ export async function proveNativeWork(repetitions: number, deps: MissionDispatch
       assert.equal(recovered?.admissionState, "accepted");
       assert.equal(recovered?.status, "completed");
       assert.equal(extractMissionCommandPayloads(recovered?.result).at(-1)?.text, admissions[0].answer);
+      const [restoredTask] = buildTaskRecords(restoredRuntimes, []);
+      assert.equal(restoredTask.metadata.dispatchResultRunId, admissions[0].result.runId);
+      assert.equal(restoredTask.metadata.dispatchResultSessionId, admissions[0].sessionId);
+      assert.deepEqual(restoredTask.runIds, [admissions[0].result.runId]);
+      assert.equal(restoredTask.metadata.dispatchResultText, admissions[0].answer);
       for (const entry of admissions) {
         const replay = await submitMissionDispatch(entry.input, deps, { allowCliFallback: false });
         assert.equal(replay.meta?.idempotentReplay, true);

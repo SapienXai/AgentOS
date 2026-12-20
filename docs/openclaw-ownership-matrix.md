@@ -105,6 +105,33 @@ before another assignment. The directory CLI fallback (B) uses the same
 native plugin inventory decision as channel setup. Explicit denial, failed
 runtime and pending consent prevent implicit activation.
 
+## Phase 11 incident impact and recovery
+
+OpenClaw owns run admission, execution, retries, failover, history and health
+(B). AgentOS projects incidents into Human Control (C). Native terminal chat
+and agent lifecycle events invalidate the view. Token deltas and tool progress
+do not trigger inbox reads. A visible inbox coalesces cooldown deadlines into a
+passive refresh. It does not probe Doctor, grant permissions or retry a turn.
+
+Count distinct affected tasks and employees after visibility and mission
+filters. Keep independent tasks actionable even when the employee, mission and
+cause coincide. Unknown delivery stays unresolved until there is evidence for
+the original operation. When a local transcript is missing, rotate through
+eligible pending dispatches using at most one scoped Gateway history lookup per
+snapshot. Keep one read in flight per dispatch and wait 30 seconds after it ends
+before probing that dispatch again. The cursor is process-local and expendable.
+
+A manual recheck reads fresh native state. Gateway health, a previous run's
+output and a cached live count cannot verify recovery. A completed dispatch
+needs its own session and run receipt with output. An active run needs current
+native runtime or task evidence. Ambiguous, historical and mismatched evidence
+stays unverified. A run receipt alone cannot prove external delivery.
+
+Exercise this boundary with the Human Control recovery browser scenarios,
+dispatch execution tests and `openclaw:populated-work-cert`. The latter restarts
+a disposable Gateway with a fixture provider, checks the recovered task receipt
+and verifies that replay adds no provider calls.
+
 ## Reading the matrix
 
 The owner column uses the approved five-way classification:

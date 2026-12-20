@@ -38,3 +38,37 @@ for (const [theme, width] of [["light", 1280], ["dark", 390]]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test("two affected tasks stay actionable and cooldown expiry triggers one passive check", async ({ page }) => {
+  await new ChannelAcceptanceFixture().install(page);
+  let deadline;
+  const requests = [];
+  await page.route("**/api/human-control**", async route => {
+    const request = route.request();
+    const params = new URL(request.url()).searchParams;
+    deadline ??= new Date(Date.now() + 2200).toISOString();
+    requests.push([request.method(), params.get("taskId")]);
+    const items = ["first", "second"].map(id => ({
+      id, type: "runtime-issue", source: { taskId: id, kind: "task", system: "openclaw" },
+      worker: { id: "worker", label: "Operations" }, mission: { id: "shared", title: "Send report" },
+      title: id, summary: "Waiting for provider", severity: "high", status: "pending",
+      availableActions: [{ id: "inspect", label: "Inspect" }], evidence: { runtimeIssueType: "task" },
+      recovery: { reason: "cooldown", cooldownUntil: deadline, cooldownSource: "Provider" }
+    }));
+    await route.fulfill({ json: {
+      items: params.has("recheck") ? [] : items,
+      summary: { totalPending: 2, runtimeIssues: 2 }, sources: { runtime: "available" },
+      recheck: params.has("recheck") ? { doctor: "healthy", task: "unverified" } : undefined
+    } });
+  });
+  await page.goto("/human-control");
+  await expect(page.getByText("2 affected tasks · 1 employee")).toBeVisible({ timeout: 4500 });
+  const buttons = page.getByRole("button", { name: /Recheck Send report/ });
+  await expect(buttons).toHaveCount(2);
+  await expect.poll(() => requests.length).toBe(2);
+  await expect(buttons.last()).toBeEnabled();
+  await buttons.last().click();
+  await expect(page.getByText(/Task recovery is unverified/)).toBeVisible();
+  await expect(page.getByText("Nothing needs your attention")).toHaveCount(0);
+  expect(requests).toEqual([["GET", null], ["GET", null], ["GET", "second"]]);
+});

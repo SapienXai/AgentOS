@@ -118,14 +118,19 @@ export function mapOpenClawTaskListToRuntimes(
   });
 }
 
+export function gatewayExecutionPhase(event: string, payload: unknown) {
+  if (!isRecord(payload)) return null;
+  if (event === "chat") return readString(payload.state);
+  if (event === "agent" && payload.stream === "lifecycle") return readString(readNestedRecord(payload, "data")?.phase);
+  return null;
+}
+
 export function normalizeOpenClawGatewayEventToRuntime(frame: OpenClawGatewayEventFrame): RuntimeRecord | null {
   const payload = isRecord(frame.payload) ? frame.payload : {};
   const payloadMetadata = readNestedRecord(payload, "metadata");
   const eventName = readString(frame.event) ?? readString(payload.type) ?? "event";
   const task = eventName === "task" ? readNestedRecord(payload, "task") : null;
-  const eventData = readNestedRecord(payload, "data");
-  const executionPhase = eventName === "chat" ? readString(payload.state)
-    : eventName === "agent" && payload.stream === "lifecycle" ? readString(eventData?.phase) : null;
+  const executionPhase = gatewayExecutionPhase(eventName, payload);
   const executionStatus = executionPhase === "final" ? "completed"
     : executionPhase === "error" ? "stalled"
     : executionPhase === "aborted" ? "cancelled"

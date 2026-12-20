@@ -11,7 +11,7 @@ import {
   resolveMissionDispatchBootstrapStage,
   resolveMissionDispatchCompletionDetail,
   resolveMissionDispatchIntegrityWarning,
-  resolveMissionDispatchResultText,
+  missionDispatchReceipt,
   resolveMissionDispatchOutputFile,
   resolveMissionDispatchRuntimeStatus,
   resolveMissionDispatchSubtitle,
@@ -118,6 +118,7 @@ export function annotateMissionDispatchMetadata(
 
 // Limit remote history checks across concurrent snapshots. Never cache an outcome or credentials.
 const historyProbeAt = new Map<string, number>();
+let lastHistoryProbeId: string | undefined;
 
 export async function buildMissionDispatchRuntimes(
   currentRuntimes: RuntimeRecord[],
@@ -126,7 +127,9 @@ export async function buildMissionDispatchRuntimes(
 ) {
   const syntheticRuntimes: RuntimeRecord[] = [];
   const nowMs = Date.now();
-  let historyProbeAvailable = true;
+  // Rotate even when the interval between snapshots exceeds the per-record cooldown.
+  const cursor = records.findIndex(record => record.id === lastHistoryProbeId);
+  let candidate = -1;
   for (const [id, at] of historyProbeAt) {
     if (nowMs - at >= 30_000) historyProbeAt.delete(id);
   }
@@ -143,15 +146,11 @@ export async function buildMissionDispatchRuntimes(
     }
 
     const observedRuntime = await helpers.buildObservedRuntime(record);
-    if (!observedRuntime && historyProbeAvailable && pendingMissionAdmission(record) &&
-        projectedMissionAdmission(record, nowMs) === "unknown" && record.sessionId && record.sessionKey &&
-        !historyProbeAt.has(record.id)) {
-      historyProbeAt.set(record.id, nowMs);
-      historyProbeAvailable = false;
-      const recovered = await helpers.reconcileRuntimeState(record,
-        buildMissionDispatchTranscriptRuntime(record, record.sessionId));
-      syntheticRuntimes.push(createMissionDispatchRuntime(recovered ?? record, nowMs));
-      continue;
+    const index = syntheticRuntimes.length;
+    if (!observedRuntime && (candidate === -1 || (candidate <= cursor && index > cursor)) &&
+        pendingMissionAdmission(record) && projectedMissionAdmission(record, nowMs) === "unknown" &&
+        record.sessionId && record.sessionKey && !historyProbeAt.has(record.id)) {
+      candidate = index;
     }
 
     if (observedRuntime) {
@@ -169,6 +168,19 @@ export async function buildMissionDispatchRuntimes(
     syntheticRuntimes.push(createMissionDispatchRuntime(record, nowMs));
   }
 
+  const selected = records[candidate];
+  if (selected?.sessionId && !historyProbeAt.has(selected.id)) {
+    // Reserve before awaiting I/O. Concurrent snapshots must not duplicate a slow read.
+    historyProbeAt.set(selected.id, Infinity);
+    lastHistoryProbeId = selected.id;
+    try {
+      const recovered = await helpers.reconcileRuntimeState(selected,
+        buildMissionDispatchTranscriptRuntime(selected, selected.sessionId));
+      syntheticRuntimes[candidate] = createMissionDispatchRuntime(recovered ?? selected, nowMs);
+    } finally {
+      historyProbeAt.set(selected.id, Date.now());
+    }
+  }
   return syntheticRuntimes.sort(sortRuntimesByUpdatedAtDesc);
 }
 
@@ -387,7 +399,7 @@ export function annotateRuntimeWithMissionDispatch(runtime: RuntimeRecord, recor
       dispatchHeartbeatAt: record.runner.lastHeartbeatAt,
       dispatchObservedAt: record.observation.observedAt,
       dispatchError: record.error,
-      dispatchResultText: resolveMissionDispatchResultText(record),
+      ...missionDispatchReceipt(record),
       dispatchCancellation: record.cancellation ?? null,
       operatorHistory: record.operatorHistory ?? [],
       currentExecution,
@@ -413,6 +425,7 @@ export function buildMissionDispatchTranscriptRuntime(
   const nowMs = Date.now();
   const runtimeStatus = resolveMissionDispatchRuntimeStatus(record, nowMs);
   const resolvedSessionId = sessionId ?? extractMissionDispatchSessionId(record) ?? hashValue(record.id);
+  const receipt = missionDispatchReceipt(record);
   const sessionKey = readMissionDispatchSessionKey(record);
   const integrityWarning = resolveMissionDispatchIntegrityWarning(record);
 
@@ -435,6 +448,8 @@ export function buildMissionDispatchTranscriptRuntime(
     workspaceId: record.workspaceId ?? undefined,
     modelId: extractMissionDispatchModelId(record) ?? undefined,
     sessionId: resolvedSessionId,
+    runId: runtimeStatus === "completed" && receipt.dispatchResultSessionId === resolvedSessionId
+      ? receipt.dispatchResultRunId ?? undefined : undefined,
     tokenUsage: extractMissionDispatchTokenUsage(record),
     metadata: {
       mission: record.mission,
@@ -459,7 +474,7 @@ export function buildMissionDispatchTranscriptRuntime(
       dispatchHeartbeatAt: record.runner.lastHeartbeatAt,
       dispatchObservedAt: record.observation.observedAt,
       dispatchError: record.error,
-      dispatchResultText: resolveMissionDispatchResultText(record),
+      ...receipt,
       dispatchCancellation: record.cancellation ?? null,
       operatorHistory: record.operatorHistory ?? [],
       currentExecution: false,
@@ -608,7 +623,7 @@ export function createMissionDispatchRuntime(
       dispatchHeartbeatAt: record.runner.lastHeartbeatAt,
       dispatchObservedAt: record.observation.observedAt,
       dispatchError: record.error,
-      dispatchResultText: resolveMissionDispatchResultText(record),
+      ...missionDispatchReceipt(record),
       dispatchCancellation: record.cancellation ?? null,
       operatorHistory: record.operatorHistory ?? [],
       currentExecution: false,

@@ -763,3 +763,46 @@ test("human review time remains part of total elapsed time and Gateway pacing is
   assert.equal(paced.recovery?.cooldownSource, "Gateway");
   assert.equal(paced.recovery?.cooldownUntil, new Date(updatedAt + 3000).toISOString());
 });
+
+test("recovery requires a current scoped receipt or a matching live native run", async () => {
+  const receipt = { admissionState: "accepted", dispatchId: "d", dispatchResultText: "ok",
+    dispatchResultRunId: "r", dispatchResultSessionId: "session-1", dispatchStatus: "completed" };
+  const work = { ...task, status: "completed", primaryAgentId: "worker-1", runIds: ["r"], metadata: receipt };
+  const check = async (tasks: unknown[], runtimes: unknown[] = [], workerId?: string) =>
+    (await getHumanControlInbox({ snapshot: snapshot({ mode: "live", diagnostics: { rpcOk: true, runtimeIssues: [] },
+      tasks, runtimes }), recheck: true, recheckTaskId: task.id, workerId,
+      adapter: { getNativeHealth: async () => ({ok: true}) } as never, capabilities: [] })).recheck?.task;
+  assert.equal(await check([work]), "confirmed-output");
+  for (const overrides of [{currentExecution: true}, {admissionState: "rejected"}, {dispatchResultRunId: "old"},
+    {dispatchResultSessionId: "other"}, {dispatchStatus: "stalled"}, {dispatchResultRunId: null}, {dispatchError: "failed"}]) {
+    assert.equal(await check([{ ...work, metadata: { ...receipt, ...overrides } }]), "unverified", JSON.stringify(overrides));
+  }
+  assert.equal(await check([work, work]), "unverified");
+  assert.equal(await check([work], [], "other"), "unverified");
+  const active = { ...work, status: "running", liveRunCount: 1, metadata: { admissionState: "accepted" } };
+  const run = { id: "live", source: "turn", agentId: "worker-1", sessionId: "session-1", runId: "r", status: "running", metadata: { gatewayObjectKind: "runtime" } };
+  assert.equal(await check([active]), "unverified");
+  assert.equal(await check([active], [{ ...run, agentId: "other" }]), "unverified");
+  assert.equal(await check([active], [run]), "active");
+  assert.equal(await check([active], [{ ...run, metadata: { ...run.metadata, historical: true } }]), "unverified");
+  assert.equal(await check([{ ...work, primaryRuntimeId: run.id }], [run]), "unverified");
+  assert.equal(await check([{ ...work, primaryRuntimeId: run.id }], [{ ...run, status: "completed" }]), "confirmed-output");
+  assert.equal(await check([{ ...work, primaryRuntimeId: run.id }], [{ ...run, status: "completed",
+    metadata: { ...run.metadata, historical: true } }]), "unverified");
+});
+
+test("a stale primary run cannot attribute another session's profile to the incident", () => {
+  const [item] = projectRuntimeAttention(snapshot({
+    tasks: [{ ...task, primaryAgentId: "worker-1", primaryRuntimeId: "old", runIds: ["new"] }],
+    runtimes: [{ id: "old", agentId: "worker-1", sessionId: "other", runId: "old", metadata: { profileSuffix: "abcdef" } }]
+  }));
+  assert.equal(item.recovery?.profile, null);
+});
+
+test("fallback snapshots surface accepted queued and running work even without an RPC flag", () => {
+  const items = projectRuntimeAttention(snapshot({ mode: "fallback", tasks: [
+    { ...task, status: "running", subtitle: "HTTP 401 investigation" },
+    { ...task, id: "queued", status: "queued", metadata: { admissionState: "accepted" } }
+  ] }));
+  assert.deepEqual(items.map(item => item.recovery?.reason), ["gateway", "gateway"]);
+});

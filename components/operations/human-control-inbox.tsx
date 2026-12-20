@@ -13,6 +13,7 @@ import {
   groupHumanControlItems,
   HUMAN_CONTROL_INBOX_REFRESH_DEBOUNCE_MS,
   preserveQuestionAnswers,
+  runtimeImpact,
   shouldScheduleHumanControlRefresh
 } from "@/components/operations/human-control-inbox.utils";
 import { resolveAttentionDestination } from "@/lib/agentos/attention-destinations";
@@ -20,24 +21,31 @@ import { cn } from "@/lib/utils";
 
 type SurfaceTheme = "dark" | "light";
 
-export function HumanControlInbox({
-  surfaceTheme,
-  attentionRefreshGeneration,
-  mode = "card",
-  missionId = null,
-  prefetch = false,
-  onSummaryChange
-}: {
+type InboxProps = {
   surfaceTheme: SurfaceTheme;
   attentionRefreshGeneration: number;
   mode?: "card" | "page" | "section";
   missionId?: string | null;
   prefetch?: boolean;
   onSummaryChange?: (summary: HumanControlInboxPayload["summary"] | null) => void;
-}) {
+};
+
+export function HumanControlInbox(props: InboxProps) {
+  // Never carry pending requests, answers or recovery details across mission scopes.
+  return <ScopedInbox key={props.missionId ?? ""} {...props} />;
+}
+
+function ScopedInbox({
+  surfaceTheme,
+  attentionRefreshGeneration,
+  mode = "card",
+  missionId = null,
+  prefetch = false,
+  onSummaryChange
+}: InboxProps) {
   const [open, setOpen] = useState(false);
   const [payload, setPayload] = useState<HumanControlInboxPayload | null>(null);
-  const [checkResult, setCheckResult] = useState<string | null>(null);
+  const [checkResult, setCheckResult] = useState<{ message: string; unresolved?: AttentionItem } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -76,7 +84,7 @@ export function HumanControlInbox({
       const response = await fetch(`/api/human-control${query}`, { cache: "no-store" });
       const nextPayload = (await response.json()) as HumanControlInboxPayload & { error?: string };
       if (!response.ok || nextPayload.error) throw new Error(nextPayload.error || "Human Control is unavailable.");
-      if (!check) setCheckResult(null);
+      if (!check) setCheckResult(previous => previous?.unresolved ? previous : null);
       if (check && nextPayload.recheck) {
         const { doctor, task } = nextPayload.recheck;
         const detail = {
@@ -85,7 +93,10 @@ export function HumanControlInbox({
           unverified: "Task recovery is unverified. Check the original run before retrying.",
           "not-requested": "This check only verifies service health."
         }[task];
-        setCheckResult(`${check.mission?.title || check.title} · Doctor ${doctor}. ${detail} No work was resubmitted.`);
+        setCheckResult({
+          message: `${check.mission?.title || check.title} · Doctor ${doctor}. ${detail} No work was resubmitted.`,
+          unresolved: task === "unverified" ? check : undefined
+        });
       }
       setPayload(nextPayload);
       setAnswers((current) => preserveQuestionAnswers(nextPayload.items, current));
@@ -138,6 +149,32 @@ export function HumanControlInbox({
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
   }, []);
 
+  useEffect(() => {
+    if (!visible || !payload || error) return;
+    const now = Date.now();
+    let next = Infinity;
+    for (const { recovery } of payload.items) {
+      if (recovery?.reason !== "cooldown" || !recovery.cooldownUntil) continue;
+      const deadline = Date.parse(recovery.cooldownUntil);
+      if (deadline > now) next = Math.min(next, deadline);
+    }
+    if (!Number.isFinite(next) || next - now > 2_147_483_647) return;
+    // Coalesce simultaneous expiries with Gateway events. No Doctor probe or resubmission.
+    const refresh = () => {
+      if (document.hidden) return;
+      document.removeEventListener("visibilitychange", refresh);
+      scheduleInboxRefresh();
+    };
+    const timer = setTimeout(() => {
+      if (document.hidden) document.addEventListener("visibilitychange", refresh);
+      else refresh();
+    }, next - now);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [visible, payload, error, scheduleInboxRefresh]);
+
   async function runAction(item: AttentionItem, action: AttentionAction["id"], actionPayload?: { answers: { answers: Record<string, string[]> } }) {
     setPendingId(item.id);
     setError(null);
@@ -161,9 +198,14 @@ export function HumanControlInbox({
   }
 
   const summary = payload?.summary;
+  const impact = payload && runtimeImpact(payload.items);
+  const unresolved = checkResult?.unresolved;
   const inboxContent = (
     <div className={cn("flex min-h-0 flex-col gap-3", mode !== "card" ? "" : "max-h-[min(88dvh,760px)] overflow-hidden")}>
-      <p role="status" className="text-xs leading-5 text-muted-foreground empty:hidden">{checkResult}</p>
+      <p role="status" className="text-xs leading-5 text-muted-foreground empty:hidden">{checkResult?.message}</p>
+      {unresolved && !payload?.items.some(item => item.source.taskId === unresolved.source.taskId && item.recovery) ?
+        <Button variant="secondary" className="self-start" disabled={loading || !!pendingId} onClick={() => void loadInbox(unresolved)}>Recheck original task</Button> : null}
+      {impact ? <p className="text-sm font-semibold text-foreground">{impact}</p> : null}
       {payload?.issues?.length ? <div className="rounded-lg border border-[hsl(var(--status-warning)/0.30)] bg-[hsl(var(--status-warning)/0.08)] p-3 text-xs leading-5 text-[hsl(var(--status-warning-foreground))]" role="status"><div className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /><div><p className="font-semibold">Some OpenClaw attention state could not be verified.</p><ul className="mt-1 list-disc space-y-0.5 pl-4">{payload.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul></div></div></div> : null}
       {loading && !payload ? (
         <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Loading current attention…</div>
@@ -172,7 +214,7 @@ export function HumanControlInbox({
       ) : payload?.items.length ? (
         <div className={cn("space-y-2", mode !== "card" ? "" : "min-h-0 overflow-y-auto pr-1")}>{groupHumanControlItems(payload.items).map((group) => <AttentionRow key={group.key} item={group.item} group={group} pending={pendingId === group.item.id} checking={loading || !!pendingId} onCheck={() => void loadInbox(group.item)} answers={answers} onAnswerChange={(questionId, values) => setAnswers((current) => ({ ...current, [questionId]: values }))} onAction={(action, actionPayload) => void runAction(group.item, action, actionPayload)} />)}</div>
       ) : (
-        payload?.sources.runtime === "unavailable" || payload?.issues?.length ? (
+        unresolved ? null : payload?.sources.runtime === "unavailable" || payload?.issues?.length ? (
           <p role="status" className="text-sm text-muted-foreground">Current work could not be verified. Refresh when OpenClaw is reachable.</p>
         ) : <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border p-10 text-center"><Check className="h-7 w-7 text-[hsl(var(--status-success-foreground))]" aria-hidden="true" /><p className="mt-3 text-sm font-semibold text-foreground">Nothing needs your attention</p><p className="mt-1 max-w-sm text-xs leading-5 text-muted-foreground">{payload?.issues?.length ? "No verified pending items are currently available." : "OpenClaw has no current approvals, questions, suggestions, or actionable blockers."}</p></div>
       )}
@@ -191,7 +233,7 @@ export function HumanControlInbox({
   }
 
   const hasPending = Boolean(summary?.totalPending);
-  const unverified = payload?.sources.runtime === "unavailable" || !!payload?.issues?.length || !!error;
+  const unverified = !!unresolved || payload?.sources.runtime === "unavailable" || !!payload?.issues?.length || !!error;
   const queueIconClass = !summary || unverified
     ? "border-border bg-muted text-muted-foreground"
     : hasPending
@@ -251,7 +293,7 @@ function AttentionRow({
           <h3 className="mt-2 text-sm font-semibold text-foreground">{item.title}</h3>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.summary}</p>
           {item.worker.id || item.evidence?.capabilityId || item.source.sessionKey ? <p className="mt-1 text-[0.68rem] text-muted-foreground">{item.worker.label ? `Worker ${item.worker.label}` : "Worker context unavailable"}{item.evidence?.capabilityId ? ` · Capability ${item.evidence.capabilityId}` : ""}{item.source.sessionKey ? ` · Session ${shortId(item.source.sessionKey)}` : ""}</p> : null}
-          {item.mission?.title ? <p className="mt-1 text-[0.68rem] text-muted-foreground">Mission: {item.mission.title}</p> : null}
+          {item.mission?.title ? <p className="mt-1 text-[0.68rem] text-muted-foreground">Mission: {item.mission.title}{item.recovery && item.source.taskId ? ` · Task ${shortId(item.source.taskId)}` : ""}</p> : null}
           {item.recovery ? <RecoveryDetail recovery={item.recovery} /> : null}
           {item.createdAt ? <p className="mt-1 text-xs text-muted-foreground">{formatAttentionTime(item.createdAt)}</p> : null}
         </div>
@@ -260,7 +302,7 @@ function AttentionRow({
       {isQuestion ? <QuestionAnswer item={item} answers={answers} onAnswerChange={onAnswerChange} /> : null}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {item.recovery ? <Button size="sm" variant="secondary" aria-disabled={checking} aria-busy={checking} onClick={() => { if (!checking) onCheck(); }}
-          aria-label={`Recheck ${item.mission?.title || item.title}`}>Recheck</Button> : null}
+          aria-label={`Recheck ${item.mission?.title || item.title}${item.source.taskId ? " · " + shortId(item.source.taskId) : ""}`}>Recheck</Button> : null}
         {primaryAction?.id === "approve" || primaryAction?.id === "answer" || primaryAction?.id === "accept" ? (
           <Button size="sm" className="h-8 rounded-lg px-3 text-xs" disabled={pending || (primaryAction.id === "answer" && !canAnswer)} onClick={() => onAction(primaryAction.id, primaryAction.id === "answer" ? { answers: { answers } } : undefined)}>
             {pending ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
@@ -288,7 +330,7 @@ function RecoveryDetail({ recovery }: { recovery: NonNullable<AttentionItem["rec
     <p>{guidance[recovery.reason]}</p>
     <p className="text-muted-foreground">
       {recovery.profile ? `Profile ${recovery.profile} · ` : recovery.reason === "authorization" || recovery.reason === "cooldown" ? "Profile unverified · " : null}
-      {recovery.elapsedMs !== null ? `Total wait at last check ${Math.floor(recovery.elapsedMs / 60000)}m ${Math.floor(recovery.elapsedMs / 1000) % 60}s` : "Wait time unknown"}
+      {typeof recovery.elapsedMs === "number" ? `Total wait at last check ${Math.floor(recovery.elapsedMs / 60000)}m ${Math.floor(recovery.elapsedMs / 1000) % 60}s` : "Wait time unknown"}
     </p>
     {typeof recovery.humanWaitMs === "number" ? <p>Awaiting review since last report · {Math.floor(recovery.humanWaitMs / 60000)}m {Math.floor(recovery.humanWaitMs / 1000) % 60}s</p> : null}
     {recovery.activeFallback ? <p>OpenClaw fallback · {recovery.activeFallback}</p> : null}

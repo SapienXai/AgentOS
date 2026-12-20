@@ -196,6 +196,22 @@ export function resolveMissionDispatchResultText(record: MissionDispatchRecordLi
   return isPlaceholderMissionResponseText(text) ? null : text;
 }
 
+// Keep output tied to its own receipt, even if a later continuation becomes primary.
+export function missionDispatchReceipt(record: MissionDispatchRecordLike) {
+  const session = record.result?.sessionId?.trim() || extractMissionDispatchSessionId(record);
+  const run = record.result?.runId?.trim();
+  const execution = resolveMissionDispatchCurrentExecution(record);
+  const conflicting = (record.sessionId && session !== record.sessionId) ||
+    (record.sessionKey && record.result?.sessionKey && record.sessionKey !== record.result.sessionKey) ||
+    (execution.kind === "continuation" && (!execution.runId || run !== execution.runId)) ||
+    ["error", "failed", "cancelled", "aborted"].includes(record.result?.status ?? "");
+  return {
+    dispatchResultText: resolveMissionDispatchResultText(record),
+    dispatchResultRunId: !conflicting && run && !run.startsWith("runtime:") ? run : null,
+    dispatchResultSessionId: conflicting ? null : session
+  };
+}
+
 export function resolveMissionDispatchIntegrityWarning(record: MissionDispatchRecordLike) {
   const resultText = resolveMissionDispatchResultText(record);
 
@@ -393,7 +409,7 @@ export function reconcileTaskRecordWithDispatchRecord(task: TaskRecord, record: 
       dispatchHeartbeatAt: record.runner.lastHeartbeatAt,
       dispatchObservedAt: record.observation.observedAt,
       dispatchError: record.error,
-      dispatchResultText: resolveMissionDispatchResultText(record),
+      ...missionDispatchReceipt(record),
       dispatchCancellation: record.cancellation ?? null,
       operatorHistory: record.operatorHistory ?? [],
       browserAccountId: record.browserBinding?.accountId ?? null,

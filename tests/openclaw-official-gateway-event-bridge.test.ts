@@ -317,3 +317,13 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000) {
     await delay(10);
   }
 }
+
+test("Human Control receives native terminal transitions without streaming token noise", () => {
+  for (const state of ["error", "aborted", "final", "delta"]) {
+    assert.equal(isHumanControlAttentionEvent({ event: "chat", payload: { state } }), state !== "delta");
+  }
+  for (const phase of ["error", "end", "start"]) {
+    assert.equal(isHumanControlAttentionEvent({ event: "agent", payload: { stream: "lifecycle", data: { phase } } }), phase !== "start");
+  }
+  assert.equal(isHumanControlAttentionEvent({ event: "agent", payload: { stream: "tool", data: { phase: "end" } } }), false);
+});
