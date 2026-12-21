@@ -20,6 +20,7 @@ import { chatQueueCommand, readChatQueue } from "@/lib/openclaw/domains/agent-ch
 import { extractDirectAgentRenameName } from "@/lib/openclaw/chat-actions";
 import { directChatAttachmentBytes, directChatAttachmentCount, directChatAttachmentTypes } from "@/lib/openclaw/chat-attachments";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
+import { recoverChatCredentialAuthority } from "@/lib/openclaw/application/credential-recovery-service";
 import { findNativeTurnModel } from "@/lib/openclaw/application/model-auth-service";
 import { readKnownAgentChatModelIssue } from "@/lib/openclaw/application/model-provider-state-service";
 import { refreshWorkspaceManagerPolicy } from "@/lib/openclaw/application/workspace-manager-policy-service";
@@ -101,6 +102,7 @@ type AgentChatPayloadResult = {
 };
 
 type AgentChatCommandPayload = {
+  credentialAuthorityUnavailable?: true;
   runId?: string | null;
   sessionKey?: string | null;
   sessionId?: string | null;
@@ -494,6 +496,7 @@ export async function POST(
 
         await refreshWorkspaceManagerPolicy(agentId, agent.workspaceId).catch(() => {});
         request.signal.throwIfAborted();
+        let connection: { client: object; connectionId: string | null } | undefined;
         const result: AgentChatCommandPayload = await getOpenClawAdapter().streamAgentTurn(
           {
             agentId,
@@ -509,6 +512,7 @@ export async function POST(
           {
             onStdout: handleCommandStdout,
             onAdmission: (runId) => {
+              connection = getOpenClawAdapter().getConnectionIdentity?.();
               admittedRunId = runId;
               void send({ type: "admitted", runId });
             },
@@ -536,6 +540,23 @@ export async function POST(
         if (admittedRunId && result.status &&
             ["accepted", "started", "queued", "in_flight", "timeout"].includes(result.status)) {
           // agent.wait can time out while an accepted turn is still executing.
+          return;
+        }
+
+        if (result.credentialAuthorityUnavailable && result.status === "stalled" && admittedRunId &&
+            result.runId === admittedRunId && !latestAssistantText && !result.payloads?.length && !result.result?.payloads?.length) {
+          await send({ type: "status", message: "Checking the saved OpenAI connection with OpenClaw…" });
+          const recovery = await recoverChatCredentialAuthority(request, authorization.actor.actorId, agentId, connection)
+            .catch(() => "unverified" as const);
+          clearMissionControlCaches();
+          const messages = {
+            verified: "OpenClaw verified the OpenAI connection. Your message was not resent. Send it again when ready.",
+            busy: "OpenClaw is busy. Wait for active work to finish, then check the saved OpenAI account in Models.",
+            cooldown: "Gateway recovery was recently requested. Wait a minute, then check OpenAI in Models.",
+            "local-required": "Ask the owner to check OpenAI in Models on the Gateway computer.",
+            unverified: "OpenClaw could not verify this agent’s OpenAI connection. Check Gateway health and Models before retrying."
+          };
+          await send({ type: "done", ok: false, message: messages[recovery] });
           return;
         }
 

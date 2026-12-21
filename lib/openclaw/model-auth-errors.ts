@@ -1,3 +1,8 @@
+// Match only OpenClaw's terminal provider diagnostic, never conversation text.
+export function isOpenAiAuthorityDiagnostic(message: string) {
+  return /^(?:All models failed \(1\): openai\/[^\s:]+: )?OAuth token refresh failed for openai: Auth profile credential authority is unavailable; retry after owner recovery\.?(?: Please try again or re-authenticate\.)?(?: \(auth\))?$/i.test(message.trim());
+}
+
 const authorityUnavailable = "OpenClaw cannot access saved OpenAI credentials. Open Models on the Gateway computer and activate the saved sign-in.";
 const providerSkipped = "OpenClaw skipped OpenAI because authentication failed. Check the account for this agent in Models before retrying.";
 

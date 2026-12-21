@@ -1696,6 +1696,7 @@ export type PresencePayload = Array<{
 }>;
 
 export type MissionCommandPayload = {
+  credentialAuthorityUnavailable?: true;
   runId?: string;
   sessionKey?: string;
   sessionId?: string;

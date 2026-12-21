@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isOpenAiAuthorityDiagnostic } from "@/lib/openclaw/model-auth-errors";
 import { normalizeClientError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import { type GatewayEventFrame } from "@/lib/openclaw/client/native-ws-gateway-types";
 import {
@@ -303,6 +304,9 @@ export function normalizeGatewayTurnEvent(
   const isError = /error|failed|stalled/i.test(state ?? "");
   const isAborted = /aborted|abort/i.test(state ?? "");
   const summary = text ?? resolveGatewayTurnFailureSummary(payload, state);
+  const authorityFailure = !text && frame.event === "chat" && payload.state === "error" &&
+    runId && payload.runId === runId && payload.sessionKey === sessionKey &&
+    typeof payload.errorMessage === "string" && isOpenAiAuthorityDiagnostic(payload.errorMessage);
 
   if (done && !text && !isError && !isAborted) {
     return null;
@@ -312,6 +316,7 @@ export function normalizeGatewayTurnEvent(
     text,
     done,
     payload: {
+      ...(authorityFailure ? { credentialAuthorityUnavailable: true as const } : {}),
       runId: eventRunId ?? runId ?? undefined,
       sessionId: eventSessionId ?? undefined,
       status: isAborted ? "cancelled" : isError ? "stalled" : done ? "completed" : "running",

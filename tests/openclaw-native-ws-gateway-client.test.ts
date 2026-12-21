@@ -5760,3 +5760,31 @@ test("native direct history retries one run transition, without retrying paginat
     await client.close();
   }
 });
+
+test("native chat preserves credential authority evidence on the matching failed turn without resending", async () => {
+  const fallback = new FallbackGatewayClient();
+  const sessionKey = "agent:agent-1:canonical";
+  let sub: { emitMessage: (frame: Record<string, unknown>) => void } | undefined;
+  const { transport, sentFrames } = createFakeGatewayTransport((socket, frame) => {
+    queueMicrotask(() => {
+      if (frame.method === "sessions.messages.subscribe") sub = socket;
+      if (frame.method === "chat.send") {
+        sub?.emitMessage({ type: "event", event: "chat", payload: {
+          sessionKey, runId: "r", state: "error",
+          errorMessage: "OAuth token refresh failed for openai: Auth profile credential authority is unavailable; retry after owner recovery. Please try again or re-authenticate."
+        } });
+      }
+      const payload = frame.method === "connect"
+        ? { protocol: 4, features: { methods: ["sessions.messages.subscribe", "chat.send"], events: ["chat"] } }
+        : frame.method === "chat.send" ? { runId: "r", status: "started" } : { ok: true };
+      socket.emitMessage({ type: "res", id: frame.id, ok: true, payload });
+    });
+  });
+  const client = new NativeWsOpenClawGatewayClient({ fallback, transport, url: "ws://127.0.0.1:18789", timeoutMs: 250 });
+  const result = await client.streamAgentTurn({ agentId: "agent-1", sessionKey, message: "hello", timeoutSeconds: 1 },
+    {}, { allowCliFallback: false });
+  assert.equal(result.credentialAuthorityUnavailable, true);
+  assert.equal(result.status, "stalled");
+  assert.equal(sentFrames.filter(frame => frame.method === "chat.send").length, 1);
+  assert.deepEqual(fallback.calls, []);
+});

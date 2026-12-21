@@ -64,3 +64,15 @@ export function validateOpenClawSiwcAuthorizationUrl(value: string) {
     return null;
   }
 }
+
+// This is only a handoff check. OpenClaw still owns PKCE, token exchange and activation.
+export function matchesChatGptCallback(authorization: string, value: string) {
+  const validated = validateOpenClawSiwcAuthorizationUrl(authorization);
+  if (!validated || !value || value.length > 16384 || /[\s#]/.test(value)) return false;
+  const params = new URL(validated).searchParams;
+  const redirect = params.get("redirect_uri");
+  if (!redirect || !value.startsWith(redirect + "?")) return false;
+  const query = new URL(value).searchParams;
+  return query.getAll("state").length === 1 && query.get("state") === params.get("state") &&
+    query.getAll("code").length === 1 && Boolean(query.get("code")?.trim()) && !query.has("error");
+}

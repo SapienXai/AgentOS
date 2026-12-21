@@ -22,7 +22,7 @@ import {
   type ModelSetupWizardStep
 } from "@/lib/openclaw/domains/model-setup-wizard";
 import { presentModelProviderSetupHint, type ModelManagementProvider } from "@/lib/openclaw/domains/model-management";
-import { chatGptAccountAnswer, validateOpenClawSiwcAuthorizationUrl } from "@/lib/openclaw/siwc-onboarding";
+import { chatGptAccountAnswer, matchesChatGptCallback, validateOpenClawSiwcAuthorizationUrl } from "@/lib/openclaw/siwc-onboarding";
 import { isTauriDesktopRuntime, openExternalAuthUrl } from "@/lib/desktop/open-external-auth-url";
 import { cn } from "@/lib/utils";
 
@@ -32,7 +32,13 @@ function chatGptUrl(step?: ModelSetupWizardStep) {
   return step?.externalUrl ? validateOpenClawSiwcAuthorizationUrl(step.externalUrl) : null;
 }
 
+function needsCallbackHandoff() {
+  return !isTauriDesktopRuntime() && (window.matchMedia("(max-width: 767px), (pointer: coarse)").matches ||
+    !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
+}
+
 type ActiveWizard = {
+  manualCallback?: boolean;
   sessionId: string;
   authChoice: string;
   flow: "auth" | "prepare" | "activation";
@@ -278,8 +284,9 @@ export function ConnectProviderDialog({
 
   const startWizard = async (flow: ActiveWizard["flow"], body: Record<string, unknown>, choice: string, chatGpt?: { profileId?: string }) => {
     const generation = ++wizardGenerationRef.current;
+    const manualCallback = Boolean(chatGpt && needsCallbackHandoff());
     try {
-      if (chatGpt && !isTauriDesktopRuntime()) {
+      if (chatGpt && !manualCallback && !isTauriDesktopRuntime()) {
         const tab = window.open("/onboarding/chatgpt", "_blank");
         if (tab) tab.opener = null;
         pendingTab.current = tab;
@@ -321,7 +328,7 @@ export function ConnectProviderDialog({
         }
       }
       await applyWizardResult(
-        { sessionId, authChoice: choice, flow, state: { phase: "starting", authChoice: choice } },
+        { sessionId, manualCallback, authChoice: choice, flow, state: { phase: "starting", authChoice: choice } },
         result
       );
     } catch {
@@ -541,7 +548,7 @@ export function ConnectProviderDialog({
               </div>
             </div>
           ) : signInUrl && activeStep && wizard?.state.phase === "step" ? (
-            <ChatGptHandoff url={signInUrl} step={activeStep} busy={busy}
+            <ChatGptHandoff key={wizard.sessionId} manualCallback={wizard.manualCallback} url={signInUrl} step={activeStep} busy={busy}
               error={error || wizard.state.validationError} advance={advanceWizard} />
           ) : wizard ? <WizardStepView busy={busy} error={error} providerId={selectedProvider?.id} hasDeviceCodeLogin={selectedProvider?.authMethods.some((method) => method.kind === "device-code") ?? false} state={wizard.state} value={wizardValue} onValueChange={setWizardValue} onBack={() => void cancelWizard()} onAnswer={(value, includeValue = true) => { if (!activeStep) return; if (activeStep.executor === "gateway") { void advanceWizard(); return; } const normalized = answerForModelSetupWizardStep(activeStep, value); void advanceWizard({ stepId: activeStep.id, ...(includeValue ? { value: normalized } : {}) }); }} /> : advanced ? <CustomProviderForm busy={busy} providerId={customProviderId} baseUrl={customBaseUrl} apiKey={customApiKey} modelId={customModelId} onChange={{ setProviderId: setCustomProviderId, setBaseUrl: setCustomBaseUrl, setApiKey: setCustomApiKey, setModelId: setCustomModelId }} onSave={() => void saveCustomProvider()} onBack={() => setAdvanced(false)} /> : selectedProvider ? <ProviderAuthChooser provider={selectedProvider} busy={busy} authChoice={authChoice} apiKey={apiKey} error={error} onBack={() => { setSelectedProviderId(null); setAuthChoice(null); setError(null); setRecoveryNotice(null); }} onAuthChoice={setAuthChoice} onApiKey={setApiKey} onConnectApiKey={() => void connectWithApiKey()} onStartChatGpt={startChatGpt} onStartInteractive={() => void startInteractiveAuth()} onStartPrepare={(option) => void startPrepare(option)} onDisconnect={(profileId) => { setError(null); setDisconnectTarget({ profileId }); }}
             onSaveCustom={saveCustomConnection} onReviewRemoval={() => void reviewCustomRemoval()}
@@ -663,15 +670,18 @@ function CustomConnectionSettings({ connection, busy, onSave, onReviewRemoval }:
   );
 }
 
-function ChatGptHandoff({ url, step, busy, error, advance }: {
+function ChatGptHandoff({ url, step, busy, error, advance, manualCallback }: {
+  manualCallback?: boolean;
   url: string;
   step: ModelSetupWizardStep;
   busy: boolean;
   error: string | null;
   advance: (answer?: { stepId: string; value?: unknown }) => Promise<void>;
 }) {
-  const [manual, setManual] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const manual = step.type === "text" && (manualCallback || expanded);
   const [address, setAddress] = useState("");
+  const valid = matchesChatGptCallback(url, address.trim());
   const check = useEffectEvent(() => {
     // Acknowledge the informational note. Never submit an empty callback.
     if (!manual && !busy && !error) void advance(step.type === "note" ? { stepId: step.id } : undefined);
@@ -686,30 +696,37 @@ function ChatGptHandoff({ url, step, busy, error, advance }: {
     <div className="space-y-4">
       <h3 className="text-lg font-semibold">Sign in with ChatGPT</h3>
       <PikoLoader inline open={!error && (!manual || busy)}
-        title={manual ? "Checking sign-in" : "Waiting for ChatGPT sign-in"}
-        description={manual ? "Waiting for OpenClaw." :
+        title={manual ? "Checking sign-in" : manualCallback ? "Preparing sign-in" : "Waiting for ChatGPT sign-in"}
+        description={manual || manualCallback ? "Waiting for OpenClaw." :
           "Finish signing in on the computer running OpenClaw. This dialog updates automatically."} />
-      {manual && !busy && !error && <p role="status" className="text-sm text-muted-foreground">
-        Paste the final address from the sign-in tab.
-      </p>}
       {error && <ErrorNotice message={error} />}
-      <Button asChild className="w-full">
+      {manual && <p id="callback-help" className="text-sm text-muted-foreground">
+        Open the link below and sign in. If you see “localhost refused to connect”, copy the full address from the address bar.
+        Return here and paste it below. Keep this address private.
+      </p>}
+      {(!manualCallback || manual) && <Button asChild className="w-full">
         <a href={url} target="_blank" rel="noopener noreferrer">Open ChatGPT sign-in<span className="sr-only"> (opens in a new tab)</span></a>
-      </Button>
-      {step.type === "text" && <details onToggle={event => setManual(event.currentTarget.open)}>
-        <summary className="cursor-pointer py-2 text-sm">Sign-in didn’t return?</summary>
-        <form className="space-y-3" onSubmit={event => {
-          event.preventDefault();
-          if (busy || !address.trim()) return;
-          void advance({ stepId: step.id, value: address.trim() });
+      </Button>}
+      {step.type === "text" && !manualCallback &&
+        <Button type="button" variant="ghost" aria-expanded={expanded} onClick={() => {
+          setExpanded(!expanded);
           setAddress("");
-        }}>
-          <Label htmlFor="chatgpt-callback">Callback address</Label>
-          <Input id="chatgpt-callback" type="password" autoComplete="off" value={address}
-            onChange={event => setAddress(event.target.value)} />
-          <Button disabled={busy || !address.trim()} type="submit">Complete sign-in</Button>
-        </form>
-      </details>}
+        }}>{expanded ? "Wait for automatic sign-in" : "Sign-in didn’t return?"}</Button>}
+      {manual && <form className="space-y-3" onSubmit={event => {
+        event.preventDefault();
+        if (busy || !valid) return;
+        void advance({ stepId: step.id, value: address.trim() });
+        setAddress("");
+      }}>
+        <Label htmlFor="chatgpt-callback">Callback address</Label>
+        <Input id="chatgpt-callback" type="password" autoComplete="off" spellCheck={false}
+          autoCapitalize="none" value={address} disabled={busy} aria-describedby="callback-help callback-error"
+          aria-invalid={Boolean(address && !valid)} onChange={event => setAddress(event.target.value)} />
+        <p id="callback-error" role="status" className="text-sm text-destructive empty:hidden">
+          {address && !valid ? "Paste the full localhost address from this sign-in, including the part after ?." : null}
+        </p>
+        <Button className="w-full" disabled={busy || !valid} type="submit">Complete sign-in</Button>
+      </form>}
     </div>
   );
 }

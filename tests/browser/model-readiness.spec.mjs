@@ -152,3 +152,55 @@ for (const recovered of [false, true]) {
     }
   });
 }
+
+for (const [theme, width] of [["dark", 390], ["light", 360], ["light", 1280]]) {
+  test(`ChatGPT callback handoff · ${theme} ${width}`, async ({ page }) => {
+    await page.addInitScript(mode => localStorage.setItem("mission-control-surface-theme", mode), theme);
+    await page.setViewportSize({ width, height: 780 });
+    await new ChannelAcceptanceFixture().install(page);
+    const redirect = "http://localhost:41005/auth/callback";
+    const externalUrl = "https://auth.openai.com/api/accounts/authorize?" + new URLSearchParams({
+      redirect_uri: redirect, client_id: "fixture", state: "fixture-state", nonce: "nonce",
+      code_challenge: "challenge", code_challenge_method: "S256", response_type: "code"
+    });
+    const answers = [];
+    let popups = 0;
+    page.on("popup", popup => { popups++; void popup.close(); });
+    await page.context().route("https://auth.openai.com/**", route => route.abort());
+    await page.route("**/api/models/management**", async route => {
+      if (route.request().method() !== "POST") return route.fulfill({ json: {
+        checkedAt: new Date().toISOString(), permissions: { canManageSecrets: true }, diagnostics: {}, models: [],
+        providers: [{ id: "openai", name: "OpenAI", modelCount: 0, availableModelCount: 0, status: "unavailable",
+          authMethods: [{ id: "openai-token-sharing", kind: "oauth", label: "ChatGPT" }], prepareOptions: [], profiles: [] }]
+      } });
+      const { action, answer } = route.request().postDataJSON();
+      if (answer) answers.push(answer);
+      const type = action === "start-auth" ? "note" : answer?.value ? "confirm" : "text";
+      return route.fulfill({ json: { sessionId: "phone", wizard: { done: false,
+        step: { id: type, type, externalUrl, message: type === "confirm" ? "Activate this saved sign-in?" : "Sign in" }
+      } } });
+    });
+    await page.goto("/models?view=providers&connect=openai");
+    await page.getByRole("button", { name: "Sign in with ChatGPT" }).click();
+    const callback = page.getByLabel("Callback address");
+    if (width > 767) {
+      await expect(page.getByText("Sign-in didn’t return?")).toBeVisible();
+      await expect(callback).toBeHidden();
+      await page.getByText("Sign-in didn’t return?").click();
+      expect(popups).toBe(1);
+    }
+    await expect(callback).toBeVisible();
+    if (width <= 767) expect(popups).toBe(0);
+    await expect(page.getByText(/localhost.*refused/i)).toBeVisible();
+    await expect(page.getByRole("link", { name: /Open ChatGPT sign-in/ })).toHaveAttribute("href", externalUrl);
+    await callback.fill(redirect + "?code=fake&state=other");
+    const submit = page.getByRole("button", { name: "Complete sign-in" });
+    await expect(submit).toBeDisabled();
+    const value = redirect + "?code=fake&state=fixture-state&client_id=fixture";
+    await callback.fill(value);
+    await submit.click();
+    await expect(page.getByText("Activate this saved sign-in?")).toBeVisible();
+    expect(answers).toEqual([{ stepId: "note" }, { stepId: "text", value }]);
+    await expect(callback).toHaveCount(0);
+  });
+}

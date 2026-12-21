@@ -247,3 +247,34 @@ test("only a native saved activation may omit the saved-grant prefix", async () 
   assert.equal(result.wizard.credentialRecovery, "busy");
   assert.match(result.wizard.error ?? "", /Wait for active work/);
 });
+
+test("ChatGPT callback must match this wizard, state, port and exact client prompt", async () => {
+  const redirect = "http://localhost:41213/auth/callback";
+  const externalUrl = "https://auth.openai.com/api/accounts/authorize?" + new URLSearchParams({
+    redirect_uri: redirect, client_id: "fixture", state: "one", nonce: "nonce",
+    code_challenge: "challenge", code_challenge_method: "S256", response_type: "code"
+  });
+  const answers: unknown[] = [];
+  setOpenClawAdapterForTesting(createAdapter({ onCall(method, params) {
+    if (method.endsWith(".start")) return { sessionId: params.sessionId, done: false, status: "running",
+      step: { id: "callback", type: "text", externalUrl } };
+    if (method === "wizard.next") answers.push(params.answer);
+    return { status: "done", done: true };
+  } }));
+  const { sessionId } = await startModelSetupWizard({ method: "openclaw.setup.auth.start",
+    authChoice: "openai-token-sharing", actorId: "owner" });
+  const send = (value: string, stepId = "callback") =>
+    advanceModelSetupWizardSession(sessionId, { stepId, value }, undefined, "owner");
+  const valid = redirect + "?code=value&state=one";
+  for (const value of [valid.replace("41213", "41500"), valid.replace("localhost", "example.org"),
+    valid.replace("one", "old"), valid + "&state=one", valid + "&code=other", valid + "#fragment", "value"]) {
+    const response = await send(value);
+    assert.equal(response.done, false);
+    assert.match(response.error ?? "", /callback address/i);
+    assert.ok(!response.error?.includes(value));
+  }
+  assert.equal((await send(valid, "stale")).done, false);
+  assert.equal(answers.length, 0);
+  assert.equal((await send(valid)).done, true);
+  assert.deepEqual(answers, [{ stepId: "callback", value: valid }]);
+});

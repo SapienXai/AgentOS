@@ -1,5 +1,6 @@
 import "server-only";
 
+import { matchesChatGptCallback } from "@/lib/openclaw/siwc-onboarding";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
@@ -198,6 +199,13 @@ export async function advanceModelSetupWizardSession(
   if (!managed) throw new Error("Provider setup session is no longer active.");
   assertSessionOwner(managed.ownerActorId, actorId);
   assertCurrentConnection(managed);
+  const current = managed.lifecycle.result;
+  const step = current?.step;
+  if (managed.credentialScope && !managed.credentialScope.saved && answer && step?.type === "text" &&
+      (step.executor === "gateway" || step.id !== answer.stepId || !step.externalUrl ||
+       typeof answer.value !== "string" || !matchesChatGptCallback(step.externalUrl, answer.value))) {
+    return { ...current, done: false, error: "Paste the full callback address from this sign-in tab." };
+  }
   try {
     const result = await managed.lifecycle.advance(answer, signal);
     if (result.done && activeSessions.get(sessionId) === managed) {
