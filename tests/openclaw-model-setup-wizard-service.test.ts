@@ -217,3 +217,33 @@ test("the Models wizard diagnoses a saved grant and invokes recovery once for it
   assert.doesNotMatch(result.error ?? "", /credential authority|token refresh/i);
   await assert.rejects(advanceModelSetupWizardSession(sessionId, undefined, undefined, "owner", recover), /no longer active/);
 });
+
+test("only a native saved activation may omit the saved-grant prefix", async () => {
+  const error = authorityFailure.replace("Your sign-in is saved. ", "");
+  const profileId = "openai:setup-00000000-0000-0000-0000-000000000001";
+  const kind = "saved-auth:" + encodeURIComponent(profileId);
+  let failure = error;
+  const calls: Array<string | undefined> = [];
+  const recoverCredentials = async (agentId?: string) => { calls.push(agentId); return "busy" as const; };
+  setOpenClawAdapterForTesting({
+    ...createAdapter({ onCall: (_, params) => ({ sessionId: params.sessionId, status: "error", done: true, error: failure }) }),
+    getGatewaySurfacePort: () => ({
+      canProbeNativeGateway: () => true,
+      probeNativeGateway: async () => ({ candidates: [{ kind, label: "Saved Sign in with ChatGPT sign-in", modelRef: "openai/test" }] })
+    })
+  } as unknown as OpenClawAdapter);
+  const input = { actorId: "owner", agentId: "worker", recoverCredentials };
+  for (const [authChoice, message] of [
+    ["openai-token-sharing", error], ["openai-token-sharing", "OAuth token refresh failed for openai: 401"],
+    ["other-provider", authorityFailure]
+  ]) {
+    failure = message;
+    await startModelSetupWizard({ ...input, method: "openclaw.setup.auth.start", authChoice });
+  }
+  assert.deepEqual(calls, []);
+  failure = error;
+  const result = await startSavedChatGptSignIn({ ...input, profileId });
+  assert.deepEqual(calls, ["worker"]);
+  assert.equal(result.wizard.credentialRecovery, "busy");
+  assert.match(result.wizard.error ?? "", /Wait for active work/);
+});

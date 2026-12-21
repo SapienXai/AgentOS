@@ -38,8 +38,8 @@ export function resolveAgentChatAuthAction(
   const normalizedMessage = message?.trim() ?? "";
 
   const issue = openAiConnectionIssue(normalizedMessage);
-  if (issue || /OpenClaw (?:cannot access saved OpenAI credentials|skipped OpenAI because authentication failed)/i.test(normalizedMessage)) {
-    return { provider: "openai", label: "OpenAI", detail: issue ?? normalizedMessage, cta: "Check OpenAI" };
+  if (issue) {
+    return { provider: "openai", label: "OpenAI", detail: issue, cta: "Check OpenAI" };
   }
   if (!normalizedMessage || !isLikelyAuthFailure(normalizedMessage)) {
     return null;

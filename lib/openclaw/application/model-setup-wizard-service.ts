@@ -57,8 +57,10 @@ type CapturedAdapter = {
   connection: ReturnType<NonNullable<OpenClawAdapter["getConnectionIdentity"]>> | null;
 };
 
+type CredentialScope = { agentId?: string; saved: boolean };
+
 type ManagedWizardSession = CapturedAdapter & {
-  credentialScope?: { agentId?: string };
+  credentialScope?: CredentialScope;
   ownerActorId?: string;
   lifecycle: ModelSetupWizardLifecycle;
 };
@@ -68,9 +70,12 @@ const pendingStarts = new Map<string, { lifecycle: ModelSetupWizardLifecycle; ow
 
 // Only terminal native setup results can initiate recovery. Never trust chat text
 // or a client-provided diagnosis as permission to restart the Gateway.
-async function finishSetup(result: ModelSetupWizardResult, scope?: { agentId?: string }, recover?: RecoverCredentials): Promise<ModelSetupWizardResult> {
-  if (!recover || !scope || !result.done || result.status !== "error" ||
-      !/^Your sign-in is saved\. OAuth token refresh failed for openai: Auth profile credential authority is unavailable; retry after owner recovery\./i.test(result.error?.trim() ?? "")) return result;
+async function finishSetup(result: ModelSetupWizardResult, scope?: CredentialScope, recover?: RecoverCredentials): Promise<ModelSetupWizardResult> {
+  if (!recover || !scope || !result.done || result.status !== "error") return result;
+  const error = result.error?.trim() ?? "";
+  const diagnostic = error.replace(/^Your sign-in is saved\. /i, "");
+  if (!scope.saved && diagnostic === error) return result;
+  if (!/^OAuth token refresh failed for openai: Auth profile credential authority is unavailable; retry after owner recovery\./i.test(diagnostic)) return result;
 
   const credentialRecovery = await recover(scope.agentId).catch(() => "unverified" as const);
   const messages = {
@@ -86,6 +91,10 @@ async function finishSetup(result: ModelSetupWizardResult, scope?: { agentId?: s
 export async function startModelSetupWizard(input: SetupStartInput) {
   const sessionId = randomUUID();
   const captured = captureAdapter();
+  const saved = input.method === "openclaw.setup.activate.start" && input.nativeOnly === true &&
+    input.kind?.startsWith("saved-auth:openai%3Asetup-") === true;
+  const credentialScope = saved || (input.method === "openclaw.setup.auth.start" && input.authChoice === "openai-token-sharing")
+    ? { agentId: input.agentId, saved } : undefined;
   const params = {
     sessionId,
     ...(input.method === "openclaw.setup.auth.start"
@@ -123,9 +132,6 @@ export async function startModelSetupWizard(input: SetupStartInput) {
   try {
     const wizard = await lifecycle.start();
     pendingStarts.delete(sessionId);
-    const credentialScope = (input.method === "openclaw.setup.auth.start" && input.authChoice === "openai-token-sharing") ||
-      (input.method === "openclaw.setup.activate.start" && input.nativeOnly && input.kind?.startsWith("saved-auth:openai%3Asetup-"))
-      ? { agentId: input.agentId } : undefined;
     if (!wizard.done) {
       activeSessions.set(sessionId, {
         ...captured,
@@ -135,6 +141,7 @@ export async function startModelSetupWizard(input: SetupStartInput) {
         lifecycle
       });
     }
+    if (wizard.done && credentialScope && input.recoverCredentials) assertCurrentConnection({ ...captured, lifecycle });
     return { sessionId, wizard: await finishSetup(wizard, credentialScope, input.recoverCredentials) };
   } catch (error) {
     if (lifecycle.phase !== "abandoned-awaiting-cleanup") pendingStarts.delete(sessionId);
@@ -194,7 +201,7 @@ export async function advanceModelSetupWizardSession(
   try {
     const result = await managed.lifecycle.advance(answer, signal);
     if (result.done && activeSessions.get(sessionId) === managed) {
-      assertCurrentConnection(managed);
+      if (managed.credentialScope && recoverCredentials) assertCurrentConnection(managed);
       activeSessions.delete(sessionId);
       return finishSetup(result, managed.credentialScope, recoverCredentials);
     }

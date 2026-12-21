@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CornerDownRight, ListEnd, LoaderCircle, X } from "lucide-react";
 
 import type { NativeChatQueue } from "@/lib/openclaw/domains/agent-chat-queue";
@@ -33,16 +33,6 @@ function describeInput(item: PendingInput) {
   return "Waiting for the current reply.";
 }
 
-// History can still contain retired inputs after OpenClaw acknowledges dismissal.
-// Keep only receipts for this tab and native session, never message content.
-function readDismissals(key: string) {
-  try {
-    const ids: unknown = JSON.parse(sessionStorage.getItem(key) ?? "[]");
-    if (Array.isArray(ids)) return ids.filter((id): id is string => typeof id === "string").slice(-100);
-  } catch { /* Storage is optional. */ }
-  return [];
-}
-
 export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, conversationId, refresh, focusComposer }: {
   queue: NativeChatQueue;
   compact?: boolean;
@@ -53,9 +43,10 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
   refresh: () => void;
   focusComposer: () => void;
 }) {
-  const storageKey = "agentos:chat:dismissed:" + JSON.stringify([chatKey, sessionId]);
-  const [dismissed, setDismissed] = useState(() => readDismissals(storageKey));
-  const items = queue.items.filter(item => item.state === "queued" || !dismissed.includes(item.id));
+  // Bridge stale reads until the next native history reflects the acknowledgement.
+  const details = useRef<HTMLDetailsElement>(null);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const items = queue.items.filter(item => item.state !== "cancelled" || !dismissed.includes(item.id));
   const total = queue.total - (queue.items.length - items.length);
   const [expanded, setExpanded] = useState(() =>
     !compact && (typeof window === "undefined" || !window.matchMedia("(max-height: 640px)").matches)
@@ -93,11 +84,9 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
             setNotice("Dismissal unconfirmed.");
             return;
           }
-          const next = [...dismissed, item.id].slice(-100);
-          setDismissed(next);
-          try { sessionStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* In-memory only. */ }
+          setDismissed(ids => [...ids, item.id].slice(-100));
           setNotice("Input dismissed.");
-          if (total === 1) focusComposer();
+          if (total === 1 && details.current && (document.activeElement === document.body || details.current.contains(document.activeElement))) focusComposer();
         } else {
           switch (result.status) {
             case "accepted": setNotice("Steering accepted."); break;
@@ -131,7 +120,7 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
   };
   if (total <= 0) return null;
   return (
-    <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)} className="mb-2 rounded-xl border border-border bg-card px-3 text-sm">
+    <details ref={details} open={expanded} onToggle={event => setExpanded(event.currentTarget.open)} className="mb-2 rounded-xl border border-border bg-card px-3 text-sm">
       <summary className="min-h-10 cursor-pointer py-2.5 font-medium">
         Pending inputs ({total})
         {queue.queuedCount !== undefined && <span className="ml-2 text-xs text-muted-foreground">{queue.queuedCount} queued</span>}

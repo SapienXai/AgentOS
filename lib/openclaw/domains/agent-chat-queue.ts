@@ -26,10 +26,15 @@ const pageSchema = z.object({
 export function readChatQueue(value: unknown) {
   const page = pageSchema.safeParse(value);
   if (!page.success) return null;
+  // Native dismissal leaves a cancelled row in history with a hidden message.
+  // Preserve the server's count of inputs outside this page.
+  const items = page.data.items.filter(({ state, message }) =>
+    !(state === "cancelled" && message && typeof message === "object" && "display" in message && message.display === false)
+  );
   return {
-    total: page.data.total,
+    total: Math.max(items.length, page.data.total - (page.data.items.length - items.length)),
     queuedCount: page.data.queuedCount,
-    items: page.data.items.map(({ message, ...item }) => ({
+    items: items.map(({ message, ...item }) => ({
       ...item,
       text: extractAgentChatMessagesFromSessionHistory({ messages: [message] })[0]?.text ?? ""
     }))

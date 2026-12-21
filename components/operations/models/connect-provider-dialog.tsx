@@ -597,6 +597,9 @@ function ProviderAuthChooser({ provider, busy, authChoice, apiKey, error, onBack
     </Button>
     <p className="text-xs text-muted-foreground">{failedRegistration ? "A saved connection failed to refresh. A new sign-in works with the same or a different account and keeps your saved connections." : "Use your ChatGPT plan for eligible Responses API requests. Sign in on the computer running OpenClaw."}</p>
   </div>}
+  {provider.id === "openai" && (chatGpt || provider.profiles.some(profile => profile.reasonCode === "setup_inactive")) && (
+    <p className="text-xs text-muted-foreground">If saved credentials are inaccessible, AgentOS may restart an idle local Gateway and check the current connection.</p>
+  )}
   {provider.profiles.length ? <div className="space-y-2 rounded-xl border border-border p-3">
     <p className="text-sm font-semibold">Saved accounts</p>
     {provider.profiles.map((profile) => <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs" key={profile.id}>

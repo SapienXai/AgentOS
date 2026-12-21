@@ -158,8 +158,7 @@ test("a confirmed dismissal survives stale native history without hiding new wor
   state.result = { dismissedIds: [retired.id] };
   await dismiss.click();
   await expect(page.getByText(/Pending inputs/)).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByText("Working…", { exact: true })).toBeVisible();
+  await refresh(page);
   await expect(page.getByText(/Pending inputs/)).toHaveCount(0);
   state.items = [retired, { id: "new", state: "queued", runId: "next", queued: true, text: "Next question" }];
   await refresh(page);

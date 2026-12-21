@@ -1,9 +1,13 @@
+const authorityUnavailable = "OpenClaw cannot access saved OpenAI credentials. Open Models on the Gateway computer and activate the saved sign-in.";
+const providerSkipped = "OpenClaw skipped OpenAI because authentication failed. Check the account for this agent in Models before retrying.";
+
 export function openAiConnectionIssue(output: string) {
+  if (output === authorityUnavailable || output === providerSkipped) return output;
   if (/OAuth token refresh failed for openai: Auth profile credential authority is unavailable/i.test(output)) {
-    return "OpenClaw cannot access saved OpenAI credentials. Open Models on the Gateway computer and activate the saved sign-in.";
+    return authorityUnavailable;
   }
   if (/Provider openai has auth issue \(skipping all models\)/i.test(output)) {
-    return "OpenClaw skipped OpenAI because authentication failed. Check the account for this agent in Models before retrying.";
+    return providerSkipped;
   }
   return null;
 }

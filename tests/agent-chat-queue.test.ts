@@ -52,3 +52,16 @@ test("interrupting a tool and retrying a queued steer have distinct native comma
   const retry = chatQueueCommand(sessionKey, { ...target, action: "retry-steer" });
   assert.deepEqual(retry, { method: "chat.steerNow", params: { sessionKey, ...target, retryQueued: true } });
 });
+
+test("cancelled inputs marked display false by native history stay dismissed across devices", () => {
+  const retired = { id: "old", state: "cancelled", message: { role: "user", content: [], display: false } };
+  assert.deepEqual(readChatQueue({ total: 1, queuedCount: 0, items: [retired] }),
+    { total: 0, queuedCount: 0, items: [] });
+  const queue = readChatQueue({ total: 5, queuedCount: 1, items: [retired,
+    { ...retired, id: "active", state: "queued" },
+    { id: "other", state: "cancelled", message: { role: "user", content: [] } }
+  ] });
+  assert.equal(queue?.total, 4);
+  assert.equal(queue?.queuedCount, 1);
+  assert.deepEqual(queue?.items.map(item => item.id), ["active", "other"]);
+});

@@ -216,6 +216,7 @@ export async function POST(request: Request) {
           method: "openclaw.setup.auth.start",
           authChoice: input.authChoice,
           presentDeviceCodes: true,
+          nativeOnly: input.authChoice === "openai-token-sharing",
           recoverCredentials,
           agentId: input.agentId,
           workspace: input.workspace,

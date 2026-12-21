@@ -30,9 +30,8 @@ const actionSchema = z.discriminatedUnion("action", [
 
 async function getOwner(request: Request) {
   const owner = await readLocalCredentialOwner(request);
-  return "reason" in owner
-    ? { response: failure(owner.reason, owner.reason === "owner" ? 403 : 409) }
-    : owner;
+  if (owner.reason) return { response: failure(owner.reason, owner.reason === "owner" ? 403 : 409) };
+  return { key: owner.key, actor: owner.actor };
 }
 
 export async function GET(request: Request) {
