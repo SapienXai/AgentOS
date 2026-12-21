@@ -1,8 +1,7 @@
 import { useRef, useState } from "react";
-import { CornerDownRight, ListEnd, LoaderCircle, X } from "lucide-react";
+import { ChevronDown, CornerDownRight, ListEnd, LoaderCircle, X } from "lucide-react";
 
 import type { NativeChatQueue } from "@/lib/openclaw/domains/agent-chat-queue";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { observeAgentChatStop } from "@/components/mission-control/agent-chat-runner";
 
@@ -44,9 +43,9 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
   focusComposer: () => void;
 }) {
   // Bridge stale reads until the next native history reflects the acknowledgement.
-  const details = useRef<HTMLDetailsElement>(null);
+  const details = useRef<HTMLDivElement>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const items = queue.items.filter(item => item.state !== "cancelled" || !dismissed.includes(item.id));
+  const items = queue.items.filter(item => item.state === "queued" || !dismissed.includes(item.id));
   const total = queue.total - (queue.items.length - items.length);
   const [expanded, setExpanded] = useState(() =>
     !compact && (typeof window === "undefined" || !window.matchMedia("(max-height: 640px)").matches)
@@ -119,36 +118,50 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
     );
   };
   if (total <= 0) return null;
+  const single = total === 1 && items.length === 1 ? items[0] : undefined;
+  const simple = single?.state === "queued" && single.queued && single.runId && !single.steerNow && !single.steerOutcome && !single.stuck;
   return (
-    <details ref={details} open={expanded} onToggle={event => setExpanded(event.currentTarget.open)} className="mb-2 rounded-xl border border-border bg-card px-3 text-sm">
-      <summary className="min-h-10 cursor-pointer py-2.5 font-medium">
-        Pending inputs ({total})
-        {queue.queuedCount !== undefined && <span className="ml-2 text-xs text-muted-foreground">{queue.queuedCount} queued</span>}
-      </summary>
-      <ul className="max-h-[min(22dvh,11rem)] divide-y divide-border overflow-y-auto overscroll-contain">
-        {items.map(item => (
-          <li key={item.id} className="flex flex-wrap items-center gap-x-2 py-1">
-            <div className="min-w-24 flex-1 [overflow-wrap:anywhere]">
-              <p className="line-clamp-2" title={item.text}>{item.text || "Pending message"}</p>
-              <p className="text-xs text-muted-foreground">{describeInput(item)}</p>
-            </div>
-            <div className="ml-auto flex flex-wrap items-center gap-1">
-              {item.state !== "queued" ? control(item, "dismiss", "Dismiss") : item.runId && (
-                <>
-                  {item.steerNow?.status === "available" ? control(item, "steer", "Steer now") :
-                    item.queued && item.steerOutcome && control(item, "retry-steer", "Retry steering")}
-                  {item.queued && control(item, "remove", "Remove from queue")}
-                </>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {total > items.length && <p className="pb-2 text-xs text-muted-foreground">Showing {items.length} of {total} inputs.</p>}
-      <p role="status" className="text-xs text-muted-foreground empty:hidden py-2">
+    <div ref={details} className="chat-queue">
+      {single && simple ? (
+        <div className="flex min-w-0 items-center gap-2 pl-3 text-[13px]">
+          <ListEnd aria-hidden className="size-4 shrink-0" />
+          <span className="sr-only">Pending inputs (1)</span>
+          <span className="shrink-0 font-medium text-muted-foreground">1 queued</span>
+          <span className="flex-1 truncate border-l border-border pl-2" title={single.text}>{single.text || "Pending message"}</span>
+          {control(single, "remove", "Remove from queue")}
+        </div>
+      ) : (
+        <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)} className="px-3 text-sm">
+          <summary className="min-h-10 cursor-pointer py-2.5 font-medium">
+            Pending inputs ({total})
+            {queue.queuedCount !== undefined && <span className="ml-2 text-xs text-muted-foreground">{queue.queuedCount} queued</span>}
+          </summary>
+          <ul className="max-h-[min(22dvh,11rem)] divide-y divide-border overflow-y-auto overscroll-contain">
+            {items.map(item => (
+              <li key={item.id} className="flex flex-wrap items-center gap-x-2 py-1">
+                <div className="min-w-24 flex-1 [overflow-wrap:anywhere]">
+                  <p className="line-clamp-2" title={item.text}>{item.text || "Pending message"}</p>
+                  <p className="text-xs text-muted-foreground">{describeInput(item)}</p>
+                </div>
+                <div className="ml-auto flex flex-wrap items-center gap-1">
+                  {item.state !== "queued" ? control(item, "dismiss", "Dismiss") : item.runId && (
+                    <>
+                      {item.steerNow?.status === "available" ? control(item, "steer", "Steer now") :
+                        item.queued && item.steerOutcome && control(item, "retry-steer", "Retry steering")}
+                      {item.queued && control(item, "remove", "Remove from queue")}
+                    </>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {total > items.length && <p className="pb-2 text-xs text-muted-foreground">Showing {items.length} of {total} inputs.</p>}
+        </details>
+      )}
+      <p role="status" className="text-xs text-muted-foreground empty:hidden px-3 py-2">
         {sessionId ? notice : "Waiting for OpenClaw to confirm this session."}
       </p>
-    </details>
+    </div>
   );
 }
 
@@ -158,28 +171,17 @@ export function ChatDeliveryChoice({ id, steering, onChange }: {
   onChange: (steer: boolean) => void;
 }) {
   return (
-    <fieldset className="mb-2 min-w-0" aria-describedby={id + "-hint"}>
-      <legend className="sr-only">Send next message as</legend>
-      <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/50 p-1">
-        {[
-          { label: "Follow-up", steer: false, Icon: ListEnd },
-          { label: "Steer", steer: true, Icon: CornerDownRight }
-        ].map(({ label, steer, Icon }) => {
-          return (
-            <label key={label} className={cn(
-              "relative flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg border text-sm font-medium focus-within:ring-2 focus-within:ring-ring",
-              steering === steer ? "border-border bg-card text-foreground shadow-sm" : "border-transparent text-muted-foreground"
-            )}>
-              <input type="radio" className="absolute inset-0 size-full cursor-pointer opacity-0" name={id + "-delivery"}
-                checked={steering === steer} onChange={() => onChange(steer)} />
-              <Icon aria-hidden="true" className="size-4" />{label}
-            </label>
-          );
-        })}
-      </div>
-      <p id={id + "-hint"} className="mt-1 px-1 text-xs leading-4 text-muted-foreground">
+    <div className="relative flex min-h-10 shrink-0 items-center gap-1 rounded-lg border border-border px-2 text-xs font-medium">
+      {steering ? <CornerDownRight aria-hidden className="size-4" /> : <ListEnd aria-hidden className="size-4" />}
+      {steering ? "Steer" : "Queue"}<ChevronDown aria-hidden className="size-3" />
+      <select aria-label="Send next message as" aria-describedby={id + "-hint"} value={steering ? "steer" : "followup"}
+        className="absolute inset-0 size-full cursor-pointer overflow-hidden opacity-0 appearance-none" onChange={event => onChange(event.target.value === "steer")}>
+        <option value="followup">Queue · Ask after this reply</option>
+        <option value="steer">Steer · Guide this reply</option>
+      </select>
+      <span id={id + "-hint"} className="sr-only">
         {steering ? "Guide the current reply. If busy, OpenClaw may queue it." : "Send as a separate question after this reply."}
-      </p>
-    </fieldset>
+      </span>
+    </div>
   );
 }

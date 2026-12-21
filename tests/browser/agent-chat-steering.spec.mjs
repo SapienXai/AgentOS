@@ -33,31 +33,32 @@ const refresh = page => page.evaluate(() => window.dispatchEvent(new Event("onli
 
 test("steering is explicit, applies once and uses the same submit path on Enter and click", async ({ page }) => {
   const state = await openChat(page);
-  const followup = page.getByRole("radio", { name: "Follow-up" });
-  const steer = page.getByRole("radio", { name: "Steer" });
-  await expect(followup).toBeChecked();
-  await followup.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(steer).toBeChecked();
+  const delivery = page.getByLabel("Send next message as");
+  await expect(delivery).toHaveValue("followup");
+  await delivery.focus();
+  await page.keyboard.press("Space");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(delivery).toHaveValue("steer");
   const field = page.getByPlaceholder(/^Message /);
   await field.fill("Use the second file");
   await field.press("Shift+Enter");
   expect(state.posts).toHaveLength(0);
   await field.press("Enter");
   await expect.poll(() => state.posts.map(p => p.queueMode)).toEqual(["steer"]);
-  await expect(followup).toBeChecked();
+  await expect(delivery).toHaveValue("followup");
   await field.fill("A separate question");
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await expect.poll(() => state.posts.map(p => p.queueMode)).toEqual(["steer", "followup"]);
-  await steer.check();
+  await delivery.selectOption("steer");
   await field.fill("Keep this draft");
   state.active = null;
   await refresh(page);
-  await expect(steer).toHaveCount(0);
+  await expect(delivery).toHaveCount(0);
   await expect(field).toHaveValue("Keep this draft");
   state.active = "another";
   await refresh(page);
-  await expect(followup).toBeChecked();
+  await expect(delivery).toHaveValue("followup");
   expect(state.posts).toHaveLength(2);
 });
 
@@ -117,12 +118,12 @@ test("a stale queue action never turns into a stop or a second send", async ({ p
   await page.getByRole("button", { name: "Remove from queue" }).click();
   await expect(page.getByText("This message is no longer waiting.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop reply" })).toBeVisible();
-  await page.getByRole("radio", { name: "Steer" }).check();
+  await page.getByLabel("Send next message as").selectOption("steer");
   state.active = "later";
   state.items = [];
   await refresh(page);
   await expect(page.getByText(/Pending inputs/)).toHaveCount(0);
-  await expect(page.getByRole("radio", { name: "Follow-up" })).toBeChecked();
+  await expect(page.getByLabel("Send next message as")).toHaveValue("followup");
   expect(state.patches).toEqual([{ action: "remove", runId: "later", sessionId: "fixture" }]);
   expect(state.posts).toHaveLength(0);
 });
@@ -133,7 +134,7 @@ test("parallel work, a queued message and the active reply stay distinct during 
     active: true, partial: false, items: [{ id: "a", label: "Review", agent: "Research", state: "running" }]
   });
   const work = page.getByRole("region", { name: "Delegated work" });
-  await page.getByRole("radio", { name: "Steer" }).check();
+  await page.getByLabel("Send next message as").selectOption("steer");
   await page.getByPlaceholder(/^Message /).fill("One more detail");
   await expect(work).toHaveCount(1);
   const timeline = page.getByRole("region", { name: "Conversation messages" });

@@ -43,7 +43,10 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
   const { ref: chatPanelRef, full: chatFull, control: chatControl } = useChatView<HTMLElement>(employee?.id ?? null, "(max-width: 767px)");
   const [checkedEmployee, setCheckedEmployee] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const missingRoster = requested && rootSnapshot.agents.length === 0 ? requested : null;
+  // During startup the inventory may contain only the default agent.
+  // A workspace filter should not trigger a runtime refresh.
+  const missingRoster = requested && !employee && !rootSnapshot.agents.some(agent => agent.id === requested)
+    ? requested : null;
   const checkingRoster = missingRoster !== null && checkedEmployee !== missingRoster;
 
   useEffect(() => {
@@ -112,7 +115,7 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
         </ul>
         {missingRoster ? (
           <div className="space-y-2 px-4 pb-5 text-sm text-muted-foreground">
-            <p role="status">{checkingRoster ? "Loading employees from OpenClaw…" : "The employee list is unavailable."}</p>
+            <p role="status">{checkingRoster ? "Loading employees from OpenClaw…" : "This employee is missing from the latest list."}</p>
             {!checkingRoster && <Button size="sm" variant="secondary" onClick={() => {
               setRetryCount(count => count + 1);
               setCheckedEmployee(null);
@@ -127,28 +130,23 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
       <section ref={chatPanelRef} data-chat-full={chatFull || undefined} aria-label={conversationTitle} className={cn("flex min-h-0 min-w-0 flex-col bg-background", !employee && "hidden md:flex")}>
         {employee ? (
           <>
-            <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-3 sm:px-5">
-              <Button variant="ghost" size="icon" aria-label="Back to employees" className="size-11 md:hidden" onClick={() => selectEmployee(null)}><ArrowLeft className="size-4" /></Button>
-              <EmployeeAvatar agent={employee} name={conversationTitle} className="size-9 rounded-lg" />
-              <div className="min-w-0 flex-1">
-                <h2 ref={heading} tabIndex={-1} className="truncate text-base font-semibold outline-none">{conversationTitle}</h2>
-                <Link href={`/agents/${encodeURIComponent(employee.id)}`} className="text-xs font-medium text-muted-foreground hover:underline">{employee.workerProfile?.employment.role || "Employee"} · Profile</Link>
-              </div>
-              <div className="ml-auto hidden shrink-0 items-center gap-3 text-xs text-muted-foreground sm:flex">
-                <Link href={`/agents/${encodeURIComponent(employee.id)}?tab=knowledge`} className="hover:underline">Knowledge</Link>
-                <Link href={`/agents/${encodeURIComponent(employee.id)}?tab=capabilities`} className="hover:underline">Abilities</Link>
-              </div>
-              {chatControl}
-            </header>
-            {latestResult?.dispatchId ? (
-              <Link href={`/missions/${encodeURIComponent(latestResult.dispatchId)}#deliverable`}
-                className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-xs font-medium text-primary hover:bg-accent sm:px-5">
-                <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">Latest task result · {latestResult.title}</span>
-              </Link>
-            ) : null}
             <div className="min-h-0 flex-1">
               <AgentChatDrawer agent={employee} key={employee.id} snapshot={rootSnapshot} isVisible surface="transparent" draftWorkspaceId={employee.workspaceId}
+                headingRef={heading}
+                navigation={{
+                  controls: chatControl,
+                  back: <Button variant="ghost" size="icon" aria-label="Back to employees" className="md:hidden" onClick={() => selectEmployee(null)}><ArrowLeft /></Button>,
+                  actions: <>
+                    <Link href={`/agents/${encodeURIComponent(employee.id)}`}>{employee.workerProfile?.employment.role || "Employee"} · Profile</Link>
+                    <Link href={`/agents/${encodeURIComponent(employee.id)}?tab=knowledge`}>Knowledge</Link>
+                    <Link href={`/agents/${encodeURIComponent(employee.id)}?tab=capabilities`}>Abilities</Link>
+                    {latestResult?.dispatchId && (
+                      <Link href={`/missions/${encodeURIComponent(latestResult.dispatchId)}#deliverable`}>
+                        <FileText className="size-4 shrink-0" /><span className="truncate">Latest task result · {latestResult.title}</span>
+                      </Link>
+                    )}
+                  </>
+                }}
                 onRefresh={refresh} onSnapshotChange={setSnapshot} onConnectModelProvider={(provider) => router.push(modelsHref(provider, employee.id))} />
             </div>
           </>
@@ -157,7 +155,8 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
             <span className="mx-auto grid size-12 place-items-center rounded-xl border border-border bg-card text-muted-foreground"><MessageCircle className="size-5" /></span>
             <h2 className="mt-4 text-lg font-semibold">{checkingRoster ? "Loading conversation…" : requested ? "Employee unavailable" : "Open a conversation"}</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              {missingRoster ? "Waiting for the employee list from OpenClaw." :
+              {checkingRoster ? "Waiting for the employee list from OpenClaw." :
+                missingRoster ? "Check the employee list or retry loading it." :
                 requested && activeWorkspaceId ? "Switch to All workspaces or choose an employee in this workspace." : "Choose an employee to see their conversations and send a message."}
             </p>
           </div>

@@ -27,7 +27,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import type { ManagerSetupRequest } from "@/components/mission-control/workspace-manager-actions";
 import { AgentChatDrawer } from "@/components/mission-control/agent-chat-drawer";
-import { resolveAgentStatusDotTone } from "@/components/mission-control/node-visual-tones";
+import { ChatOption } from "./agent-chat-header";
 import {
   resolveInspectorSummaryAction,
   resolveInspectorSurfaceTone
@@ -357,78 +357,37 @@ function InspectorPanelContent({
               isChatView ? "overflow-hidden" : "overflow-y-auto"
             )}
           >
-            <div
-              className={cn(
-                "shrink-0 px-3",
-                isChatView
-                  ? "pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] lg:pb-1 lg:pt-2"
-                  : "pb-2 pt-3"
-              )}
-            >
+            {!isChatView && <div className="shrink-0 px-3 pb-2 pt-3">
               <div className="flex items-start justify-between gap-3">
-                {isChatView ? (
-                  <button
-                    type="button"
-                    aria-label="Back from agent chat"
-                    onClick={onBackFromChat ?? (() => onActiveTabChange("overview"))}
-                    className={cn(
-                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors lg:hidden",
-                      surfaceTone.subtleButton
-                    )}
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                  </button>
-                ) : null}
                 <div className="min-w-0 flex-1">
-                  {!isChatView ? (
-                    <p className={cn("text-[9px] font-semibold uppercase tracking-[0.24em]", surfaceTone.eyebrow)}>{selectedDetail}</p>
-                  ) : null}
-                  <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", !isChatView && "mt-1")}>
+                  <p className={cn("text-[9px] font-semibold uppercase tracking-[0.24em]", surfaceTone.eyebrow)}>{selectedDetail}</p>
+                  <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
                     <h2 className={cn("min-w-0 max-w-full truncate font-display text-[1.08rem] leading-[1.15]", surfaceTone.title)}>
                       {selectedLabel}
                     </h2>
-                    {isChatView ? (
-                      <span
-                        aria-label={selectedAgent?.status ?? "unknown"}
-                        title={selectedAgent?.status ?? "unknown"}
-                        className={cn(
-                          "h-2 w-2 shrink-0 rounded-full",
-                          selectedAgent ? resolveAgentStatusDotTone(selectedAgent.status) : "bg-slate-500"
-                        )}
-                      />
-                    ) : (
-                      <Badge
-                        variant="muted"
-                        className={cn("h-5 shrink-0 rounded-full px-2 py-0 text-[8px] leading-none tracking-[0.14em]", surfaceTone.fact, surfaceTone.title)}
-                      >
-                        {selectedDetail}
-                      </Badge>
-                    )}
+                    <Badge
+                      variant="muted"
+                      className={cn("h-5 shrink-0 rounded-full px-2 py-0 text-[8px] leading-none tracking-[0.14em]", surfaceTone.fact, surfaceTone.title)}
+                    >
+                      {selectedDetail}
+                    </Badge>
                   </div>
-                  {!isChatView ? (
-                    <p className={cn("mt-1 line-clamp-1 text-[11px] leading-4", surfaceTone.mutedText)}>
-                      {selectedTask
+                  <p className={cn("mt-1 line-clamp-1 text-[11px] leading-4", surfaceTone.mutedText)}>
+                    {selectedTask
                       ? `${selectedTask.runtimeCount} runs · ${selectedTask.liveRunCount} live · ${formatRelativeTime(selectedTask.updatedAt, relativeTimeReferenceMs)}`
                       : selectedRuntime
                         ? `Run ${shortId(selectedRuntime.runId || selectedRuntime.id, 10)} · ${selectedRuntime.status} · ${formatRelativeTime(selectedRuntime.updatedAt, relativeTimeReferenceMs)}`
                         : selectedAgent
                           ? `${selectedAgent.activeRuntimeIds.length} active runs`
-                        : selectedWorkspace
+                          : selectedWorkspace
                             ? `${selectedWorkspace.agentIds.length} agents attached`
                             : selectedModel
                               ? `${selectedModel.provider} model`
                               : "Live gateway context"}
-                    </p>
-                  ) : null}
-                  {isChatView && selectedAgent ? (
-                    <p className={cn("mt-1 truncate text-[11px] leading-4 lg:hidden", surfaceTone.mutedText)}>
-                      {selectedAgent.currentAction?.trim() || `${selectedAgent.status} · Ready to chat`}
-                    </p>
-                  ) : null}
+                  </p>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
-                  {isChatView && chatControls}
                   <div
                     aria-label="Inspector scope"
                     className="hidden items-center gap-1 lg:flex"
@@ -446,8 +405,7 @@ function InspectorPanelContent({
                       />
                     ))}
                   </div>
-                  {!isChatView ? (
-                    <button
+                  <button
                     type="button"
                     aria-label="Open technical details"
                     onClick={() => {
@@ -457,15 +415,13 @@ function InspectorPanelContent({
                     className={cn("flex h-8 w-8 items-center justify-center rounded-[9px] border transition-colors", surfaceTone.subtleButton)}
                   >
                     <MoreHorizontal className="h-3.5 w-3.5" />
-                    </button>
-                  ) : null}
+                  </button>
                   <button
                     type="button"
                     aria-label="Close inspector"
                     onClick={onToggleCollapsed}
                     className={cn(
-                      "h-8 w-8 items-center justify-center rounded-[9px] border transition-colors",
-                      isChatView ? "hidden lg:flex" : "flex",
+                      "flex h-8 w-8 items-center justify-center rounded-[9px] border transition-colors",
                       surfaceTone.subtleButton
                     )}
                   >
@@ -478,7 +434,7 @@ function InspectorPanelContent({
                 aria-label="Inspector scope"
                 className={cn(
                   "mt-3 grid-cols-3 gap-1 rounded-[10px] border p-1 lg:hidden",
-                  isChatView ? "hidden" : "grid",
+                  "grid",
                   surfaceTone.tabTrack
                 )}
               >
@@ -508,7 +464,7 @@ function InspectorPanelContent({
               <div
                 className={cn(
                   "overflow-hidden rounded-[10px] border p-1",
-                  isChatView ? "mt-2 hidden lg:grid" : "mt-3 grid",
+                  "mt-3 grid",
                   surfaceTone.tabTrack
                 )}
                 style={{ gridTemplateColumns: `repeat(${visibleDetailTabs.length}, minmax(0, 1fr))` }}
@@ -523,7 +479,7 @@ function InspectorPanelContent({
                   />
                 ))}
               </div>
-            </div>
+            </div>}
 
             <div
               className={cn(
@@ -620,6 +576,21 @@ function InspectorPanelContent({
                         agent={selectedAgent}
                         snapshot={snapshot}
                         isVisible={isChatView}
+                        navigation={{
+                          back: <Button type="button" size="icon" variant="ghost" className="lg:hidden" aria-label="Back from agent chat"
+                            onClick={onBackFromChat ?? (() => onActiveTabChange("overview"))}><ArrowLeft aria-hidden /></Button>,
+                          controls: chatControls,
+                          close: <Button type="button" size="icon" variant="ghost" className="hidden lg:inline-flex" aria-label="Close inspector"
+                            onClick={onToggleCollapsed}><X aria-hidden /></Button>,
+                          actions: <>
+                            {visibleDetailTabs.filter(item => item.id !== "chat").map(item => (
+                              <ChatOption key={item.id} onClick={() => onActiveTabChange(item.id)}>{item.label}</ChatOption>
+                            ))}
+                            {scopeItems.filter(item => item.id !== activeScope).map(item => (
+                              <ChatOption key={item.id} onClick={() => handleScopeClick(item.id)}><item.icon className="size-4" />{item.label}</ChatOption>
+                            ))}
+                          </>
+                        }}
                         managerSetup={managerSetup}
                         setupResource={setupResource}
                         surface="transparent"

@@ -193,7 +193,8 @@ test("denied history hides active controls and cannot expose late stream output"
 
 test("choosing an employee switches the composer before the next keystroke", async ({ page }) => {
   await heldTurns(page);
-  const main = page.getByRole("button", { name: "Main Employee" });
+  await expect(page.getByPlaceholder("Message Key 2 Lead…")).toBeVisible();
+  const main = page.getByRole("button", { name: "Main Employee", exact: true });
   await expect(main).toBeVisible();
   const recipient = await main.evaluate(async button => {
     button.click();

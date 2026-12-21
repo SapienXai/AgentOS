@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { ArrowLeft, Bot } from "lucide-react";
+import { ArrowLeft, X } from "lucide-react";
 
+import type { ChatNavigation } from "./agent-chat-header";
 import { ChatFocusButton } from "@/components/mission-control/agent-chat-view";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { AgentRecord } from "@/lib/agentos/contracts";
@@ -20,7 +21,7 @@ export function AgentChatDialog({
   onOpenChange: (open: boolean) => void;
   agent: AgentRecord | null;
   statusLabel?: string;
-  children: ReactNode;
+  children: (navigation: ChatNavigation) => ReactNode;
 }) {
   const [viewportMetrics, setViewportMetrics] = useState<{ height: number | null; offsetTop: number }>({
     height: null,
@@ -105,8 +106,7 @@ export function AgentChatDialog({
       {agent ? (
         <DialogContent
           overlayClassName="agent-chat-overlay"
-          closeLabel={`Close chat with ${displayName}`}
-          closeClassName="hidden right-4 top-4 h-8 w-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:flex"
+          showCloseButton={false}
           style={dialogStyle}
           data-chat-full={focused || undefined}
           onEscapeKeyDown={event => {
@@ -121,47 +121,40 @@ export function AgentChatDialog({
             isDragging && "agent-chat-sheet--dragging"
           )}
         >
-          <DialogHeader className="shrink-0 space-y-0 border-b border-border/70 px-4 pb-3 pt-2 md:px-6 md:pb-4 md:pt-4">
-            <div
-              aria-hidden="true"
-              className="agent-chat-sheet-handle mx-auto mb-3 flex h-2 w-12 cursor-grab touch-none items-center justify-center md:hidden"
-              onPointerDown={beginDrag}
-              onPointerMove={moveDrag}
-              onPointerUp={finishDrag}
-              onPointerCancel={cancelDrag}
-            >
-              <span className="h-1 w-9 rounded-full bg-muted-foreground/25" />
-            </div>
-            <div className="flex min-w-0 items-center gap-3">
-              <DialogClose
-                aria-label="Back to agent control center"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span className="sr-only">Back to agent control center</span>
-              </DialogClose>
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground">
-                {agent.identity.emoji ? (
-                  <span aria-hidden="true" className="text-lg">{agent.identity.emoji}</span>
-                ) : (
-                  <Bot className="h-4 w-4" aria-hidden="true" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <DialogTitle className="truncate font-display text-base font-semibold tracking-tight md:text-lg">
-                  {displayName}
-                </DialogTitle>
-                <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {statusLabel || agent.currentAction?.trim() || agent.status}
-                </DialogDescription>
-              </div>
-              <div className="mr-9 hidden md:block">
-                <ChatFocusButton buttonRef={focusButton} focused={focused}
-                  toggle={() => setFocusedId(focused ? null : agent.id)} />
-              </div>
-            </div>
+          <DialogHeader className="sr-only">
+            <DialogTitle>{displayName}</DialogTitle>
+            <DialogDescription>{statusLabel || agent.currentAction?.trim() || agent.status}</DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 flex-1">{children}</div>
+          <div
+            aria-hidden="true"
+            className="agent-chat-sheet-handle mx-auto flex h-4 shrink-0 w-12 cursor-grab touch-none items-center justify-center md:hidden"
+            onPointerDown={beginDrag}
+            onPointerMove={moveDrag}
+            onPointerUp={finishDrag}
+            onPointerCancel={cancelDrag}
+          >
+            <span className="h-1 w-9 rounded-full bg-muted-foreground/25" />
+          </div>
+          <div className="min-h-0 flex-1">
+            {children({
+              back: (
+                <DialogClose aria-label="Back to agent control center" className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-muted md:hidden">
+                  <ArrowLeft className="size-5" aria-hidden />
+                </DialogClose>
+              ),
+              controls: (
+                <div className="hidden md:block">
+                  <ChatFocusButton buttonRef={focusButton} focused={focused}
+                    toggle={() => setFocusedId(focused ? null : agent.id)} />
+                </div>
+              ),
+              close: (
+                <DialogClose aria-label={`Close chat with ${displayName}`} className="hidden size-10 place-items-center rounded-full hover:bg-muted md:grid">
+                  <X className="size-5" aria-hidden />
+                </DialogClose>
+              )
+            })}
+          </div>
         </DialogContent>
       ) : null}
     </Dialog>

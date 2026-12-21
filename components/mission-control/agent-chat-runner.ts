@@ -49,7 +49,10 @@ export type AgentChatRunSnapshot = {
   runs: ActiveAgentChatRun[];
 };
 
+export type ChatThinking = "off" | "minimal" | "low" | "medium" | "high";
+
 export type SendAgentChatMessageOptions = {
+  thinking?: ChatThinking;
   agentId: string;
   conversationId?: string;
   queueMode?: "followup" | "steer";
@@ -103,6 +106,7 @@ export function sendAgentChatMessage({
   agentId,
   conversationId,
   queueMode = "followup",
+  thinking,
   attachments,
   text,
   onRefresh,
@@ -156,6 +160,7 @@ export function sendAgentChatMessage({
   writeAgentChatMessages(chatKey, [...existingMessages, userMessage, assistantMessage].slice(-maxAgentChatMessages));
 
   const payload = {
+    thinking,
     conversationId,
     queueMode,
     attachments,
@@ -197,7 +202,7 @@ async function runAgentChatTurn({
     message: string;
     rawMessage: string;
     idempotencyKey: string;
-    thinking?: "off" | "minimal" | "low" | "medium" | "high";
+    thinking?: ChatThinking;
   };
   userMessageId: string;
   assistantMessageId: string;

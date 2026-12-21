@@ -32,6 +32,8 @@ test("focused chat keeps confirmation dialogs above the conversation and gives E
   const state = await chat(page);
   await control(page, "Focus chat").click();
   await page.getByLabel("Conversation", { exact: true }).selectOption("saved");
+  await expect(control(page, "Archive conversation")).toHaveCount(0);
+  await control(page, "Chat options").click();
   await control(page, "Archive conversation").click({ timeout: 4000 });
   const dialog = page.getByRole("dialog", { name: "Archive conversation?" });
   await expect(dialog).toBeVisible();
@@ -77,6 +79,7 @@ test("canvas compact, expanded and focus views keep one live chat, draft and pre
   await expect(control(page, "Focus chat")).toBeFocused();
   await control(page, "Compact chat").click();
   await expect.poll(width).toBe(380);
+  await expect(anchor).toBeInViewport();
   await expect(draft).toHaveValue("Keep this draft");
   expect(state.watches).toBe(1);
   expect(state.writes).toBe(0);
@@ -159,6 +162,7 @@ test("short keyboard viewport keeps a multiline draft and active run controls re
     const rect = await stop.boundingBox();
     return rect.y + rect.height;
   }).toBeLessThanOrEqual(310);
+  await expect(stop).toBeInViewport();
   await expect(timeline(page)).toBeInViewport();
   await expect(page.getByRole("region", { name: "Reply progress" })).toBeVisible();
 });

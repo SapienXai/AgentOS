@@ -1436,7 +1436,7 @@ test("inspector moves desktop scope controls into the header and keeps the rail 
   assert.match(source, /tooltipSide="bottom"[\s\S]*size="header"/);
   assert.match(source, /aria-label="Inspector scope"/);
   assert.match(source, /mt-3 grid-cols-3 gap-1 rounded-\[10px\] border p-1 lg:hidden/);
-  assert.match(source, /isChatView \? "hidden" : "grid"/);
+  assert.match(source, /!isChatView && <div className="shrink-0 px-3 pb-2 pt-3"/);
   assert.match(source, /aria-label=\{`Show \$\{item\.label\} inspector`\}/);
   assert.match(source, /style=\{isLight \? \{ backdropFilter: "none", WebkitBackdropFilter: "none" \} : undefined\}/);
   assert.match(source, /isLight \? "backdrop-blur-none" : "backdrop-blur-2xl"/);
@@ -1456,7 +1456,7 @@ test("agent chat keeps the send action in the composer bottom-right", () => {
 
   assert.match(
     source,
-    /mb-1 flex shrink-0 gap-1[\s\S]*type="submit"[\s\S]*aria-label="Send message"/
+    /chat-tools flex min-w-0 items-center[\s\S]*type="submit"[\s\S]*aria-label="Send message"/
   );
   assert.doesNotMatch(source, /AgentChatSoundSettings/);
 });
@@ -1498,7 +1498,7 @@ test("agent chat exposes real OpenClaw activity as a subdued live feed", () => {
   assert.match(pikoSource, /prefers-reduced-motion: reduce/);
   assert.match(drawerSource, /<PikoLoader inline open/);
   assert.match(drawerSource, /description=\{currentActivity\}/);
-  assert.match(drawerSource, /aria-label="Recent activity"/);
+  assert.match(drawerSource, /activity=\{previousActivity\}/);
   assert.match(drawerSource, /role="timer"/);
   assert.match(drawerSource, /previousActivity/);
   assert.match(routeSource, /onToolEnd: \(name, failed\)/);

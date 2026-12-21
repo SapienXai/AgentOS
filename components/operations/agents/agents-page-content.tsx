@@ -300,8 +300,9 @@ export function AgentsPageContent({
         onOpenChange={(open) => setChatAgentId(open ? chatAgentId : null)}
         agent={chatAgent}
       >
-        {chatAgent ? (
+        {navigation => chatAgent ? (
           <AgentChatDrawer
+            navigation={navigation}
             agent={chatAgent}
             snapshot={rootSnapshot}
             isVisible={Boolean(chatAgent)}

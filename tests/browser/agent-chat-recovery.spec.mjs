@@ -156,8 +156,10 @@ test("one pinned Piko shows active tool and elapsed time across reload, then ret
   const before = reads;
   await expect(panel.getByRole("timer")).not.toHaveText(time);
   expect(reads).toBeLessThanOrEqual(before + 1);
-  await panel.getByText("Recent activity").click();
-  await expect(panel.getByText("Web search completed")).toBeVisible();
+  const activity = page.getByRole("region", { name: "Recent activity" });
+  await expect(activity.getByText("Web search completed")).toBeVisible();
+  await activity.locator("summary").click();
+  await expect(activity.getByText("Web search completed")).not.toBeVisible();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
   await expect(panel.getByText("Using browser…")).toBeVisible();
