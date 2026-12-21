@@ -62,3 +62,22 @@ No historical compatibility path was retired during this blocked transition. The
 The previous exact 2026.12.6 Gateway established 76 native operations out of 88 checked, ten degraded and two unsupported, with no active CLI fallback. The 2026.11.5 and 2026.12.4 source fixtures both passed migration, backup verification and restore with the source runtime. Linux arm64 foreground update succeeded. The service-managed macOS transition and native Windows distribution acceptance remain outstanding. Existing exact runtime coverage does not establish a safe release or a live deployment.
 
 The mobile Canvas previously clipped the connection trigger when fitting a selected workspace with the 20-agent fixture. The mobile zoom range now lets the fit include the nodes, and fitting a compact manager workspace uses that workspace's existing framing. Touch opens Connect apps after fitting in emulated Chromium and WebKit with light and dark themes. The zoomed-out controls still scale with the canvas. This test does not cover a physical iPhone or every gesture.
+
+## Reproduce direct chat verification
+
+Use a clean, disposable checkout with the pinned workspace dependencies. Keep private environment files and operator state out of the checkout. Write the report outside the repository so that its provenance records the exact clean revision.
+
+```sh
+OPENCLAW_OFFICIAL_PRODUCTION_PACKAGE=packages/openclaw-agentos/node_modules/openclaw \
+OPENCLAW_OFFICIAL_PRODUCTION_OUTPUT="$(mktemp -d)/native-chat.json" \
+pnpm openclaw:official-production-cert
+```
+
+CI starts a loopback Gateway and uses the official AgentOS client with a deterministic local provider. The eight required checks cover a persisted turn, partial streaming, withdrawal of one queued message, cancellation of the active turn, steering, transcript injection, reconnect with an idempotent replay, and a delegated run. OpenClaw owns admission, ordering, execution, and history.
+
+Two additional checks can run in the same command by setting environment variables.
+
+- Set `AGENTOS_CHAT_BROWSER=1` after a production build with Playwright Chromium installed. The test starts a temporary Next server, checks unauthenticated access is rejected, sends two messages, reloads while the second is pending and checks both exchanges and the request counts. The provider is deterministic.
+- Set `AGENTOS_CHAT_OLLAMA_MODEL` to the exact name and tag of an installed local model on loopback port 11434. This checks real incremental output, saved model identity and cancellation during a second response. The test does not download a model.
+
+The browser and local inference checks have separate report entries. Their absence means those checks were not requested. This procedure does not establish live channel delivery, hosted model access or release readiness.
