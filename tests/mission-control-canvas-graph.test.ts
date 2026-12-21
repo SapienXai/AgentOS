@@ -252,6 +252,9 @@ test("canvas places agent-owned tasks when task workspace id is missing", () => 
   assert.ok(agentNode);
   assert.ok(taskNode);
   assert.ok(taskEdge);
+  assert.equal(taskNode.position.y, agentNode.position.y);
+  assert.ok(taskNode.position.x - agentNode.position.x >= 300 && taskNode.position.x - agentNode.position.x <= 420);
+  assert.equal(taskEdge.animated, false, "A run count alone cannot confirm native activity");
   assert.equal(taskNode.data.agentThemeRgb, taskEdge.data?.agentThemeRgb);
   assert.match(taskNode.data.agentThemeRgb ?? "", /^\d{1,3},\s*\d{1,3},\s*\d{1,3}$/);
   assert.ok(surfaceTetherEdge);

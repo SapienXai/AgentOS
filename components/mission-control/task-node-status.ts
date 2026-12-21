@@ -230,3 +230,8 @@ function readTaskTurnCount(task: WorkItemRecord) {
 function isLowSignalTaskResultCopy(value: string) {
   return /^(agent|chat|session\.message|sessions\.changed)$/i.test(value.trim());
 }
+
+export function isLiveTask(task: WorkItemRecord) {
+  return task.status === "running" && task.metadata.nativeSessionActive === true &&
+    task.metadata.operationStatus !== "paused" && task.metadata.operationStatus !== "scheduled";
+}

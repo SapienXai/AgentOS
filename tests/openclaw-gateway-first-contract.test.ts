@@ -1677,3 +1677,30 @@ test("a scoped cooldown lets OpenClaw decide fallback once without bypassing har
   }
   assert.equal(turns, 1);
 });
+
+test("a card follow-up is bound to the displayed task session even when the Gateway has a newer session", async () => {
+  const detail = createRunningTaskDetail();
+  const key = "agent:agent-1:explicit:session-1";
+  const calls: unknown[] = [];
+  const send = (expectedSessionId?: string) => controlRunningTaskSession("task-1", {
+    action: "message", message: "Check the totals", expectedSessionId, idempotencyKey: "instruction-1"
+  }, {
+    getTaskDetail: async () => detail,
+    invalidateMissionControlSnapshotCache() {},
+    adapter: {
+      async listSessions() { return { sessions: [{ key, sessionId: "session-1" }] }; },
+      async injectChat() { throw new Error("unexpected injection"); },
+      async steerSession(input) {
+        calls.push(input);
+        return { ok: true, runId: "reply-1", queued: true };
+      }
+    }
+  });
+  await assert.rejects(send(), /session changed/i);
+  await assert.rejects(send("previous-session"), /session changed/i);
+  assert.equal(calls.length, 0);
+  const accepted = await send("session-1");
+  assert.equal(accepted.result.runId, "reply-1");
+  assert.deepEqual(calls, [{ key, sessionId: "session-1", agentId: "agent-1", message: "Check the totals",
+    idempotencyKey: "instruction-1", queueMode: "followup" }]);
+});

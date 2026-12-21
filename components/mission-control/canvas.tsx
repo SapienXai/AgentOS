@@ -13,9 +13,9 @@ import "@xyflow/react/dist/style.css";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarClock, Maximize2, Minus, Plus } from "lucide-react";
+import { CalendarClock, LayoutGrid, Maximize2, Minus, Plus, Undo2 } from "lucide-react";
 import { MissionControlDialogShell } from "@/components/mission-control/mission-control-dialog-shell";
-import { readBackgroundActivityVisibility, writeBackgroundActivityVisibility } from "@/components/mission-control/canvas.persistence";
+import { readBackgroundActivityVisibility, withoutVisiblePositions, writeBackgroundActivityVisibility } from "@/components/mission-control/canvas.persistence";
 
 import {
   arePersistedNodePositionsEqual,
@@ -64,7 +64,8 @@ import type { SecureBrowserAccountView } from "@/components/operations/accounts/
 import type { AutomationCard } from "@/lib/agentos/operations/types";
 import { cn } from "@/lib/utils";
 import { isWorkspaceManager } from "@/lib/openclaw/domains/workspace-manager";
-import { layoutAttachedAutomations } from "@/components/mission-control/canvas.layout";
+import { TaskActivityContext, useCanvasActivity } from "./canvas.activity";
+import { layoutCanvasAttachments } from "@/components/mission-control/canvas.layout";
 
 const CanvasAutomationDetails = dynamic(() => import("@/components/operations/operations/operations-jobs-page-content")
   .then((module) => module.OperationsJobsPageContent), {
@@ -256,6 +257,7 @@ export function MissionCanvas({
   const [justCreatedTaskIds, setJustCreatedTaskIds] = useState<string[]>([]);
   const [elevatedAgentMenuId, setElevatedAgentMenuId] = useState<string | null>(null);
   const [focusTaskAnchor, setFocusTaskAnchor] = useState<FocusTaskAnchor | null>(null);
+  const [arrangement, setArrangement] = useState<{ scope: string; before: PersistedNodePositionMap } | null>(null);
   const [canvasZoom, setCanvasZoom] = useState(0.9);
   const [workspaceTaskCardFilters, setWorkspaceTaskCardFilters] = useState<Record<string, WorkspaceTaskCardFilter>>({});
   const [backgroundActivityVisibility, setBackgroundActivityVisibility] = useState<Record<string, boolean>>({});
@@ -338,7 +340,7 @@ export function MissionCanvas({
     setOpenWorkspaceMenu(menu);
   }, []);
 
-  const initialGraph = buildCanvasGraph(
+  const currentGraph = useCallback((positions: PersistedNodePositionMap) => buildCanvasGraph(
     snapshot,
     accountTargets,
     accountAccessRules,
@@ -379,7 +381,7 @@ export function MissionCanvas({
     onReviewTask,
     pendingCreatedAgents ?? [],
     agentCreationWarnings ?? {},
-    emptyPersistedNodePositions,
+    positions,
     surfaceTheme,
     workspaceTaskCardFilters,
     handleWorkspaceTaskCardFilterChange,
@@ -396,92 +398,7 @@ export function MissionCanvas({
     chromeStatus,
     openAutomation,
     tablet
-  );
-  const [nodes, setNodes] = useNodesState<CanvasNode>(initialGraph.nodes);
-  const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
-    setNodes((current) => layoutAttachedAutomations(applyNodeChanges(changes, current)));
-  }, [setNodes]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
-
-  useEffect(() => {
-    persistedNodePositionsRef.current = readPersistedNodePositions(canvasScopeKey);
-    hasHydratedPersistedNodePositionsRef.current = true;
-    skipNextPersistRef.current = true;
-  }, [canvasScopeKey]);
-
-  useEffect(() => {
-    const nextGraph = buildCanvasGraph(
-      snapshot,
-      accountTargets,
-      accountAccessRules,
-      relativeTimeReferenceMs,
-      activeWorkspaceId,
-      focusedAgentId,
-      recentCreatedAgentId,
-      selectedNodeId,
-      activeChatAgentId,
-      composerTargetAgentId,
-      isComposerActive,
-      justCreatedTaskIds,
-      hiddenRuntimeIds,
-      hiddenTaskKeys,
-      lockedTaskKeys,
-      onToggleWorkspaceTaskCards,
-      onMessageAgent,
-      onCreateTaskAgent,
-      onEditAgent,
-      onDeleteAgent,
-      onFocusAgent,
-      onConfigureAgentModel,
-      onConfigureAgentCapabilities,
-      onOpenAgentContextEngine,
-      onRefresh,
-      handleAgentConnectionMenuOpenChange,
-      onInspectAgentDetail,
-      onOpenWorkspaceChannels,
-      onOpenAccounts,
-      onOpenWorkspaceContextEngine,
-      onReplyTask,
-      onCopyTaskPrompt,
-      onHideTask,
-      onToggleTaskLock,
-      onAbortTask,
-      onInspectTask,
-      onActiveTaskCardChange,
-      onReviewTask,
-      pendingCreatedAgents ?? [],
-      agentCreationWarnings ?? {},
-      persistedNodePositionsRef.current,
-      surfaceTheme,
-      workspaceTaskCardFilters,
-      handleWorkspaceTaskCardFilterChange,
-      onCreateWorkspaceAgent,
-      onAddWorkspaceModel,
-      onSelectNode,
-      openWorkspaceMenu,
-      handleWorkspaceMenuChange,
-      backgroundActivityVisibility,
-      handleBackgroundActivityChange,
-      onManagerSetup,
-      compactManagerCanvas,
-      secureBrowserAccounts,
-      chromeStatus,
-      openAutomation,
-      tablet
-    );
-    const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
-    lastCanvasScopeKeyRef.current = canvasScopeKey;
-
-    setNodes((previousNodes) => {
-      if (scopeChanged || (!shouldMergePositionsRef.current && hasHydratedPersistedNodePositionsRef.current)) {
-        shouldMergePositionsRef.current = true;
-        return nextGraph.nodes;
-      }
-
-      return layoutAttachedAutomations(mergeNodePositions(previousNodes, nextGraph.nodes));
-    });
-    setEdges(nextGraph.edges);
-  }, [
+  ), [
     snapshot,
     accountTargets,
     accountAccessRules,
@@ -537,11 +454,36 @@ export function MissionCanvas({
     relativeTimeReferenceMs,
     onManagerSetup,
     compactManagerCanvas,
-    tablet,
-    canvasScopeKey,
-    setEdges,
-    setNodes
+    tablet
   ]);
+  const [initialGraph] = useState(() => currentGraph(emptyPersistedNodePositions));
+  const [nodes, setNodes] = useNodesState<CanvasNode>(initialGraph.nodes);
+  const onNodesChange: OnNodesChange<CanvasNode> = useCallback((changes) => {
+    setNodes((current) => layoutCanvasAttachments(applyNodeChanges(changes, current)));
+  }, [setNodes]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
+
+  useEffect(() => {
+    persistedNodePositionsRef.current = readPersistedNodePositions(canvasScopeKey);
+    hasHydratedPersistedNodePositionsRef.current = true;
+    skipNextPersistRef.current = true;
+  }, [canvasScopeKey]);
+
+  useEffect(() => {
+    const nextGraph = currentGraph(persistedNodePositionsRef.current);
+    const scopeChanged = lastCanvasScopeKeyRef.current !== canvasScopeKey;
+    lastCanvasScopeKeyRef.current = canvasScopeKey;
+
+    setNodes((previousNodes) => {
+      if (scopeChanged || (!shouldMergePositionsRef.current && hasHydratedPersistedNodePositionsRef.current)) {
+        shouldMergePositionsRef.current = true;
+        return nextGraph.nodes;
+      }
+
+      return layoutCanvasAttachments(mergeNodePositions(previousNodes, nextGraph.nodes));
+    });
+    setEdges(nextGraph.edges);
+  }, [currentGraph, canvasScopeKey, setEdges, setNodes]);
 
   useEffect(() => {
     setNodes((previousNodes) =>
@@ -829,22 +771,20 @@ export function MissionCanvas({
       focusTaskAnchor.agentId !== null
         ? nodes.find((node) => node.type === "agent" && node.id === focusTaskAnchor.agentId)
         : null;
-    const targetCenterX = targetNode.position.x + (targetNode.width ?? 272) / 2;
-    const targetCenterY = targetNode.position.y + (targetNode.height ?? 204) / 2;
-    const centerX =
-      agentNode && agentNode.type === "agent"
-        ? (targetCenterX + agentNode.position.x + (agentNode.width ?? 272) / 2) / 2
-        : targetCenterX;
-    const centerY =
-      agentNode && agentNode.type === "agent"
-        ? (targetCenterY + agentNode.position.y + (agentNode.height ?? 220) / 2) / 2
-        : targetCenterY;
-
+    const width = containerRef.current?.clientWidth ?? 0;
+    const taskWidth = targetNode.measured?.width ?? Math.min(400, window.innerWidth - 40);
+    const left = agentNode ? Math.min(agentNode.position.x, targetNode.position.x) : targetNode.position.x;
+    const right = Math.max(targetNode.position.x + taskWidth, agentNode ? agentNode.position.x + 272 : 0);
+    const showPair = width >= 760 && right - left <= (width - 64) / .8;
+    const centerX = showPair ? (left + right) / 2 : targetNode.position.x + taskWidth / 2;
+    const centerY = targetNode.position.y + (targetNode.measured?.height ?? 144) / 2;
+    const preferredZoom = Math.max(reactFlowRef.current.getZoom(), 0.88);
+    const fitZoom = (width - 32) / (showPair ? right - left : taskWidth);
     reactFlowRef.current.setCenter(
       centerX,
       centerY,
       {
-        zoom: Math.max(reactFlowRef.current.getZoom(), 0.88),
+        zoom: width ? Math.min(fitZoom, preferredZoom) : preferredZoom,
         duration: canvasDuration()
       }
     );
@@ -943,60 +883,79 @@ export function MissionCanvas({
     });
   }
 
+  const activity = useCanvasActivity(nodes, edges);
+  const undo = arrangement?.scope === canvasScopeKey ? arrangement.before : null;
+  function arrangeCards() {
+    const before = { ...persistedNodePositionsRef.current, ...extractPersistedNodePositions(nodes) };
+    const next = undo ? { ...before, ...undo } : withoutVisiblePositions(nodes, before);
+    const graph = currentGraph(next);
+    setNodes(graph.nodes);
+    setEdges(graph.edges);
+    persistedNodePositionsRef.current = next;
+    writeToLocalStorage(getNodePositionsStorageKey(canvasScopeKey), JSON.stringify(next));
+    setArrangement(undo ? null : {
+      scope: canvasScopeKey,
+      before: Object.fromEntries(Object.entries(before).filter(([key]) => !(key in next)))
+    });
+    requestAnimationFrame(() => requestAnimationFrame(fitCanvasToView));
+  }
+
   const zoomPercent = Math.round(canvasZoom * 100);
 
   return (
     <div ref={containerRef} className={cn("relative h-full w-full", className)}>
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onInit={(instance) => {
-          reactFlowRef.current = instance;
-          setCanvasZoom(instance.getZoom());
-          setCanvasInitialized(true);
-        }}
-        onMove={(_, viewport) => setCanvasZoom(viewport.zoom)}
-        onPointerDownCapture={(event) => {
-          if (!(event.target instanceof Element)) {
-            return;
-          }
+      <TaskActivityContext.Provider value={activity.report}>
+        <ReactFlow
+          nodes={activity.nodes}
+          edges={activity.edges}
+          nodeTypes={nodeTypes}
+          onInit={(instance) => {
+            reactFlowRef.current = instance;
+            setCanvasZoom(instance.getZoom());
+            setCanvasInitialized(true);
+          }}
+          onMove={(_, viewport) => setCanvasZoom(viewport.zoom)}
+          onPointerDownCapture={(event) => {
+            if (!(event.target instanceof Element)) {
+              return;
+            }
 
-          if (event.target.closest(".react-flow__node")) {
-            onCanvasNodePointerDownCapture?.();
-          }
-        }}
-        elevateNodesOnSelect={false}
-        autoPanOnNodeDrag={false}
-        nodeDragThreshold={5}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeClick={(_, node) => {
-          if (node.type === "surface-module" || node.type === "manager-action" || node.type === "automation") {
-            return;
-          }
+            if (event.target.closest(".react-flow__node")) {
+              onCanvasNodePointerDownCapture?.();
+            }
+          }}
+          elevateNodesOnSelect={false}
+          autoPanOnNodeDrag={false}
+          nodeDragThreshold={5}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onNodeClick={(_, node) => {
+            if (node.type === "surface-module" || node.type === "manager-action" || node.type === "automation") {
+              return;
+            }
 
-          onSelectNode(node.id);
-        }}
-        minZoom={canvasMinZoom}
-        maxZoom={1.2}
-        defaultEdgeOptions={{
-          type: "simplebezier",
-          markerEnd: {
-            type: MarkerType.ArrowClosed,
-            width: 16,
-            height: 16,
-            color: "var(--mission-edge-arrow)"
-          },
-          style: {
-            strokeWidth: 2.25
-          }
-        }}
-        edgeTypes={edgeTypes}
-        defaultMarkerColor="var(--mission-edge-arrow)"
-        proOptions={{ hideAttribution: true }}
-        className="h-full w-full rounded-[inherit]"
-      />
+            onSelectNode(node.id);
+          }}
+          minZoom={canvasMinZoom}
+          maxZoom={1.2}
+          defaultEdgeOptions={{
+            type: "simplebezier",
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              width: 16,
+              height: 16,
+              color: "var(--mission-edge-arrow)"
+            },
+            style: {
+              strokeWidth: 2.25
+            }
+          }}
+          edgeTypes={edgeTypes}
+          defaultMarkerColor="var(--mission-edge-arrow)"
+          proOptions={{ hideAttribution: true }}
+          className="h-full w-full rounded-[inherit]"
+        />
+      </TaskActivityContext.Provider>
       {openedAutomation ? <MissionControlDialogShell open title={<span className="line-clamp-2 [overflow-wrap:anywhere]" title={openedAutomation.name}>{openedAutomation.name}</span>} icon={CalendarClock}
         description={snapshot.agents.find((agent) => agent.id === openedAutomation.agentId)?.name ?? "OpenClaw automation"}
         surfaceTheme={surfaceTheme} variant="quiet" contentClassName="sm:h-auto sm:max-h-[min(90dvh,820px)] sm:max-w-[640px]"
@@ -1078,6 +1037,12 @@ export function MissionCanvas({
           )}
         >
           <Plus className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={arrangeCards}
+          aria-label={undo ? "Undo arrangement" : "Arrange cards"}
+          title={undo ? "Undo arrangement" : "Arrange tasks beside their agents"}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-muted focus-visible:outline-2">
+          {undo ? <Undo2 className="size-4" /> : <LayoutGrid className="size-4" />}
         </button>
       </div>
     </div>

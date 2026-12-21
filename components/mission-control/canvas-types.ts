@@ -74,6 +74,7 @@ export type AgentAccountBadge = {
 
 export type AgentNodeData = Record<string, unknown> & {
   defaultPosition?: { x: number; y: number };
+  employeeRowPosition?: PersistedNodePosition;
   agent: AgentRecord;
   surfaceTheme?: "light" | "dark";
   modelLabel: string;

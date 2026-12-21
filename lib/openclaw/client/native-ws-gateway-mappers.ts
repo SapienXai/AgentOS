@@ -185,6 +185,7 @@ export function buildSessionSteerParams(input: OpenClawSessionSteerInput) {
     sessionKey,
     agentId: input.agentId?.trim() || undefined,
     sessionId: input.sessionId?.trim() || undefined,
+    ...(input.queueMode === "followup" && input.sessionId?.trim() ? { expectedSessionId: input.sessionId.trim() } : {}),
     message: input.message,
     queueMode: input.queueMode ?? ("steer" as const),
     idempotencyKey: input.idempotencyKey?.trim() || createRequestId()

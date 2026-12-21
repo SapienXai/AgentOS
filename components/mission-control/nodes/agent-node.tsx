@@ -1,5 +1,6 @@
 "use client";
 
+import { CardActivityTrace } from "./card-activity-trace";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Handle, Position, type Node as FlowNode, type NodeProps } from "@xyflow/react";
@@ -578,7 +579,7 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
   const remainingSkills = Math.max(effectiveSkills.length - visibleSkills.length, 0);
   const remainingDeclaredTools = Math.max(effectiveTools.length - visibleDeclaredTools.length, 0);
   const remainingObservedTools = Math.max(observedToolCount - visibleObservedTools.length, 0);
-  const showLiveTaskChip = activeTaskCount > 0 && !data.taskFocused;
+
 
   useEffect(() => {
     if (!menuOpen) {
@@ -869,56 +870,10 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
         ) : null}
       </div>
 
-      {isAttentionActive ? (
+      {activeTaskCount > 0 ? (
         <>
           <div aria-hidden="true" className="agent-node__composer-glow pointer-events-none absolute inset-[-3px] z-0 rounded-[15px]" />
-          <svg
-            aria-hidden="true"
-            className="agent-node__composer-svg pointer-events-none absolute inset-[-3px] z-20 h-[calc(100%+6px)] w-[calc(100%+6px)] overflow-visible rounded-[15px]"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-          >
-            <rect
-              x="1"
-              y="1"
-              width="98"
-              height="98"
-              rx="4.4"
-              ry="4.4"
-              pathLength={100}
-              className="agent-node__composer-rail"
-            />
-            <rect
-              x="1"
-              y="1"
-              width="98"
-              height="98"
-              rx="4.4"
-              ry="4.4"
-              pathLength={100}
-              className="agent-node__composer-trace agent-node__composer-trace--glow"
-            />
-            <rect
-              x="1"
-              y="1"
-              width="98"
-              height="98"
-              rx="4.4"
-              ry="4.4"
-              pathLength={100}
-              className="agent-node__composer-trace agent-node__composer-trace--tail"
-            />
-            <rect
-              x="1"
-              y="1"
-              width="98"
-              height="98"
-              rx="4.4"
-              ry="4.4"
-              pathLength={100}
-              className="agent-node__composer-trace agent-node__composer-trace--core"
-            />
-          </svg>
+          <CardActivityTrace />
         </>
       ) : null}
 
@@ -1295,27 +1250,22 @@ export function AgentNode({ data, selected }: NodeProps<AgentFlowNode>) {
 
           <div className="px-3.5 pt-3.5 pb-3.5">
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <Badge
-                variant={isPendingCreation ? "default" : statusBadgeVariant}
-                data-agent-status={statusLabel.toLowerCase()}
-                className={cn(agentHeaderChipClassName, "agent-node__light-status-badge")}
-              >
-                {statusLabel}
-              </Badge>
-              {data.taskFocused && activeTaskCount > 0 ? (
-                <Badge variant="default" data-agent-status="working" title={data.activeTaskTitle} className={cn(agentHeaderChipClassName, "agent-node__light-status-badge")}>
-                  Active task
+              {activeTaskCount > 0 ? (
+                <Badge variant="success" data-agent-status="live" title={data.activeTaskTitle}
+                  className={cn(agentHeaderChipClassName, "agent-node__light-status-badge")}>
+                  <span aria-hidden="true" className="mr-1 size-1.5 rounded-full bg-current motion-safe:animate-pulse" />
+                  {activeTaskCount} running
                 </Badge>
-              ) : null}
+              ) : (
+                <Badge variant={isPendingCreation ? "default" : statusBadgeVariant} data-agent-status={statusLabel.toLowerCase()}
+                  className={cn(agentHeaderChipClassName, "agent-node__light-status-badge")}>
+                  {statusLabel}
+                </Badge>
+              )}
               {backgroundAttentionCount > 0 ? (
                 <button type="button" data-agent-status="warning" className="agent-node__light-status-badge nodrag nopan rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-1 text-[9px] text-amber-700 dark:text-amber-200"
                   aria-label={`Review ${backgroundAttentionCount} background activity item(s) for ${agentLabel}`}
                   onClick={(event) => { event.stopPropagation(); setBackgroundActivityOpen(true); }}>Needs attention · {backgroundAttentionCount}</button>
-              ) : null}
-              {showLiveTaskChip ? (
-                <Badge variant="success" data-agent-status="live" title={data.activeTaskTitle} className={cn(agentHeaderChipClassName, "agent-node__light-status-badge")}>
-                  {activeTaskCount} live task{activeTaskCount === 1 ? "" : "s"}
-                </Badge>
               ) : null}
               {isCreationPulse ? (
                 <Badge variant="success" data-agent-status="live" className={cn(agentHeaderChipClassName, "agent-node__light-status-badge")}>

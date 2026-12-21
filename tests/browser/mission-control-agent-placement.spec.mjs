@@ -231,3 +231,107 @@ for (const width of [320, 1440]) {
     await expect(opener).toBeFocused();
   });
 }
+
+for (const mobile of [false, true]) {
+  test(`task chat follows the owner and sends to its dedicated session on ${mobile ? "mobile" : "desktop"}`, async ({ page }) => {
+    await page.setViewportSize(mobile ? { width: 390, height: 760 } : { width: 1440, height: 920 });
+    await page.emulateMedia({ colorScheme: mobile ? "dark" : "light", reducedMotion: mobile ? "reduce" : "no-preference" });
+    const fixture = new AgentPlacementFixture();
+    const original = fixture.snapshot.bind(fixture);
+    const task = {
+      id: "task-brief", key: "task-brief", title: "Review the launch brief", mission: "Review the launch brief", subtitle: "",
+      status: "running", workspaceId: original().workspaces[0].id, primaryAgentId: managerId, primaryAgentName: "Workspace Manager",
+      updatedAt: Date.now(), runtimeIds: [], agentIds: [managerId], sessionIds: ["brief-session"], runIds: ["brief-run"],
+      runtimeCount: 1, updateCount: 0, liveRunCount: 0, warningCount: 0, artifactCount: 0,
+      metadata: { nativeSessionActive: true, sessionKey: `agent:${managerId}:explicit:brief-session`, resultPreview: "Checking the release notes" }
+    };
+    if (!mobile) {
+      fixture.hasSpecialist = true;
+      await page.addInitScript(({ key, employee }) => {
+        localStorage.setItem(key, JSON.stringify({ [employee]: { x: 948, y: 311 } }));
+      }, { key: `mission-control-node-positions:v4:workspace:${task.workspaceId}`,
+        employee: `agent:${task.workspaceId}:${specialistId}` });
+    }
+    fixture.snapshot = () => ({ ...original(), tasks: [task] });
+    await fixture.install(page);
+    const sends = [];
+    await page.route("**/api/tasks/task-brief/control", async route => {
+      sends.push(route.request().postDataJSON());
+      await route.fulfill({ json: { result: { result: { queued: true, runId: "follow-up" } } } });
+    });
+    const streamed = { ...task, status: "completed", updatedAt: task.updatedAt + 1,
+      metadata: { ...task.metadata, nativeSessionActive: false } };
+    await page.route("**/api/tasks/task-brief/stream**", route => route.fulfill({
+      contentType: "text/event-stream",
+      body: `event: task\ndata: ${JSON.stringify({ type: "task", detail: { task: streamed, runs: [], outputs: [], integrity: {}, liveFeed: [],
+        conversation: [{ id: "brief-reply", role: "assistant", text: "I found two changes to the launch brief. I’m checking the release notes now.", timestamp: new Date().toISOString() }] }, attention: [], artifacts: [] })}\n\n`
+    }));
+    await page.goto("/mission-control");
+    const card = page.getByTestId("live-task-node");
+    const owner = page.locator(`.react-flow__node[data-id="${managerId}"]`);
+    const edge = page.getByTestId(`rf__edge-edge:${managerId}:task-brief`);
+    await expect(card).toHaveAttribute("data-task-state", "Running");
+    await expect(owner.locator("[data-activity-trace]")).toHaveCount(1);
+    await expect(card.locator("[data-activity-trace]")).toHaveCount(1);
+    await expect(edge.locator(".mission-edge__packet").first()).toBeAttached();
+    await expect.poll(async () => {
+      const [a, b] = await Promise.all([owner.boundingBox(), card.boundingBox()]);
+      return Math.abs(a.y - b.y) < 2 && b.x > a.x + a.width;
+    }).toBe(true);
+    if (!mobile) {
+      const neighbor = page.locator(`.react-flow__node[data-id="${specialistId}"]`);
+      await expect.poll(async () => {
+        const [taskBox, neighborBox] = await Promise.all([card.boundingBox(), neighbor.boundingBox()]);
+        return taskBox.x + taskBox.width < neighborBox.x;
+      }).toBe(true);
+    }
+    await card.getByRole("button", { name: /Open task conversation/ }).press("Enter");
+    const panel = mobile ? page.getByRole("dialog", { name: task.title }) : card;
+    const editor = panel.getByLabel("Additional task instruction");
+    await expect(editor).toBeInViewport({ ratio: 0.98 });
+    await editor.fill("Include the checklist");
+    if (mobile) {
+      await page.evaluate(() => {
+        Object.defineProperty(visualViewport, "height", { configurable: true, value: 370 });
+        Object.defineProperty(visualViewport, "offsetTop", { configurable: true, value: 35 });
+        visualViewport.dispatchEvent(new Event("resize"));
+      });
+      await expect.poll(async () => {
+        const box = await editor.boundingBox();
+        return box.y + box.height;
+      }).toBeLessThanOrEqual(405);
+      await panel.getByRole("button", { name: "Send task instruction" }).click();
+    } else {
+      await editor.press("Enter");
+    }
+    await expect(panel.getByText("Queued", { exact: true })).toBeVisible();
+    expect(sends).toEqual([expect.objectContaining({
+      action: "message", expectedSessionId: "brief-session", message: "Include the checklist", idempotencyKey: expect.any(String)
+    })]);
+    await expect(panel.getByRole("region", { name: "Task conversation" }).getByText(/I found two changes/)).toBeVisible();
+    await expect(card).toHaveAttribute("data-task-state", "Completed");
+    await expect(edge.locator(".mission-edge__packet")).toHaveCount(0);
+    await expect(owner.locator("[data-activity-trace]")).toHaveCount(0);
+    await editor.press("Escape");
+    const opener = card.getByRole("button", { name: /Open task conversation/ });
+    await expect(opener).toBeFocused();
+    if (!mobile) {
+      const transform = () => card.evaluate(el => el.closest(".react-flow__node").style.transform);
+      const initial = await transform();
+      await opener.press("ArrowDown");
+      await expect.poll(transform).not.toBe(initial);
+      const manual = await transform();
+      await page.getByRole("button", { name: "Arrange cards" }).click();
+      await expect.poll(transform).toBe(initial);
+      await page.getByRole("button", { name: "Undo arrangement" }).click();
+      await expect.poll(transform).toBe(manual);
+    }
+    task.status = "completed";
+    task.metadata.nativeSessionActive = false;
+    task.updatedAt = Date.now() + 1000;
+    await expect(card).toHaveAttribute("data-task-state", "Completed", { timeout: 12000 });
+    await expect(owner.locator("[data-activity-trace]")).toHaveCount(0);
+    await expect(card.locator("[data-activity-trace]")).toHaveCount(0);
+    await expect(edge.locator(".mission-edge__packet")).toHaveCount(0);
+  });
+}

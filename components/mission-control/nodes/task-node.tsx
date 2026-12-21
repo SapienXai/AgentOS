@@ -3,16 +3,19 @@
 import { Handle, Position, useReactFlow, type Node, type NodeProps } from "@xyflow/react";
 import {
   AlertTriangle, Ban, CalendarClock, Check, CheckCircle2, Circle, Clock3, Copy,
-  CornerDownLeft, EyeOff, FileText, Lock, LockOpen, MoreHorizontal, Pause, Play, RefreshCw, Square, Trash2, X
+  CornerDownLeft, MessageCircle, EyeOff, FileText, Lock, LockOpen, MoreHorizontal, Pause, Play, RefreshCw, Square, Trash2, X
 } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { TaskNodeData } from "@/components/mission-control/canvas-types";
 import { InteractiveContent } from "@/components/mission-control/interactive-content";
 import { resolveTaskNodeVisualTone } from "@/components/mission-control/node-visual-tones";
 import { useCanvasCardDrag } from "./use-canvas-card-drag";
+import { CardActivityTrace } from "./card-activity-trace";
+import { isLiveTask } from "../task-node-status";
+import { TaskActivityContext } from "../canvas.activity";
 import { TaskMessageComposer } from "./task-message-composer";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { EmployeeAvatar } from "@/components/workforce/employee-avatar";
@@ -33,11 +36,16 @@ const TaskLiveConversation = dynamic(() => import("./task-live-conversation").th
 type TaskFlowNode = Node<TaskNodeData, "task">;
 type OperationAction = "run" | "retry" | "pause" | "resume" | "delete";
 
-const controlClass = "nodrag nopan inline-grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--task-line)] text-[var(--task-muted)] outline-offset-2 transition-colors hover:bg-[var(--task-tool)] hover:text-[var(--task-text)] focus-visible:outline-2 focus-visible:outline-violet-500";
+const controlClass = "nodrag nopan inline-grid size-11 sm:size-9 shrink-0 place-items-center rounded-full text-[var(--task-muted)] outline-offset-2 transition-colors hover:bg-[var(--task-tool)] hover:text-[var(--task-text)] focus-visible:outline-2 focus-visible:outline-violet-500";
 const recoveryClass = "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-violet-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500";
 const dateFormat: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
 
-export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNode>) {
+export function TaskNode(props: NodeProps<TaskFlowNode>) {
+  // A new dispatch must never reuse another conversation's feed, receipts or draft.
+  return <TaskCard key={JSON.stringify([props.id, props.data.task.dispatchId])} {...props} />;
+}
+
+function TaskCard({ id, data, selected, dragging }: NodeProps<TaskFlowNode>) {
   const flow = useReactFlow();
   const reduceMotion = useReducedMotion();
   const root = useRef<HTMLDivElement>(null);
@@ -48,6 +56,7 @@ export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNod
   const closedScrollOffset = useRef<number | null>(null);
   const pressOrigin = useRef<{ x: number; y: number } | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const [opened, setOpened] = useState(false);
   const [operationAction, setOperationAction] = useState<OperationAction | null>(null);
   const [localReceipts, setLocalReceipts] = useState<TaskMessageReceipt[]>([]);
@@ -59,7 +68,8 @@ export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNod
     optimisticFeed,
     liveConversation: true
   });
-  const useDetailTask = detail && (detail.task.updatedAt ?? 0) >= (data.task.updatedAt ?? 0);
+  const useDetailTask = detail && (detail.task.dispatchId ?? null) === (data.task.dispatchId ?? null) &&
+    (detail.task.updatedAt ?? 0) >= (data.task.updatedAt ?? 0);
   const task = useDetailTask ? detail.task : data.task;
   const pendingAttention = useMemo(() => attention.filter(({ id }) => !resolvedAttention.includes(id)), [attention, resolvedAttention]);
   const conversation = useMemo(() => buildTaskConversation(task, detail, feed, assistantUpdates, toolUpdates, artifacts), [task, detail, feed, assistantUpdates, toolUpdates, artifacts]);
@@ -83,9 +93,18 @@ export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNod
   const agentName = task.primaryAgentName || data.employee?.name || "OpenClaw";
   const monitor = task.metadata.systemOwnedMonitor === "heartbeat" ? "Heartbeat"
     : task.metadata.systemOwnedMonitor === "skill-collection-review" ? "Skill Workshop" : null;
-  const title = monitor ?? (task.mission?.trim() || task.title.trim() || "Untitled task");
+  const rawTitle = task.mission?.trim() || task.title.trim();
+  const generated = /(?:^|\s)[\da-f]{8}(?:[-\s][\da-f]{3,})+ session$/i.test(rawTitle);
+  const title = monitor ?? (generated ? "Delegated task" : rawTitle || "Untitled task");
   const available = resolveTaskFollowUpAvailability(task);
-  const progress = state === "Running" && !error && !streamNotice;
+  const progress = state === "Running" && (!expanded || (!error && !streamNotice));
+  const report = useContext(TaskActivityContext);
+  const activityChanged = progress !== isLiveTask(data.task);
+  useEffect(() => {
+    if (!report || !activityChanged) return;
+    report(id, progress);
+    return () => report(id, null);
+  }, [report, id, activityChanged, progress]);
   const schedulable = typeof task.metadata.operationJobId === "string" ? task.metadata.operationJobId : null;
   const scheduleLabel = typeof task.metadata.scheduleLabel === "string" ? task.metadata.scheduleLabel : null;
   const schedulePaused = task.metadata.operationStatus === "paused";
@@ -117,17 +136,23 @@ export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNod
     const view = pane.getBoundingClientRect();
     const rect = root.current?.getBoundingClientRect();
     const zoom = flow.getZoom();
-    const mobile = view.width < 620;
+    const mobile = view.width < 720 || window.matchMedia("(max-width: 767px)").matches;
+    setFullScreen(mobile);
+    if (mobile) return;
     const width = Math.min(620, window.innerWidth - 40);
     const height = Math.min(590, window.innerHeight - 146);
     const fits = rect && rect.left >= view.left + 12 && rect.top >= view.top + 72 &&
       rect.left + width * zoom <= view.right - (view.width >= 1024 ? 68 : 16) && rect.top + height * zoom <= view.bottom - 24;
-    if (fits && !mobile && zoom >= .75) return;
+    if (fits && zoom >= .8) return;
     const position = internal.internals.positionAbsolute;
-    const targetZoom = Math.min(1, (view.width - 24) / width, (view.height - 32) / height);
-    if (targetZoom >= .42) {
-      void flow.setCenter(position.x + width / 2, position.y + height / 2, { zoom: targetZoom, duration: reduceMotion ? 0 : 250 });
-    }
+    const agent = data.employee && flow.getInternalNode(data.employee.id)?.internals.positionAbsolute;
+    const pairWidth = agent ? position.x + width - agent.x : width;
+    const showOwner = agent && pairWidth > width && pairWidth <= (view.width - 112) / .85 &&
+      Math.abs(agent.y - position.y) < height / 2;
+    const targetWidth = showOwner ? pairWidth : width;
+    const targetZoom = Math.min(1, (view.width - 112) / targetWidth, (view.height - 160) / height);
+    void flow.setCenter(position.x + width - targetWidth / 2, position.y + height / 2,
+      { zoom: Math.max(.42, targetZoom), duration: reduceMotion ? 0 : 250 });
   }
 
   function closeConversation() {
@@ -236,59 +261,27 @@ export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNod
     </details>
   ) : null;
 
-  return (
-    <div ref={root} {...bindings} role={expanded ? "group" : undefined} tabIndex={expanded ? 0 : undefined}
-      aria-label={expanded ? title : undefined} aria-describedby={expanded ? instructionsId : undefined}
-      data-canvas-dragging={dragging}
-      className={cn(styles.task, "nopan relative max-w-[calc(100vw-40px)] data-[canvas-dragging=true]:select-none data-[canvas-dragging=true]:[&_*]:cursor-grabbing", monitor ? "w-[206px]" : "w-[400px]",
-      data.justCreated && "motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-[.97] motion-safe:duration-200")}
-      data-task-theme={surfaceTheme} data-task-expanded={expanded} data-testid="live-task-node">
-      <span className="sr-only" id={instructionsId}>Hold and drag, or use the arrow keys to move this card.</span>
-      <span className="sr-only" role="status">{announcement}</span>
-      <Handle type="target" id={data.connectionOnRight ? "target-right" : "target-left"} position={data.connectionOnRight ? Position.Right : Position.Left} className={cn("!size-2.5 !border-0", tone.handle)} />
-      <div className={cn(styles.card, "relative grid cursor-pointer touch-none select-none grid-cols-[auto_minmax(0,1fr)] gap-2.5 rounded-[18px] px-3.5 pb-3 pt-3", expanded && "invisible", !data.emphasis && !selected && "opacity-90")}
-        data-selected={selected} inert={expanded}
-        onPointerDown={(event) => { pressOrigin.current = { x: event.clientX, y: event.clientY }; }}
-        onClick={(event) => {
-          const origin = pressOrigin.current;
-          if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6 &&
-              !(event.target instanceof Element && event.target.closest("button, a"))) openConversation();
-        }}>
-        <EmployeeAvatar agent={data.employee} name={agentName} className={cn("mt-0.5 size-10 rounded-[12px] text-xs", monitor && "size-7")} />
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{agentName}</span>
-            <TaskStatus status={state} />
-            <TaskActions>{renderActions}</TaskActions>
-          </div>
-          <button ref={expandButton} type="button" data-canvas-card-action aria-describedby={instructionsId} aria-expanded={expanded} aria-controls={opened ? panelId : undefined} aria-label={monitor ? "Expand monitor details" : `Open task conversation: ${title}`}
-            className="nodrag nopan mt-0.5 block w-full rounded-md text-left outline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-500"
-            onClick={(event) => { event.stopPropagation(); openConversation(); }}>
-            <h3 className="line-clamp-2 break-words text-[15px] font-semibold leading-snug tracking-[-.015em]">{title}</h3>
-            <div className="mt-1.5 flex items-center gap-2 text-[13px] leading-5 text-[var(--task-muted)]">
-              <p className="min-w-0 flex-1 truncate">{taskUpdate}</p>
-              <TaskTiming start={start} updatedAt={timingEnd} active={progress} compact />
-            </div>
-          </button>
-          {progress ? <TaskProgress /> : null}
-        </div>
-      </div>
-
-      {opened ? <section id={panelId} aria-labelledby={headingId} inert={!expanded} data-open={expanded}
-        className={cn(styles.panel, "nopan nowheel absolute left-0 top-0 z-30 flex h-[min(590px,calc(100dvh-146px))] min-h-[240px] w-[min(620px,calc(100vw-40px))] flex-col overflow-hidden rounded-[22px]")}
+  const panel = opened ? (
+      <section id={panelId} aria-labelledby={headingId} inert={!expanded} data-open={expanded}
+        className={cn(styles.panel, "nopan nowheel left-0 top-0 flex h-[min(590px,calc(100dvh-146px))] min-h-[240px] w-full flex-col overflow-hidden rounded-[22px]", fullScreen ? styles.fullScreen : expanded ? "relative" : "absolute")}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.stopPropagation(); closeConversation(); } }}>
-        <header className="shrink-0 touch-none select-none border-b border-[var(--task-line)] px-3 pb-3 pt-3 sm:px-5 sm:pt-4">
+        <header className="shrink-0 touch-none select-none border-b border-[var(--task-line)] px-3 py-3 sm:px-5">
           <div className="flex items-center gap-2.5">
-            <EmployeeAvatar agent={data.employee} name={agentName} className="size-10 rounded-[12px] text-sm" />
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold sm:text-base">{agentName}</span>
+            <EmployeeAvatar agent={data.employee} name={agentName} className="size-10 rounded-full text-sm" />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-semibold sm:text-base">{agentName}</div>
+              <div className="text-xs text-[var(--task-muted)]">{monitor ? "Monitor" : "Task chat"}</div>
+            </div>
             {canStop ? <button type="button" aria-label="Stop task" title="Stop task" className={cn(controlClass, "text-[var(--task-danger)]")} onClick={() => data.onAbortTask?.(data.task)}><Square className="size-3.5" fill="currentColor" /></button> : null}
             <TaskActions>{renderActions}</TaskActions>
             <button ref={collapseButton} type="button" aria-label="Collapse task conversation" title="Collapse task conversation" className={controlClass} onClick={closeConversation}><X className="size-4" /></button>
           </div>
-          <h3 id={headingId} className="mt-2.5 line-clamp-2 break-words text-[20px] font-semibold leading-tight tracking-[-.023em] sm:text-[23px]">{title}</h3>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--task-muted)]">
+          <div className="mt-2 flex items-center gap-3">
+            <h3 id={headingId} title={rawTitle} className="min-w-0 flex-1 line-clamp-2 break-words text-[15px] font-semibold leading-snug">{title}</h3>
             <TaskStatus status={state} />
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--task-muted)] empty:hidden">
             {start ? <span className="inline-flex items-center gap-1.5"><CalendarClock aria-hidden="true" className="size-3.5" /> Started {formatTime(start)}</span> : null}
             <TaskTiming start={start} updatedAt={timingEnd} active={progress} />
           </div>
@@ -300,15 +293,98 @@ export function TaskNode({ id, data, selected, dragging }: NodeProps<TaskFlowNod
           emptyText={state === "Queued" ? "The task is queued in OpenClaw." : state === "Running" ? "Waiting for the agent’s first update." : "OpenClaw has no messages for this task."}
           history={{ taskId: task.id, dispatchId: task.dispatchId, cursor: detail?.taskHistory?.nextCursor ?? null }}
           recovery={recovery} attempts={attempts} onAttentionResolved={(id) => setResolvedAttention((current) => [...current, id])} />
-        {available.available && hasScopedTaskSession(available.context) && !failure?.reasoning && !monitor ? (
+        {available.available && available.context.sessionId && hasScopedTaskSession(available.context) && !failure?.reasoning && !monitor ? (
           <footer className="shrink-0 border-t border-[var(--task-line)] px-3 py-3 sm:px-5">
-            <TaskMessageComposer key={task.id} task={task} textareaRef={textarea}
+            <TaskMessageComposer key={available.context.sessionId} task={task} sessionId={available.context.sessionId}
+              agentName={agentName} textareaRef={textarea}
               onReceipt={(receipt) => setLocalReceipts((current) => [...current.filter(({ id }) => id !== receipt.id), receipt].slice(-50))} />
           </footer>
+        ) : !monitor && !failure?.reasoning ? (
+          <footer className="border-t border-[var(--task-line)] px-4 py-3 text-sm text-[var(--task-muted)]" role="status">
+            {loading ? "Checking the task session…" : available.reason || "Read only. OpenClaw has not confirmed a dedicated session for this task."}
+          </footer>
         ) : null}
-      </section> : null}
+      </section>
+  ) : null;
+
+  return (
+    <div ref={root} {...bindings} role={expanded ? "group" : undefined} tabIndex={expanded ? 0 : undefined}
+      aria-label={expanded ? title : undefined} aria-describedby={expanded ? instructionsId : undefined}
+      data-canvas-dragging={dragging}
+      className={cn(styles.task, "nopan relative max-w-[calc(100vw-40px)] data-[canvas-dragging=true]:select-none data-[canvas-dragging=true]:[&_*]:cursor-grabbing", expanded && !fullScreen ? "w-[620px]" : monitor ? "w-[206px]" : "w-[400px]",
+      data.justCreated && "motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-[.97] motion-safe:duration-200")}
+      data-task-state={state} data-task-theme={surfaceTheme} data-task-expanded={expanded} data-testid="live-task-node">
+      <span className="sr-only" id={instructionsId}>Hold and drag, or use the arrow keys to move this card.</span>
+      <span className="sr-only" role="status">{announcement}</span>
+      <Handle type="target" id={data.connectionOnRight ? "target-right" : "target-left"} position={data.connectionOnRight ? Position.Right : Position.Left} className={cn("!size-2.5 !border-0", tone.handle)} />
+      {progress ? <CardActivityTrace rgb={data.agentThemeRgb} /> : null}
+      <div className={cn(styles.card, "relative grid cursor-pointer touch-none select-none grid-cols-[auto_minmax(0,1fr)] gap-2.5 rounded-[18px] px-3.5 pb-3 pt-3", expanded && !fullScreen && "invisible absolute inset-0", !data.emphasis && !selected && "opacity-90")}
+        data-selected={selected} inert={expanded}
+        onPointerDown={(event) => { pressOrigin.current = { x: event.clientX, y: event.clientY }; }}
+        onClick={(event) => {
+          const origin = pressOrigin.current;
+          if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) < 6 &&
+              !(event.target instanceof Element && event.target.closest("button, a"))) openConversation();
+        }}>
+        <EmployeeAvatar agent={data.employee} name={agentName} className={cn("mt-0.5 size-10 rounded-full text-xs", monitor && "size-7")} />
+        <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold">{agentName}</span>
+            <TaskStatus status={state} />
+            <TaskActions>{renderActions}</TaskActions>
+          </div>
+          <button ref={expandButton} type="button" data-canvas-card-action aria-describedby={instructionsId} aria-expanded={expanded} aria-controls={opened ? panelId : undefined} aria-label={monitor ? "Expand monitor details" : `Open task conversation: ${title}`}
+            className="nodrag nopan mt-0.5 block w-full rounded-md text-left outline-offset-4 focus-visible:outline-2 focus-visible:outline-violet-500"
+            onClick={(event) => { event.stopPropagation(); openConversation(); }}>
+            <h3 className="line-clamp-2 break-words text-[15px] font-semibold leading-snug tracking-[-.015em]">{title}</h3>
+            <div className="mt-1.5 flex items-center gap-2 text-[13px] leading-5 text-[var(--task-muted)]">
+              <p className="min-w-0 flex-1 truncate" title={taskUpdate}>{taskUpdate}</p>
+              <MessageCircle aria-hidden="true" className="size-4 shrink-0" />
+              <TaskTiming start={start} updatedAt={timingEnd} active={progress} compact />
+            </div>
+          </button>
+          {progress ? <TaskProgress /> : null}
+        </div>
+      </div>
+
+      {fullScreen ? (
+        <TaskChatDialog open={expanded} headingId={headingId} onClose={closeConversation}>{panel}</TaskChatDialog>
+      ) : panel}
     </div>
   );
+}
+
+// Native top layer keeps a phone conversation above canvas controls and out of
+// the zoom transform. Keep the dialog mounted on close to preserve the draft.
+function TaskChatDialog({ open, headingId, onClose, children }: {
+  open: boolean; headingId: string; onClose: () => void; children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || !open) return;
+    const viewport = window.visualViewport;
+    const resize = () => {
+      dialog.style.height = (viewport?.height ?? window.innerHeight) + "px";
+      dialog.style.top = (viewport?.offsetTop ?? 0) + "px";
+    };
+    resize();
+    dialog.showModal();
+    viewport?.addEventListener("resize", resize);
+    viewport?.addEventListener("scroll", resize);
+    window.addEventListener("resize", resize);
+    return () => {
+      dialog.close();
+      viewport?.removeEventListener("resize", resize);
+      viewport?.removeEventListener("scroll", resize);
+      window.removeEventListener("resize", resize);
+    };
+  }, [open]);
+  return <dialog ref={ref} aria-labelledby={headingId} className={styles.dialog}
+    onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}
+    onCancel={event => { event.preventDefault(); onClose(); }}>
+    {children}
+  </dialog>;
 }
 
 function TaskActions({ children }: { children: (dismiss: () => void) => React.ReactNode }) {
@@ -331,7 +407,7 @@ function TaskActions({ children }: { children: (dismiss: () => void) => React.Re
       trigger.current?.focus();
     }}>
       <button ref={trigger} type="button" aria-expanded={open} aria-label="Task actions"
-        className={cn(controlClass, "size-[52px] border-transparent")} onClick={(event) => { event.stopPropagation(); setOpen(!open); }}><MoreHorizontal className="size-[18px]" /></button>
+        className={cn(controlClass, "border-transparent")} onClick={(event) => { event.stopPropagation(); setOpen(!open); }}><MoreHorizontal className="size-[18px]" /></button>
       {open ? <div className="absolute right-0 top-[calc(100%+5px)] z-40 w-[178px] rounded-xl border border-[var(--task-line)] bg-[var(--task-surface)] p-1.5 shadow-lg"
         onClick={(event) => event.stopPropagation()}>{children(() => setOpen(false))}</div> : null}
     </div>
@@ -346,7 +422,7 @@ function TaskStatus({ status }: { status: LiveTaskState }) {
   return <span className={cn("inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-[11px] font-semibold leading-none",
     success ? "bg-[var(--task-good-bg)] text-[var(--task-good)]" : warning ? "bg-[var(--task-warn-bg)] text-[var(--task-warn)]" :
       failed ? "bg-[var(--task-bad-bg)] text-[var(--task-danger)]" : "bg-[var(--task-tool)] text-[var(--task-muted)]")}>
-    <Icon className={cn("size-3 shrink-0", status === "Running" && "size-2 fill-current")} aria-hidden="true" />{status}
+    <Icon className={cn("size-3 shrink-0", status === "Running" && "size-2 fill-current motion-safe:animate-pulse")} aria-hidden="true" />{status}
   </span>;
 }
 

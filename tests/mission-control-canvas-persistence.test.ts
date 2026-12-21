@@ -10,7 +10,7 @@ import {
   parseWorkspaceTaskCardFilters,
   workspaceTaskCardFiltersStorageKey
 } from "@/components/mission-control/canvas.persistence";
-import { mergeNodePositions } from "@/components/mission-control/canvas.layout";
+import { layoutOwnerTasks, mergeNodePositions } from "@/components/mission-control/canvas.layout";
 import type { CanvasNode } from "@/components/mission-control/canvas-types";
 import { managerSetupTopics } from "@/components/mission-control/workspace-manager-actions";
 
@@ -73,4 +73,25 @@ test("moved onboarding starters and manager tasks keep their positions through a
     "manager-setup:v2:project:project-workspace-manager:brief": suggestion.position,
     "manager-task:project:session:task-a": task.position
   });
+});
+
+test("task columns follow their owner and reserve expanded height without persisting automatic moves", () => {
+  const agent = { type: "agent", id: "employee", position: { x: 130, y: 230 },
+    data: { agent: { id: "employee", workspaceId: "project" } } } as Extract<CanvasNode, { type: "agent" }>;
+  const card = (id: string, height: number) => ({
+    id, type: "task", position: { x: 0, y: 0 }, measured: { width: 400, height },
+    data: { employee: agent.data.agent, defaultPosition: { x: 0, y: 0 },
+      task: { workspaceId: "project", key: id, metadata: {} } }
+  } as Extract<CanvasNode, { type: "task" }>);
+  const manual = { ...card("manual", 144), position: { x: 12, y: 890 } };
+  const nodes = layoutOwnerTasks([agent, card("first", 590), card("next", 125), manual]);
+  assert.deepEqual(nodes[1].position, { x: 434, y: 230 });
+  assert.deepEqual(nodes[2].position, { x: 434, y: 838 });
+  const obstructed = layoutOwnerTasks([...nodes.slice(0, 3), { ...manual, position: { x: 230, y: 890 } }]);
+  assert.equal(obstructed[2].position.y, 890 + 144 + 18);
+  const moved = layoutOwnerTasks([{ ...agent, position: { x: 160, y: 90 } }, ...nodes.slice(1)]);
+  assert.deepEqual(moved[1].position, { x: 464, y: 90 });
+  assert.deepEqual(moved[3].position, manual.position);
+  assert.deepEqual(extractPersistedNodePositions(moved.slice(1)), { "task:project:manual": manual.position });
+  assert.equal(layoutOwnerTasks(moved), moved);
 });

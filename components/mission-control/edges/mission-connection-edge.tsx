@@ -41,7 +41,7 @@ export function MissionConnectionEdge({
     sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition
   });
 
-  const composerFocused = Boolean(data?.composerFocused);
+  const composerFocused = Boolean(data?.composerFocused && (!data.taskConnection || animated));
   const taskFocused = Boolean(data?.taskFocused);
   const surfaceTether = Boolean(data?.surfaceTether);
   const observedActivity = Boolean(animated);
@@ -50,7 +50,7 @@ export function MissionConnectionEdge({
   const strokeWidth = resolveStrokeWidth(style?.strokeWidth, edgeActive);
   const glowStrokeWidth = strokeWidth + (composerFocused ? 5 : taskFocused ? 4.6 : surfaceTether ? 4.8 : 4);
   const motionPathId = `mission-edge-motion-${sanitizeDomId(id)}`;
-  const packetSpecs = composerFocused || taskFocused
+  const packetSpecs = data?.taskConnection && !observedActivity ? [] : composerFocused || taskFocused
     ? [
         { size: 5.2, halo: 9.2, duration: 1.95, delay: 0, alpha: 1 },
         { size: 3.8, halo: 7.2, duration: 2.3, delay: 0.58, alpha: 0.92 },

@@ -70,7 +70,8 @@ export function mergeNodePositions(previousNodes: CanvasNode[], nextNodes: Canva
       } };
     }
 
-    const auto = previous.type === "agent" || previous.type === "task" ? previous.data.defaultPosition : undefined;
+    const auto = previous.type === "agent" ? previous.data.defaultPosition ?? previous.data.employeeRowPosition
+      : previous.type === "task" ? previous.data.defaultPosition : undefined;
     const followLayout = auto && !previous.dragging && previous.position.x === auto.x && previous.position.y === auto.y;
     return {
       ...node,
@@ -212,4 +213,72 @@ export function markTaskAsJustCreated(
   }, justCreatedTaskDurationMs);
 
   creationTimeoutsRef.current.set(taskId, timeoutId);
+}
+
+const taskGap = 18;
+type Bounds = { x: number; y: number; width: number; height: number };
+
+// Reserve the app rail even while its icons are springing towards their anchors.
+// Manual positions are obstacles, never inputs to automatic repositioning.
+export function layoutOwnerTasks(nodes: CanvasNode[]): CanvasNode[] {
+  const tasks = nodes.filter(node => node.type === "task");
+  if (!tasks.length) return nodes;
+  const agents = new Map(nodes.filter(node => node.type === "agent").map(node => [node.id, node]));
+  const rails = new Map<string, number>();
+  for (const node of nodes) {
+    if (node.type !== "surface-module" || node.data.compact) continue;
+    const id = node.data.agent.id;
+    rails.set(id, Math.max(rails.get(id) ?? 0, 1 + Math.floor(node.data.anchorIndex / 4)));
+  }
+  const occupied: Bounds[] = [];
+  const automatic = new Set<string>();
+  for (const node of nodes) {
+    if (node.type === "workspace" || node.type === "surface-module") continue;
+    if (node.type === "task") {
+      const origin = node.data.defaultPosition;
+      if (!node.dragging && origin && node.position.x === origin.x && node.position.y === origin.y) {
+        automatic.add(node.id);
+        continue;
+      }
+    }
+    const parent = node.parentId ? agents.get(node.parentId)?.position : undefined;
+    occupied.push({
+      x: node.position.x + (parent?.x ?? 0),
+      y: node.position.y + (parent?.y ?? 0),
+      width: (node.measured?.width ?? (node.type === "agent" ? 272 : node.type === "task" ? 400 : 244)) +
+        (rails.get(node.id) ?? 0) * 92,
+      height: node.measured?.height ?? (node.type === "agent" ? 460 : node.type === "task" ? 144 : 72)
+    });
+  }
+
+  const bottoms = new Map<string, number>();
+  let changed = false;
+  const result = nodes.map(node => {
+    if (node.type !== "task" || !automatic.has(node.id)) return node;
+    const owner = agents.get(node.data.employee?.id ?? "");
+    if (!owner) return node;
+    const x = owner.position.x + (owner.measured?.width ?? 272) + 32 + (rails.get(owner.id) ?? 0) * 92;
+    // The open conversation overlays the next column without moving its anchor.
+    const width = Math.min(node.measured?.width ?? 400, 400);
+    const height = node.measured?.height ?? 144;
+    let y = bottoms.get(owner.id) ?? owner.position.y;
+    // Jump past intersecting cards, including manually moved neighbors.
+    for (;;) {
+      const hit = occupied.find(box => x < box.x + box.width + taskGap && x + width + taskGap > box.x &&
+        y < box.y + box.height + taskGap && y + Math.min(height, 144) + taskGap > box.y);
+      if (!hit) break;
+      y = hit.y + hit.height + taskGap;
+    }
+    occupied.push({ x, y, width, height });
+    bottoms.set(owner.id, y + height + taskGap);
+    if (x === node.position.x && y === node.position.y) return node;
+    changed = true;
+    const position = { x, y };
+    return { ...node, position, data: { ...node.data, defaultPosition: position } };
+  });
+  return changed ? result : nodes;
+}
+
+export function layoutCanvasAttachments(nodes: CanvasNode[]) {
+  return layoutOwnerTasks(layoutAttachedAutomations(nodes));
 }

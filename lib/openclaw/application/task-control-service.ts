@@ -26,6 +26,7 @@ export interface RunningTaskControlInput {
   dispatchId?: string | null;
   idempotencyKey?: string | null;
   taskSessionOnly?: boolean;
+  expectedSessionId?: string;
 }
 
 export interface RunningTaskControlResult {
@@ -86,17 +87,24 @@ export async function controlRunningTaskSession(
   const target = resolveRunningTaskControlTarget(taskDetail);
   const adapter = deps.adapter ?? getOpenClawAdapter();
 
+  if (input.action === "message" && (
+    input.expectedSessionId !== target.sessionId ||
+    (input.dispatchId ?? null) !== (taskDetail.task.dispatchId ?? null)
+  )) {
+    throw new Error("The OpenClaw task session changed. Reopen the task before sending.");
+  }
   if (input.action === "message" && taskDetail.task.dispatchId &&
       (!target.agentId || target.sessionKey !== buildAgentSessionKey(target.agentId, taskDetail.task.dispatchId))) {
     throw new Error("OpenClaw has not confirmed a dedicated session for this task.");
   }
   if (scoped) {
-    if (!target.sessionKey || !target.sessionId || !adapter.listSessions) {
+    if (!target.agentId || !target.sessionKey?.startsWith(`agent:${target.agentId}:`) || !target.sessionId || !adapter.listSessions) {
       throw new Error("The task session could not be verified. Open the task again before sending.");
     }
     const { sessions } = await adapter.listSessions({ search: target.sessionKey, agentId: target.agentId ?? undefined, limit: 5 },
       { ...gatewayOptions, allowCliFallback: false, timeoutMs: 5_000 });
-    if (!sessions.some((session) => session.key === target.sessionKey && session.sessionId === target.sessionId)) {
+    if (!sessions.some((session) => session.key === target.sessionKey && session.sessionId === target.sessionId &&
+        !session.archived && (!session.agentId || session.agentId === target.agentId))) {
       throw new Error("The OpenClaw task session changed. Reopen the task before sending.");
     }
   }

@@ -4,7 +4,7 @@ import type { TaskStreamArtifact } from "@/lib/openclaw/types";
 import { compactMissionText, stripMissionRouting } from "@/lib/openclaw/presenters";
 import { readTaskThinkingRejection } from "@/lib/openclaw/task-reasoning";
 import { resolveTaskFollowUpDisplayMessage } from "@/lib/openclaw/domains/task-follow-up-records";
-import { isWaitingForOutputCopy, resolveTaskDispatchIssueDetail } from "@/components/mission-control/task-node-status";
+import { isLiveTask, isWaitingForOutputCopy, resolveTaskDispatchIssueDetail } from "@/components/mission-control/task-node-status";
 
 export type TaskConversationEntry = {
   id: string;
@@ -95,7 +95,7 @@ export function resolveLiveTaskState(task: WorkItemRecord, detail: TaskDetailRec
   if (attention.some((item) => item.type === "question")) return "Waiting";
   if (attention.some((item) => item.type === "blocked" || item.type === "needs-setup")) return "Blocked";
   if (task.status === "queued") return "Queued";
-  if (task.status === "running" && task.metadata.nativeSessionActive === true) return "Running";
+  if (isLiveTask(task)) return "Running";
   return "Status unknown";
 }
 

@@ -16,7 +16,7 @@ import {
   toSurfaceActionNodeId,
   toSurfaceTetherNodeId
 } from "@/components/mission-control/canvas.motion";
-import { attachedAutomationPosition, automationRowHeight } from "@/components/mission-control/canvas.layout";
+import { attachedAutomationPosition, automationRowHeight, layoutOwnerTasks } from "@/components/mission-control/canvas.layout";
 import {
   resolvePersistedPosition,
   toAttachedAutomationPositionKey,
@@ -47,7 +47,8 @@ import type {
   WorkItemRecord
 } from "@/lib/agentos/contracts";
 
-export { isSystemOwnedMonitorTask };
+import { isLiveTask } from "./task-node-status";
+export { isSystemOwnedMonitorTask, isLiveTask };
 import type { AccountAccessRuleView } from "@/lib/agentos/account-access-policy-types";
 import type { AccountLoginTargetView } from "@/lib/agentos/account-login-target-types";
 import type { SecureBrowserAccountView } from "@/components/operations/accounts/secure-browser-connect-client";
@@ -73,6 +74,7 @@ export const compactManagerWidth = 560;
 const agentCardWidth = 272;
 // Leave room for the neighboring card's app connections and a little breathing room.
 const employeeColumnGap = 440;
+const taskColumnWidth = agentCardWidth + 32 + 92 + 400 + 56;
 
 export function buildCanvasGraph(
   snapshot: MissionControlSnapshot,
@@ -239,6 +241,12 @@ export function buildCanvasGraph(
     const wideRoster = !compact && !manager && !isFocusMode && visibleWorkspaces.length === 1 && workspaceAgents.length >= 4;
     const baseGroupWidth = wideRoster ? (tablet ? 840 : 1592) : compact ? (manager ? compactManagerWidth : 400) : workspaceGroupWidth;
     const useEmployeeRow = Boolean(manager && visibleWorkspaces.length === 1);
+    const taskCounts = new Map<string, number>();
+    for (const task of workspaceTasks) {
+      const owner = resolveTaskOwnerId(task);
+      if (owner) taskCounts.set(owner, (taskCounts.get(owner) ?? 0) + 1);
+    }
+    const columnWidth = (id: string) => taskCounts.has(id) ? taskColumnWidth : employeeColumnGap;
     const managerAutomations = manager ? automationsByAgent.get(manager.id)?.size ?? 0 : 0;
     const employeeAutomationRows = !isFocusMode ? Math.max(0, ...workspaceAgents.map((agent) =>
       agent.id === manager?.id ? 0 : automationsByAgent.get(agent.id)?.size ?? 0
@@ -269,11 +277,35 @@ export function buildCanvasGraph(
     const managerPosition = savedManagerPosition && !(compact &&
       savedManagerPosition.x === groupX + 34 && savedManagerPosition.y === groupY + 75)
       ? savedManagerPosition : managerDefaultPosition;
+    // Older versions persisted automatic employee slots. Keep their order when
+    // a new task needs a column, without snapping freely positioned employees.
+    if (manager && useEmployeeRow) {
+      let previousId = manager.id;
+      let previousX = managerPosition.x;
+      let nextX = previousX;
+      const row = [...savedAgentPositions].filter(([id, point]) => id !== manager.id &&
+        point.y === managerPosition.y && point.x > managerPosition.x).sort((a, b) => a[1].x - b[1].x);
+      const aligned = new Map<string, PersistedNodePosition>();
+      for (const [id, point] of row) {
+        const oldGap = point.x - previousX;
+        if (oldGap !== employeeColumnGap && oldGap !== taskColumnWidth) break;
+        nextX += columnWidth(previousId);
+        aligned.set(id, { x: nextX, y: point.y });
+        previousX = point.x;
+        previousId = id;
+      }
+      const obstructed = [...savedAgentPositions].some(([id, point]) =>
+        id !== manager.id && !aligned.has(id) && Math.abs(point.y - managerPosition.y) < 480 &&
+        [...aligned.values()].some(slot => Math.abs(point.x - slot.x) < agentCardWidth + 128));
+      if (!obstructed) aligned.forEach((point, id) => savedAgentPositions.set(id, point));
+    }
     const occupiedAgentPositions = Array.from(savedAgentPositions.values());
-    let nextEmployeeX = managerPosition.x + employeeColumnGap;
+    let nextEmployeeX = managerPosition.x + columnWidth(manager?.id ?? "");
     let groupWidth = baseGroupWidth;
-    const columns = compact ? 1 : wideRoster ? (tablet ? 2 : 4) : 3;
-    const rowHeight = (compact ? 780 : 530) + employeeAutomationRows * automationRowHeight;
+    const gridStep = taskCounts.size ? taskColumnWidth : 398;
+    const columns = compact ? 1 : taskCounts.size ? Math.max(1, Math.floor((baseGroupWidth + 112) / gridStep)) : wideRoster ? (tablet ? 2 : 4) : 3;
+    const rowHeight = Math.max((compact ? 780 : 530) + employeeAutomationRows * automationRowHeight,
+      ...Array.from(taskCounts.values(), count => count * 162 + 24));
     let slot = 0;
     let workLaneTop = gridTop;
     const automaticPositions = new Map<string, PersistedNodePosition>();
@@ -283,11 +315,11 @@ export function buildCanvasGraph(
         let position = savedAgentPositions.get(agent.id);
         while (!position) {
           const rowCount = Math.min(columns, workspaceAgents.length);
-          const inset = (baseGroupWidth - agentCardWidth - (rowCount - 1) * 398) / 2;
-          const x = groupX + inset + slot % columns * 398;
+          const inset = Math.max(24, (baseGroupWidth - (taskCounts.size ? 800 : agentCardWidth) - (rowCount - 1) * gridStep) / 2);
+          const x = groupX + inset + slot % columns * gridStep;
           const y = groupY + gridTop + Math.floor(slot++ / columns) * rowHeight;
           if (occupiedAgentPositions.some(saved =>
-            Math.abs(saved.x - x) < agentCardWidth + 96 && Math.abs(saved.y - y) < rowHeight - 24
+            Math.abs(saved.x - x) < gridStep - 24 && Math.abs(saved.y - y) < rowHeight - 24
           )) continue;
           position = { x, y };
           automaticPositions.set(agent.id, position);
@@ -298,37 +330,36 @@ export function buildCanvasGraph(
     const taskStackRows = Math.ceil(workspaceTasks.length / (compact ? 1 : taskStackColumns));
     const legacyTaskStep = resolveStackOffset(taskStackRows, taskStackPreferredOffsetY, taskStackAvailableY);
     let taskStackIndex = 0;
-    let managerWorkIndex = 0;
-    let employeeWorkIndex = 0;
     let automationBottom = 0;
 
     workspaceAgents.forEach((agent, agentIndex) => {
       const agentThemeRgb = resolveAgentThemeRgb(agent.id, agent.name, agent.identity.theme);
       const scopedAgentTasks = workspaceTasks
         .filter((task) => resolveTaskOwnerId(task) === agent.id)
-        .sort((left, right) => manager
-          ? managerTaskOrder(left) - managerTaskOrder(right) || left.key.localeCompare(right.key)
-          : (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
+        .sort((left, right) => Number(isLiveTask(right)) - Number(isLiveTask(left)) ||
+          Number(justCreatedTaskIds.includes(right.id)) - Number(justCreatedTaskIds.includes(left.id)) ||
+          managerTaskOrder(right) - managerTaskOrder(left) || (right.updatedAt ?? 0) - (left.updatedAt ?? 0) ||
+          left.key.localeCompare(right.key));
       const isManager = manager?.id === agent.id;
       let agentPosition = savedAgentPositions.get(agent.id);
       if (isManager) {
         agentPosition = managerPosition;
       } else if (!agentPosition && useEmployeeRow) {
         // Saved cards can occupy a slot even if the snapshot lists them after this agent.
-        while (occupiedAgentPositions.some(({ x, y }) =>
-          Math.abs(y - managerPosition.y) < 480 && Math.abs(x - nextEmployeeX) < agentCardWidth + 128
-        )) {
-          nextEmployeeX += employeeColumnGap;
+        for (const [otherId, point] of [...savedAgentPositions].sort((a, b) => a[1].x - b[1].x)) {
+          if (Math.abs(point.y - managerPosition.y) < 480 && point.x < nextEmployeeX + columnWidth(agent.id)) {
+            nextEmployeeX = Math.max(nextEmployeeX, point.x + columnWidth(otherId));
+          }
         }
         agentPosition = { x: nextEmployeeX, y: managerPosition.y };
-        nextEmployeeX += employeeColumnGap;
+        nextEmployeeX += columnWidth(agent.id);
       }
       agentPosition ??= automaticPositions.get(agent.id) ?? {
         x: groupX + agentGridStartX,
         y: groupY + workspaceHeaderOffsetY
       };
-      if (useEmployeeRow && !isManager) {
-        groupWidth = Math.max(groupWidth, agentPosition.x - groupX + employeeColumnGap);
+      if (useEmployeeRow || taskCounts.has(agent.id)) {
+        groupWidth = Math.max(groupWidth, agentPosition.x - groupX + columnWidth(agent.id));
       }
       const isComposerHighlightedAgent = isComposerActive && composerTargetAgentId === agent.id;
       const isAgentChatOpen = activeChatAgentId === agent.id;
@@ -348,9 +379,10 @@ export function buildCanvasGraph(
       const agentOperatorTasks = agentTasks.filter((task) => !isSystemOwnedMonitorTask(task));
       const hasJustCreatedTask = agentOperatorTasks.some((task) => justCreatedTaskIds.includes(task.id));
       const isTaskFocusedAgent = selectedTaskAgentId === agent.id || hasJustCreatedTask;
-      const activeTaskCount = agentOperatorTasks.filter((task) => isLiveTask(task)).length;
-      const activeTaskTitle = agentOperatorTasks.find((task) => task.status === "running")?.title ??
-        agentOperatorTasks.find((task) => isLiveTask(task))?.title;
+      const runningTasks = workspaceTaskRecords.filter(task =>
+        resolveTaskOwnerId(task) === agent.id && !isSystemOwnedMonitorTask(task) && isLiveTask(task));
+      const activeTaskCount = runningTasks.length;
+      const activeTaskTitle = runningTasks[0]?.title;
       const modelLabel = resolveAgentModelLabel(agent.modelId, snapshot.models);
       contentNodes.push({
         id: agent.id,
@@ -372,6 +404,7 @@ export function buildCanvasGraph(
         data: {
           agent,
           defaultPosition: automaticPositions.get(agent.id),
+          employeeRowPosition: useEmployeeRow && !isManager && agentPosition.y === managerPosition.y ? agentPosition : undefined,
           surfaceTheme,
           emphasis: isFocusMode ? true : !activeWorkspaceId || activeWorkspaceId === workspace.id,
           focused: focusedAgentId === agent.id,
@@ -623,14 +656,7 @@ export function buildCanvasGraph(
 
       agentTasks.forEach((task) => {
         const stackIndex = taskStackIndex++;
-        const employeeIndex = isManager ? 0 : employeeWorkIndex++;
-        const stackColumn = compact ? 0 : employeeIndex % taskStackColumns;
-        const stackRow = compact ? stackIndex : isManager ? managerWorkIndex++ : Math.floor(employeeIndex / taskStackColumns);
-        const taskX = isManager
-          ? groupX + (compact ? 16 : 28)
-          : groupX + (compact ? 16 : (wideRoster && tablet ? 24 : taskLaneStartX) + stackColumn * taskStackColumnGap);
-        const taskY = groupY + workLaneTop + stackRow * 152;
-        const defaultPosition = { x: taskX, y: taskY };
+        const defaultPosition = { x: agentPosition.x + agentCardWidth + 32, y: agentPosition.y };
         const savedTask = resolvePersistedPosition(
           toPersistedTaskPositionKey(task, Boolean(manager)), defaultPosition,
           persistedNodePositions, manager ? undefined : toLegacyPersistedTaskPositionKey(task.id)
@@ -659,7 +685,7 @@ export function buildCanvasGraph(
             task,
             defaultPosition,
             managerCanvas: Boolean(manager),
-            connectionOnRight: isManager,
+            connectionOnRight: savedTask.x < agentPosition.x && !oldStack,
             employee: agent,
             surfaceTheme,
             agentThemeRgb,
@@ -685,8 +711,12 @@ export function buildCanvasGraph(
     });
 
     if (!isFocusMode) {
-      const taskRows = compact ? taskStackIndex : Math.max(managerWorkIndex, Math.ceil(employeeWorkIndex / taskStackColumns));
-      const groupHeight = Math.max(workspaceHeight, workLaneTop + taskRows * 152 + 24, automationBottom);
+      const taskBottom = Math.max(0, ...workspaceAgents.map(agent => {
+        const count = taskCounts.get(agent.id) ?? 0;
+        const position = savedAgentPositions.get(agent.id) ?? automaticPositions.get(agent.id) ?? managerPosition;
+        return position.y - groupY + Math.max(500, count * 162) + 24;
+      }));
+      const groupHeight = Math.max(workspaceHeight, workLaneTop, taskBottom, automationBottom);
       workspaceNodes.push({
         id: workspace.id,
         type: "workspace",
@@ -736,7 +766,7 @@ export function buildCanvasGraph(
     }
   });
 
-  const nodes: CanvasNode[] = [...workspaceNodes, ...contentNodes, ...surfaceModuleNodes];
+  const nodes = layoutOwnerTasks([...workspaceNodes, ...contentNodes, ...surfaceModuleNodes]);
   return {
     nodes,
     edges: [
@@ -874,7 +904,7 @@ export function buildEdgesForNodes(
       targetHandle: target.data.connectionOnRight ? "target-right" : "target-left",
       type: "simplebezier",
       zIndex: 4,
-      animated: task.status === "running" && task.liveRunCount > 0,
+      animated: isLiveTask(task),
       data: {
         taskConnection: true,
         managerAnchor: target.data.connectionOnRight ? "left" : undefined,
@@ -988,10 +1018,6 @@ export function resolveTaskWorkspaceId(task: WorkItemRecord, agents: AgentRecord
   }
 
   return null;
-}
-
-export function isLiveTask(task: WorkItemRecord) {
-  return task.status === "queued" || task.status === "running";
 }
 
 /**

@@ -1,14 +1,14 @@
 .task {
-  --task-surface: #fafaff;
-  --task-panel: #f9f9fe;
-  --task-line: #dce1ed;
-  --task-text: #111725;
-  --task-muted: #526078;
-  --task-tool: #f0f2f8;
-  --task-field: #fbfbff;
+  --task-accent: hsl(var(--interactive-ink));
+  --task-user: hsl(var(--muted));
+  --task-field: hsl(var(--card));
+  --task-tool: hsl(var(--muted));
+  --task-muted: hsl(var(--muted-foreground));
+  --task-text: hsl(var(--card-foreground));
+  --task-line: hsl(var(--border));
+  --task-panel: hsl(var(--card));
+  --task-surface: hsl(var(--card));
   --task-message: #edf0fb;
-  --task-user: #e9e1ff;
-  --task-accent: #6243c8;
   --task-danger: #b1233a;
   --task-good: #077648;
   --task-good-bg: #dcf5e8;
@@ -20,16 +20,7 @@
 }
 
 .task[data-task-theme="dark"] {
-  --task-surface: #141b2a;
-  --task-panel: #111827;
-  --task-line: #303a4e;
-  --task-text: #f5f7ff;
-  --task-muted: #a9b6ce;
-  --task-tool: #1a2335;
-  --task-field: #101725;
   --task-message: #202943;
-  --task-user: #32274e;
-  --task-accent: #c3adff;
   --task-danger: #ffacba;
   --task-good: #75e4b1;
   --task-good-bg: #15392f;
@@ -47,13 +38,13 @@
 }
 
 .card:hover {
-  border-color: #8a6bf4a0;
+  border-color: hsl(var(--primary) / .45);
 }
 
 .card:focus-within,
 .card[data-selected="true"] {
-  border-color: #8a6bf4;
-  box-shadow: 0 0 0 1px #8a6bf426, var(--task-shadow);
+  border-color: hsl(var(--primary));
+  box-shadow: 0 0 0 1px hsl(var(--primary) / .15), var(--task-shadow);
 }
 
 .panel {
@@ -71,7 +62,7 @@
 
 .panel[data-open="true"] {
   opacity: 1;
-  clip-path: inset(0 round 22px);
+  clip-path: none;
   scale: 1;
   visibility: visible;
   pointer-events: auto;
@@ -107,4 +98,37 @@
   .card, .panel { transition: none; }
   .panel { scale: 1; }
   .progress::after { animation: none; }
+}
+
+.dialog {
+  position: fixed;
+  inset: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  background: var(--task-panel);
+  color: var(--task-text);
+  border: none;
+}
+
+.dialog .fullScreen {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: none;
+  border-radius: 0;
+  transition: none;
+}
+
+.dialog textarea {
+  max-height: clamp(44px, 16dvh, 96px);
+}
+
+@media (max-height: 480px) {
+  .dialog header { padding-block: .25rem; }
+  .dialog footer { padding-block: .375rem; }
 }

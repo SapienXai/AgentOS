@@ -261,3 +261,10 @@ test("structured Gateway errors keep unsupported and scope denial distinct", () 
   assert.equal(normalizeClientError(scopeError).kind, "scope-limited");
   assert.equal(normalizeClientError(unsupportedError).kind, "unsupported");
 });
+
+test("task follow-ups ask chat.send to reject a session rotation after preflight", () => {
+  assert.ok("expectedSessionId" in ChatSendParamsSchema.properties);
+  const params = buildSessionSteerParams({ key: "agent:worker:explicit:task", sessionId: "session-1",
+    queueMode: "followup", message: "Review this task", idempotencyKey: "operator-1" });
+  assert.equal(params.expectedSessionId, "session-1");
+});

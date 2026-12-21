@@ -218,3 +218,17 @@ export function readBackgroundActivityVisibility() {
 export function writeBackgroundActivityVisibility(value: Record<string, boolean>) {
   writeToLocalStorage(backgroundActivityStorageKey, JSON.stringify(value));
 }
+
+// Only reset the visible cards. Hidden work, locked tasks and other workspaces
+// share this storage key and must retain their positions.
+export function withoutVisiblePositions(nodes: CanvasNode[], positions: PersistedNodePositionMap) {
+  const next = { ...positions };
+  for (const node of nodes) {
+    if (!isPersistableCanvasNode(node) || (node.type === "task" && node.data.locked)) continue;
+    delete next[resolveNodePersistedPositionKey(node)];
+    if (node.type === "agent") delete next[toLegacyPersistedAgentPositionKey(node.id)];
+    if (node.type === "task") delete next[toLegacyPersistedTaskPositionKey(node.id)];
+    if (node.type === "automation") delete next[node.id];
+  }
+  return next;
+}

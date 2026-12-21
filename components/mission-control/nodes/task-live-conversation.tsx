@@ -124,7 +124,7 @@ export function TaskLiveConversation({
         ) : null}
         {attempts}
         {past.length || entries.length ? (
-          <ol className="space-y-3" aria-label="Task messages and activity">
+          <ol className="space-y-4" aria-label="Task messages and activity">
             {[...past, ...entries].map((entry) => <ConversationRow key={entry.id} entry={entry} agent={agent} agentName={agentName} />)}
           </ol>
         ) : !recovery && !attention.length ? (
@@ -159,20 +159,21 @@ function ConversationRow({ entry, agent, agentName }: {
     const state = isFile ? entry.href ? "Download" : "File created" : entry.failed ? "Failed" : entry.toolPhase === "result" ? "Completed" : entry.streaming ? "Running" : "Started";
     const row = (
       <>
-        <Icon className="size-4 shrink-0 text-[var(--task-muted)]" aria-hidden="true" />
+        <Icon className={isFile ? "size-9 shrink-0 rounded-xl bg-[var(--task-good-bg)] p-2 text-[var(--task-good)]" : "size-4 shrink-0 text-[var(--task-muted)]"} aria-hidden="true" />
         <div className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold">{isFile ? entry.text : entry.title}</div>
         <span className={cn("shrink-0 text-[11px]", entry.failed ? "text-[var(--task-danger)]" : "text-[var(--task-muted)]")}>{state}</span>
         {isFile && entry.href ? <Download aria-hidden="true" className="size-3.5 shrink-0 text-[var(--task-accent)]" /> : null}
         {entry.durationMs && Number.isFinite(entry.durationMs) ? <span className="shrink-0 text-[11px] tabular-nums text-[var(--task-muted)]">{entry.durationMs < 100 ? "<0.1s" : `${(entry.durationMs / 1000).toFixed(1)}s`}</span> : null}
       </>
     );
-    const rowClass = "flex min-h-10 w-full items-center gap-2.5 rounded-xl border border-[var(--task-line)] bg-[var(--task-tool)] px-3 py-2";
+    const rowClass = cn("flex min-h-11 w-full items-center gap-2.5 rounded-2xl px-3 py-2",
+      isFile ? "border border-[var(--task-line)]" : "bg-[var(--task-tool)]");
     return <li className="sm:ml-10">
       {isFile && entry.href ? (
-        <a href={entry.href} download aria-label={`Download ${entry.text}`} className={cn(rowClass, "transition-colors hover:border-violet-500")}>{row}</a>
+        <a href={entry.href} download aria-label={`Download ${entry.text}`} className={cn(rowClass, "transition-colors hover:bg-[var(--task-tool)]")}>{row}</a>
       ) : !isFile && entry.text ? (
         <details className="group/tool">
-          <summary className={cn(rowClass, "cursor-pointer list-none transition-colors hover:border-violet-500 [&::-webkit-details-marker]:hidden")}>{row}<ChevronDown className="size-3.5 shrink-0 group-open/tool:rotate-180" aria-hidden="true" /></summary>
+          <summary className={cn(rowClass, "cursor-pointer list-none transition-colors hover:text-[var(--task-accent)] [&::-webkit-details-marker]:hidden")}>{row}<ChevronDown className="size-3.5 shrink-0 group-open/tool:rotate-180" aria-hidden="true" /></summary>
           <p className="whitespace-pre-wrap break-words px-3 pb-1 pt-2 text-xs text-[var(--task-muted)]">{entry.text}</p>
         </details>
       ) : <div className={rowClass}>{row}</div>}
@@ -182,13 +183,13 @@ function ConversationRow({ entry, agent, agentName }: {
   const isUser = entry.kind === "user";
   return (
     <li className={cn("flex items-start gap-2.5", isUser && "justify-end")}>
-      {!isUser ? <EmployeeAvatar agent={entry.agentId && entry.agentId !== agent?.id ? null : agent} name={agentName} className="mt-0.5 size-7 rounded-[9px] text-xs sm:size-8" /> : null}
-      <div className={cn("min-w-0 max-w-[91%]", isUser ? "items-end" : "items-start")}>
+      {!isUser ? <EmployeeAvatar agent={entry.agentId && entry.agentId !== agent?.id ? null : agent} name={agentName} className="mt-0.5 size-7 rounded-full text-xs sm:size-8" /> : null}
+      <div className={cn("min-w-0 max-w-[86%]", isUser ? "items-end" : "items-start")}>
         <p className={cn("mb-1 flex items-center gap-2 px-1 text-xs font-semibold", isUser && "justify-end")}>
           {isUser ? "You" : entry.agentId && entry.agentId !== agent?.id ? entry.title : agentName}
           {label ? <time dateTime={entry.timestamp} className="text-[11px] font-normal tabular-nums text-[var(--task-muted)]">{label}</time> : null}
         </p>
-        <div data-task-message={entry.streaming ? "streaming" : undefined} className={cn("max-w-full rounded-2xl text-[14px] leading-[1.55] [overflow-wrap:anywhere]", isUser ? "bg-[var(--task-user)] px-3 py-2" : "px-1")}>
+        <div data-task-message={entry.streaming ? "streaming" : undefined} className={cn("max-w-full rounded-2xl text-[14px] leading-[1.55] [overflow-wrap:anywhere]", isUser ? "bg-[var(--task-user)] px-4 py-2.5" : "px-1")}>
           {entry.streaming ? <p className="whitespace-pre-wrap">{entry.text}<span className="ml-1 inline-block h-[0.85em] w-0.5 rounded-full bg-[var(--task-accent)] motion-safe:animate-pulse" aria-hidden="true" /></p> :
             <AgentChatMessageContent text={entry.text} className="!leading-[1.55] !text-inherit" />}
         </div>

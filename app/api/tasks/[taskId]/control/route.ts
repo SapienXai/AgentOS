@@ -20,6 +20,7 @@ const controlRequestSchema = z.object({
   message: z.string().trim().min(1).max(12000),
   dispatchId: z.string().trim().min(1).optional().nullable(),
   revisionOf: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  expectedSessionId: z.string().trim().min(1).max(512).optional(),
   taskSessionOnly: z.boolean().optional(),
   idempotencyKey: z.string().trim().min(1).max(240).optional().nullable()
 });
