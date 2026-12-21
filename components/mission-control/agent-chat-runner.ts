@@ -60,12 +60,32 @@ export type SendAgentChatMessageOptions = {
   onError?: (message: string, confirmed: boolean) => void;
 };
 
-const activeAgentChatRuns = new Map<string, Set<ActiveAgentChatRun>>();
-
+type ChatObserver = ActiveAgentChatRun & { controller: AbortController };
+const activeAgentChatRuns = new Map<string, Set<ChatObserver>>();
 
 export function getAgentChatRunSnapshot(chatKey: string): AgentChatRunSnapshot {
-  const runs = Array.from(activeAgentChatRuns.get(chatKey) ?? [], (run) => ({ ...run }));
+  const runs = Array.from(activeAgentChatRuns.get(chatKey) ?? [], run => ({
+    queueMode: run.queueMode, userMessageId: run.userMessageId, assistantMessageId: run.assistantMessageId,
+    runId: run.runId, statusMessage: run.statusMessage, statusHistory: run.statusHistory
+  }));
   return { isRunning: runs.length > 0, runs };
+}
+
+// Detach browser observers only. Stopping a Gateway run requires the explicit Stop action.
+export function detachChatObservers(chatKey: string, reason: "access-denied" | ReadonlySet<string>) {
+  const runs = activeAgentChatRuns.get(chatKey);
+  if (!runs) return;
+  const placeholders = new Set<string>();
+  for (const run of runs) {
+    if (reason !== "access-denied" && (!run.runId || !reason.has(run.runId))) continue;
+    runs.delete(run);
+    run.controller.abort();
+    placeholders.add(run.assistantMessageId);
+  }
+  if (!runs.size) activeAgentChatRuns.delete(chatKey);
+  if (placeholders.size && reason !== "access-denied") {
+    updateAgentChatMessages(chatKey, messages => messages.filter(m => !placeholders.has(m.id)));
+  }
 }
 
 export function agentChatConversationKey(agentId: string, conversationId?: string) {
@@ -120,7 +140,8 @@ export function sendAgentChatMessage({
     submissionId: userMessageId
   };
 
-  const run: ActiveAgentChatRun = {
+  const run: ChatObserver = {
+    controller: new AbortController(),
     queueMode,
     userMessageId,
     assistantMessageId,
@@ -129,7 +150,7 @@ export function sendAgentChatMessage({
     statusHistory: ["Starting agent turn..."]
   };
 
-  const runs = activeAgentChatRuns.get(chatKey) ?? new Set<ActiveAgentChatRun>();
+  const runs = activeAgentChatRuns.get(chatKey) ?? new Set<ChatObserver>();
   runs.add(run);
   activeAgentChatRuns.set(chatKey, runs);
   writeAgentChatMessages(chatKey, [...existingMessages, userMessage, assistantMessage].slice(-maxAgentChatMessages));
@@ -180,7 +201,7 @@ async function runAgentChatTurn({
   };
   userMessageId: string;
   assistantMessageId: string;
-  run: ActiveAgentChatRun;
+  run: ChatObserver;
   onRefresh?: () => Promise<void>;
   onSnapshotChange?: (updater: (snapshot: MissionControlSnapshot) => MissionControlSnapshot) => void;
   onError?: SendAgentChatMessageOptions["onError"];
@@ -198,6 +219,7 @@ async function runAgentChatTurn({
   try {
     const response = await fetch(`/api/agents/${encodeURIComponent(agentId)}/chat`, {
       method: "POST",
+      signal: run.controller.signal,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     });
@@ -213,6 +235,7 @@ async function runAgentChatTurn({
     let settled = false;
 
     await consumeNdjsonStream<AgentChatStreamEvent>(response, async (event) => {
+      if (run.controller.signal.aborted) return;
       if (event.type === "cancelled" || event.type === "settled") {
         settled = true;
         settle();
@@ -310,6 +333,7 @@ async function runAgentChatTurn({
       throw new Error("OpenClaw completed without returning a response.");
     }
   } catch (error) {
+    if (run.controller.signal.aborted) return;
     // The Gateway can emit an error while the exact run's stop is in flight.
     if (run.stopReceipt && await run.stopReceipt) {
       settle();
@@ -348,9 +372,10 @@ async function runAgentChatTurn({
     onError?.(message, rejectionConfirmed);
   } finally {
     const runs = activeAgentChatRuns.get(chatKey);
-    runs?.delete(run);
-    if (!runs?.size) activeAgentChatRuns.delete(chatKey);
-    dispatchAgentChatStateChange(chatKey);
+    if (runs?.delete(run)) {
+      if (!runs.size) activeAgentChatRuns.delete(chatKey);
+      dispatchAgentChatStateChange(chatKey);
+    }
   }
 }
 

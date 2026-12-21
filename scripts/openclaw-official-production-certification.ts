@@ -247,6 +247,8 @@ async function main() {
         token: gatewayToken, stateDir, configPath, provider });
       addRow(evidence, "chat", "browser reload", "chat.history", "PASS",
         "Chromium restored both turns after reload with exactly two submissions and two loopback completions.");
+      addRow(evidence, "chat", "parallel browser recovery", "chat.history", "PASS",
+        "A second agent answered independently during a browser outage. Both transcripts recovered with three total inferences and no cross-session replies.");
     }
     await proveNativeChat(client, provider, (operation, reason) => {
       const fallback = client?.getDiagnostics?.()?.fallbackTotal;
@@ -639,6 +641,9 @@ async function provisionState(input: {
       defaults: { workspace: input.workspaceDir, model: { primary: "agentos-fixture/" + input.provider.modelId } },
       entries: {
         main: { workspace: input.workspaceDir, tools: { allow: ["sessions_spawn", "read"] } },
+        ...(process.env.AGENTOS_CHAT_BROWSER === "1" ? { peerproof: {
+          name: "Peer Proof", workspace: input.workspaceDir, tools: { deny: ["*"] }
+        } } : {}),
         ...(input.localModel ? { localproof: { workspace: path.join(input.workspaceDir, "localproof"),
           model: "localproof/" + input.localModel, tools: { deny: ["*"] } } } : {})
       }

@@ -32,6 +32,7 @@ import {
 } from "@/components/mission-control/agent-chat-storage";
 import {
   agentChatConversationKey,
+  detachChatObservers,
   getAgentChatRunSnapshot,
   observeAgentChatStop,
   sendAgentChatMessage,
@@ -462,6 +463,7 @@ export function AgentChatDrawer({
     params.delete("queue");
     params.set("watch", "1");
     const finishedObservers = new Set<string>();
+    let verifyMissing = false;
     let syncing = false;
     let needsSync = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -473,18 +475,20 @@ export function AgentChatDrawer({
     };
     const unavailable = () => {
       setHistoryUnavailableFor(chatKey);
-      if (failures++ < 4) checkAgain(1000 * 2 ** failures);
+      failures = Math.min(5, failures + 1);
+      checkAgain(Math.min(30_000, 1000 * 2 ** failures));
     };
 
     const syncHistory = async () => {
-      if (document.visibilityState !== "visible") return;
+      if (controller.signal.aborted || document.visibilityState !== "visible") return;
       if (syncing) {
         needsSync = true;
         return;
       }
       syncing = true;
       clearTimeout(recovery);
-      const queueOnly = getAgentChatRunSnapshot(chatKey).isRunning && !finishedObservers.size;
+      const queueOnly = getAgentChatRunSnapshot(chatKey).isRunning && !finishedObservers.size && !verifyMissing;
+      verifyMissing = false;
       const finished = new Set(finishedObservers);
       try {
         const response = await fetch(queueOnly ? queueUrl : historyUrl, {
@@ -497,6 +501,8 @@ export function AgentChatDrawer({
           if (!controller.signal.aborted) {
             setQueueSnapshot((current) => current?.chatKey === chatKey ? undefined : current);
             if (response.status === 401 || response.status === 403) {
+              detachChatObservers(chatKey, "access-denied");
+              finishedObservers.clear();
               setChatAccessDeniedFor(chatKey);
               setOlderHistory((current) => current?.chatKey === chatKey ? undefined : current);
               writeAgentChatMessages(chatKey, []);
@@ -523,26 +529,55 @@ export function AgentChatDrawer({
           return;
         }
         failures = 0;
+        const execution = payload.execution;
+        const observers = getAgentChatRunSnapshot(chatKey).runs;
+        // A POST can stay open after a handoff. Absence from the active IDs
+        // warrants reading the transcript, never inferring a completed turn.
+        if (execution && execution.state !== "unknown" &&
+            (execution.state !== "running" || execution.runIds.length)) {
+          const pending = new Set(payload.pendingInputs?.items.filter(i => i.state === "queued").map(i => i.runId));
+          const missing = new Set(observers.flatMap(({ runId }) =>
+            runId && !execution.runIds.includes(runId) && !pending.has(runId) ? [runId] : []));
+          if (missing.size && queueOnly) {
+            verifyMissing = true;
+            needsSync = true;
+          } else if (missing.size && payload.messages) {
+            const confirmed = new Set(payload.messages.flatMap(m =>
+              m.role === "assistant" && m.phase === "final" && m.runId && missing.has(m.runId) ? [m.runId] : []));
+            if (confirmed.size) {
+              detachChatObservers(chatKey, confirmed);
+              for (const id of confirmed) finished.add(id);
+            }
+          }
+        }
         // A quiet run can outlive both its HTTP observer and a dropped terminal SSE event.
-        if (payload.execution?.state === "running" || payload.delegation?.active || payload.pendingInputs?.items.some(item => item.state === "queued")) {
+        const observing = getAgentChatRunSnapshot(chatKey).isRunning;
+        if (observing || execution?.state === "running" || payload.delegation?.active ||
+            payload.pendingInputs?.items.some(item => item.state === "queued")) {
           checkAgain(30_000);
         }
-        setQueueSnapshot((current) => ({
-          chatKey,
-          sessionId: payload.sessionId ?? null,
-          execution: payload.execution,
-          delegation: payload.delegation,
-          pendingInputs: payload.pendingInputs ?? null,
-          before: queueOnly && current?.chatKey === chatKey && current.sessionId === payload.sessionId
-            ? current.before : payload.before ?? null
-        }));
+        setQueueSnapshot((current) => {
+          const previous = current?.chatKey === chatKey && current.sessionId === payload.sessionId ? current : undefined;
+          const prior = previous?.execution;
+          const sameRun = execution?.state === "running" && execution.runIds.length === 1 &&
+            prior?.state === "running" && prior.runIds.length === 1 && prior.runIds[0] === execution.runIds[0];
+          return {
+            chatKey,
+            sessionId: payload.sessionId ?? null,
+            execution: sameRun && !execution.recentActivity?.length
+              ? { ...execution, recentActivity: prior.recentActivity } : execution,
+            delegation: payload.delegation,
+            pendingInputs: payload.pendingInputs ?? null,
+            before: queueOnly && previous ? previous.before : payload.before ?? null
+          };
+        });
         setHistoryUnavailableFor((current) => current === chatKey ? undefined : current);
         setChatAccessDeniedFor((current) => current === chatKey ? undefined : current);
         if (queueOnly || !Array.isArray(payload.messages)) return;
 
         const currentMessages = readAgentChatMessages(chatKey);
         let mergedMessages: AgentChatMessage[];
-        if (getAgentChatRunSnapshot(chatKey).isRunning) {
+        if (observing) {
           // Restore only the finished turns. Other streams still own their local reply placeholders.
           const replies = payload.messages.filter(m => m.role === "assistant" && m.runId && finished.has(m.runId));
           const confirmed = new Set(replies.filter(m => m.phase !== "commentary").map(m => m.runId));
@@ -620,6 +655,9 @@ export function AgentChatDrawer({
     void syncHistory();
     document.addEventListener("visibilitychange", scheduleSync);
     window.addEventListener("focus", scheduleSync);
+    // Losing internet access can still leave a loopback Gateway reachable.
+    // Verify the scoped connection before marking it as interrupted.
+    window.addEventListener("offline", scheduleSync);
     window.addEventListener("online", scheduleSync);
 
     return () => {
@@ -627,6 +665,7 @@ export function AgentChatDrawer({
       pageLoad.current?.abort();
       events.close();
       clearTimeout(recovery);
+      window.removeEventListener("offline", scheduleSync);
       window.removeEventListener("online", scheduleSync);
       refreshConversation.current = () => {};
       window.removeEventListener(agentChatStateEventName, reconcileAfterSend);
@@ -704,8 +743,9 @@ export function AgentChatDrawer({
     item.state === "queued" && item.runId ? [item.runId] : []));
   const activeIds = queue?.execution?.runIds.filter(id => !queuedIds.has(id)) ?? [];
   const localActive = runSnapshot.runs.filter(run => run.runId && !queuedIds.has(run.runId));
-  const stopRunId = activeIds.length === 1 ? activeIds[0] :
-    !activeIds.length && localActive.length === 1 ? localActive[0].runId : null;
+  const stopRunId = chatAccessDenied || historyUnavailableFor === chatKey ? null :
+    activeIds.length === 1 ? activeIds[0] :
+    !queue?.execution && localActive.length === 1 ? localActive[0].runId : null;
   const progressRun = nativeRunning
     ? localActive.find(run => run.runId && activeIds.includes(run.runId))
     : runSnapshot.runs.find(run => !run.runId || !queuedIds.has(run.runId));
@@ -713,7 +753,7 @@ export function AgentChatDrawer({
 
   // A choice is scoped to one turn. Never carry steering to another conversation or run.
   const deliveryTarget = isVisible && !archived && !chatAccessDenied && historyUnavailableFor !== chatKey &&
-    (nativeRunning || localActive.length > 0)
+    (nativeRunning || (!queue?.execution && localActive.length > 0))
     ? JSON.stringify([chatKey, queue?.sessionId, stopRunId]) : undefined;
   if (steerTarget && steerTarget !== deliveryTarget) setSteerTarget(undefined);
   const steering = Boolean(steerTarget && steerTarget === deliveryTarget);
@@ -740,6 +780,8 @@ export function AgentChatDrawer({
     try {
       const response = await fetch(`${endpoint}?${params}`, { signal: controller.signal, cache: "no-store" });
       if (response.status === 401 || response.status === 403) {
+        if (controller.signal.aborted) return;
+        detachChatObservers(chatKey, "access-denied");
         setChatAccessDeniedFor(chatKey);
         setOlderHistory((current) => current?.chatKey === chatKey ? undefined : current);
         writeAgentChatMessages(chatKey, []);

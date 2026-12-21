@@ -21,6 +21,7 @@ export function createChatProvider() {
       }
       if (prompt.includes("PROOF_STREAM")) return { content: "STREAM_PART_A STREAM_PART_B", chunkDelayMs: 1200 };
       if (prompt.includes("PROOF_NEXT")) return { content: "NEXT_RESPONSE" };
+      if (prompt.includes("PROOF_PEER")) return { content: "PEER_RESPONSE", delayMs: 1500 };
       if (prompt.includes("PROOF_BUSY")) return { content: "ORIGINAL_RESPONSE", delayMs: 5500 };
     }
   });

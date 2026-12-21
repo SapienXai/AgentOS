@@ -198,3 +198,8 @@ jobs:
           path: .smoke/mission-control-smoke.json
           include-hidden-files: true
           if-no-files-found: warn
+
+      - name: Check chat recovery, queue handoff and agent switching
+        run: |
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm exec playwright test tests/browser/agent-chat-*.spec.mjs

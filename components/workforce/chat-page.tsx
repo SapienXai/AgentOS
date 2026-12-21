@@ -26,7 +26,15 @@ export function WorkforceChatRoute({ initialSnapshot }: { initialSnapshot: Missi
 
 function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, refreshSnapshot, setSnapshot }: OperationsShellContext) {
   const params = useSearchParams();
-  const requested = params.get("employee");
+  // Next updates search params in a transition. Switch the composer in the
+  // click itself so a fast follow-up cannot go to the previous employee.
+  const [requested, setRequested] = useState(params.get("employee"));
+  useEffect(() => {
+    const sync = () => setRequested(new URLSearchParams(window.location.search).get("employee"));
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, [params]);
   const [search, setSearch] = useState("");
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -70,6 +78,7 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
     if (id) url.searchParams.set("employee", id);
     else url.searchParams.delete("employee");
     window.history.pushState(null, "", url);
+    setRequested(id);
   };
 
   return (

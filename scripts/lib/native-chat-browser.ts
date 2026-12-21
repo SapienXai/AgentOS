@@ -38,7 +38,15 @@ export async function proveChatReload(input: {
     page.on("request", request => {
       if (request.method() === "POST" && request.url().split("?")[0] === endpoint) posts++;
     });
-    await page.goto(url + "/chat?employee=main");
+    const peer = await browser.newPage();
+    await peer.context().addCookies([{ name: "agentos_api_token", url, value: token, httpOnly: true, sameSite: "Strict" }]);
+    let peerPosts = 0;
+    peer.on("request", request => {
+      if (request.method() === "POST" && request.url().split("?")[0] === url + "/api/agents/peerproof/chat") peerPosts++;
+    });
+    await Promise.all([page.goto(url + "/chat?employee=main"), peer.goto(url + "/chat?employee=peerproof")]);
+    const peerDraft = peer.locator('textarea[name="message"]:visible');
+    await peerDraft.fill("PROOF_PEER");
     const draft = page.locator('textarea[name="message"]:visible');
     const before = input.provider.stats.completionCount;
     await draft.fill("PROOF_BUSY");
@@ -50,13 +58,26 @@ export async function proveChatReload(input: {
     await draft.press("Enter");
     // The first turn can also be pending during preparation. Require the second input.
     await expect(page.locator("details").filter({ hasText: "PROOF_NEXT" })).toBeVisible({ timeout: 8000 });
+    await peerDraft.press("Enter");
+    await expect.poll(() => input.provider.stats.lastPrompt.includes("PROOF_PEER"), { timeout: 8000 }).toBe(true);
+    await expect(page.getByRole("region", { name: "Reply progress" })).toBeVisible();
+    await page.context().setOffline(true);
+    await page.waitForFunction(() => !navigator.onLine);
+    await expect(page.getByText(/Connection interrupted/)).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole("button", { name: "Stop reply" })).toHaveCount(0);
+    const peerTimeline = peer.getByRole("region", { name: "Conversation messages" });
+    await expect(peerTimeline.getByText("PEER_RESPONSE", { exact: true })).toBeVisible({ timeout: 15000 });
+    await page.context().setOffline(false);
     await page.reload();
     const timeline = page.getByRole("region", { name: "Conversation messages" });
     for (const text of ["NEXT_RESPONSE", "PROOF_BUSY", "PROOF_NEXT", "ORIGINAL_RESPONSE"]) {
       await expect(timeline.getByText(text, { exact: true })).toHaveCount(1, { timeout: 25000 });
     }
     assert.equal(posts, 2);
-    assert.equal(input.provider.stats.completionCount, before + 2);
+    assert.equal(peerPosts, 1);
+    await expect(timeline.getByText(/PEER_RESPONSE|PROOF_PEER/)).toHaveCount(0);
+    await expect(peerTimeline.getByText(/NEXT_RESPONSE|ORIGINAL_RESPONSE|PROOF_BUSY|PROOF_NEXT/)).toHaveCount(0);
+    assert.equal(input.provider.stats.completionCount, before + 3);
   } finally {
     await Promise.all([browser.close(), stopDisposableProcess(app)]);
   }
