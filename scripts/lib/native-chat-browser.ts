@@ -53,11 +53,13 @@ export async function proveChatReload(input: {
     await draft.press("Enter");
     await expect.poll(() => input.provider.stats.completionCount > before &&
       input.provider.stats.lastPrompt.includes("PROOF_BUSY"), { timeout: 15000 }).toBe(true);
-    await expect(page.getByRole("radio", { name: "Follow-up" })).toBeChecked();
+    await expect(page.getByRole("combobox", { name: "Send next message as" })).toHaveValue("followup");
     await draft.fill("PROOF_NEXT");
     await draft.press("Enter");
     // The first turn can also be pending during preparation. Require the second input.
-    await expect(page.locator("details").filter({ hasText: "PROOF_NEXT" })).toBeVisible({ timeout: 8000 });
+    const queue = page.locator(".chat-queue");
+    await expect(queue).toBeVisible({ timeout: 8000 });
+    await expect(queue).toContainText("PROOF_NEXT", { timeout: 8000 });
     await peerDraft.press("Enter");
     await expect.poll(() => input.provider.stats.lastPrompt.includes("PROOF_PEER"), { timeout: 8000 }).toBe(true);
     await expect(page.getByRole("region", { name: "Reply progress" })).toBeVisible();
