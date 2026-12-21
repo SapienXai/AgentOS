@@ -3,10 +3,12 @@ import { z } from "zod";
 
 import { clearMissionControlCaches, getMissionControlSnapshot, updateAgent } from "@/lib/agentos/control-plane";
 import {
+  chatHistoryPartId,
   emptyAgentChatResponseMessage,
   extractAgentChatEmptyResponseDiagnosticText,
   extractAssistantTextFromAgentChatStreamLine,
   extractAgentChatMessagesFromSessionHistory,
+  readChatExecution,
   recoverStreamedAgentChatResponse,
   resolveAgentChatContextFailureMessage,
   resolveAgentChatRuntimeFailureMessage,
@@ -154,6 +156,8 @@ type RehydratedAgentChatMessage = {
   runId?: string | null;
   submissionId?: string | null;
   messageSeq?: number | null;
+  phase?: "commentary" | "final";
+  segmentId?: string;
   deliverables?: Array<{ path: string; href: string }>;
 };
 
@@ -236,6 +240,7 @@ export async function GET(
       { timeoutMs: 5_000, signal: request.signal, allowCliFallback: false }
     );
     const sessionId = typeof history.sessionId === "string" ? history.sessionId : null;
+    const execution = readChatExecution(history, sessionKey);
     const queuePage = queueSchema.safeParse(history.pendingInputs);
     const pendingInputs = queuePage.success ? {
       total: queuePage.data.total,
@@ -244,11 +249,14 @@ export async function GET(
         text: extractAgentChatMessagesFromSessionHistory({ messages: [message] })[0]?.text ?? ""
       }))
     } : null;
-    if (queueOnly) return NextResponse.json(redactSecrets({ sessionId, pendingInputs }), { headers });
+    if (queueOnly) return NextResponse.json(redactSecrets({ sessionId, pendingInputs, execution }), { headers });
     const messages: RehydratedAgentChatMessage[] = extractAgentChatMessagesFromSessionHistory(history)
       .map((message, index) => ({
-        id: `openclaw-history:${sessionId ?? sessionKey}:${message.messageSeq ?? message.id}`,
+        id: chatHistoryPartId(`openclaw-history:${sessionId ?? sessionKey}:${message.messageSeq ?? message.id}`, message),
         role: message.role,
+        phase: message.phase,
+        segmentId: message.segmentId,
+        runId: message.runId,
         text: message.text,
         createdAt: normalizeAgentChatMessageTimestamp(message.timestamp, index),
         status: "sent",
@@ -293,6 +301,7 @@ export async function GET(
       agentId,
       sessionId,
       pendingInputs,
+      execution,
       before: typeof history.olderCursor === "string" ? history.olderCursor : null,
       source: "openclaw-session",
       messages
@@ -772,8 +781,11 @@ function streamAgentChatInvalidations(request: Request, sessionKey: string, acto
           { includeSessions: false, sessionKeys: [sessionKey] },
           {
             onEvent: ({ event, payload }) => {
-              if ((event === "session.message" || event === "sessions.changed" || event === "chat") &&
-                isRecord(payload) && (payload.sessionKey === sessionKey || payload.key === sessionKey)) {
+              if (!isRecord(payload) || (payload.sessionKey !== sessionKey && payload.key !== sessionKey)) return;
+              // The POST carries tokens. Re-read native history on lifecycle changes, not every token.
+              if (event === "session.message" || event === "sessions.changed" ||
+                (event === "chat" && payload.state !== "delta") ||
+                (event === "agent" && payload.stream === "lifecycle")) {
                 invalidate();
               }
             },

@@ -176,6 +176,7 @@ function findCompletedIncomingMessages(
   return messages.some(
     (message) =>
       message.role === "assistant" &&
+      message.phase !== "commentary" &&
       message.status === "sent" &&
       message.text.trim().length > 0 &&
       previous.get(message.id) !== "sent"

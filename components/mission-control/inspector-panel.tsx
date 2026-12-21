@@ -1,5 +1,6 @@
 "use client";
 
+import { PikoLoader } from "@/components/ui/piko-loader";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -3433,6 +3434,11 @@ function RuntimeContent({
 
   return (
     <>
+      <PikoLoader
+        open={runtime.source === "session" && (sessionModelsLoading || savingSessionModel || resettingModel)}
+        title={resettingModel ? "Restoring inherited model" : savingSessionModel ? "Saving session model" : "Loading session models"}
+        description="Checking the session model in OpenClaw."
+      />
       <InfoCard icon={TerminalSquare} title="Runtime key" value={runtime.status}>
         <p className="font-mono text-xs text-slate-400">{runtime.key}</p>
         <p>Session {shortId(runtime.sessionId, 12)}</p>

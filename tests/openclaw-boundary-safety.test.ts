@@ -1187,7 +1187,7 @@ test("model dialogs use mobile fullscreen layouts with reachable actions", () =>
   assert.match(pickerSource, /Filters\{activeFilterCount > 0/);
   assert.match(pickerSource, /radial-gradient\(circle_at_10%_0%,rgba\(124,58,237,0\.20\)/);
   assert.match(pickerSource, /bg-\[linear-gradient\(135deg,#8b5cf6,#6d28d9\)\]/);
-  assert.match(pickerSource, /<PikoLoader[\s\S]*open=\{saving \|\| Boolean\(removingModelId\) \|\| deleteImpactLoading\}/);
+  assert.match(pickerSource, /<PikoLoader[\s\S]*open=\{saving \|\| Boolean\(removingModelId\) \|\| deleteImpactLoading \|\| \(open && catalogLoading\)\}/);
   assert.match(librarySource, /<MissionControlDialogShell/);
 });
 

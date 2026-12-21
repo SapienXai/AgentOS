@@ -198,3 +198,19 @@ test("agent chat rehydration upgrades a provisional message by submission identi
     messageSeq: 7
   }]);
 });
+
+test("equal-time Gateway commentary cannot overwrite the final response on refresh", () => {
+  const row = { id: "history:187", messageSeq: 187, role: "assistant", createdAt: 100, status: "sent", submissionId: "turn" } as const;
+  const note = { ...row, phase: "commentary", text: "Checking" } as const;
+  const answer = { ...row, phase: "final", text: "Done" } as const;
+  const messages = reconcileAgentChatMessages([], [note, answer, answer]);
+  assert.deepEqual(messages.map(m => m.text), ["Checking", "Done"]);
+  assert.equal(new Set(messages.map(m => m.id)).size, 2);
+  assert.deepEqual(mergeAgentChatMessagesForRehydration(messages, [note, answer]), messages);
+});
+
+test("progress does not create extra unread replies or mark the final as seen", () => {
+  const note = { id: "one", role: "assistant", text: "Checking", phase: "commentary", createdAt: 10, status: "sent" } as const;
+  assert.equal(resolveAgentChatLatestAssistantAt([note]), null);
+  assert.equal(resolveAgentChatUnreadCount([note, { ...note, phase: "final", id: "two" }], 0), 1);
+});

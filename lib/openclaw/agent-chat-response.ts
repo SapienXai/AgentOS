@@ -17,6 +17,9 @@ export const conflictedAgentChatSessionMessage =
   "OpenClaw is already initializing a reply for this agent session. Wait for the current reply to finish, then retry this message. If no reply appears, restart the Gateway or start a fresh chat session.";
 
 export type AgentChatHistoryMessage = {
+  phase?: "commentary" | "final";
+  runId?: string;
+  segmentId?: string;
   id: string | null;
   role: "user" | "assistant";
   text: string;
@@ -79,34 +82,83 @@ export function extractLatestAssistantTextFromSessionHistory(payload: unknown) {
   return null;
 }
 
+// One native transcript position may contain multiple progress segments and a final.
+export function chatHistoryPartId(base: string, part: Pick<AgentChatHistoryMessage, "phase" | "segmentId">) {
+  if (part.phase !== "commentary") return base;
+  const suffix = `:commentary:${part.segmentId ?? "note"}`;
+  return base.endsWith(suffix) ? base : base + suffix;
+}
+
+export type ChatExecution = {
+  state: "running" | "idle" | "unknown" | "failed" | "cancelled";
+  runIds: string[];
+};
+
+function isNativeId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 240 && !/\s/.test(value);
+}
+
+// Only expose execution evidence from this conversation, never the full sessionInfo.
+export function readChatExecution(history: unknown, sessionKey: string): ChatExecution {
+  const unknown: ChatExecution = { state: "unknown", runIds: [] };
+  if (!isRecord(history) || !isRecord(history.sessionInfo)) return unknown;
+  const info = history.sessionInfo;
+  if ((info.key && info.key !== sessionKey) || (history.sessionKey && history.sessionKey !== sessionKey) ||
+    (info.sessionId && history.sessionId && info.sessionId !== history.sessionId)) return unknown;
+  const runIds = Array.isArray(info.activeRunIds) ? [...new Set(info.activeRunIds.filter(isNativeId))] : [];
+  if (info.hasActiveRun === false && runIds.length) return unknown;
+  if (info.hasActiveRun === true || runIds.length) return { state: "running", runIds };
+  if (info.hasActiveRun !== false) return unknown;
+  if (info.abortedLastRun === true || info.status === "cancelled") return { state: "cancelled", runIds };
+  if (info.status === "failed" || info.status === "error") return { state: "failed", runIds };
+  return { state: "idle", runIds };
+}
+
+function assistantParts(record: Record<string, unknown>) {
+  const fallback = isRecord(record.openclawStreamFallback) ? record.openclawStreamFallback : null;
+  const commentary: string[] = [];
+  const answer: string[] = [];
+  let final = record.stopReason === "stop";
+  const blocks = Array.isArray(record.content) && record.content.length ? record.content : [record];
+  for (const block of blocks) {
+    if (isRecord(block) && block !== record && block.type && block.type !== "text" && block.type !== "output_text") continue;
+    const text = readMessageText(block);
+    if (!text) continue;
+    const signature = isRecord(block) ? block.textSignature : null;
+    const phase = typeof signature === "string" ? parseRecord(signature)?.phase :
+      isRecord(signature) ? signature.phase : undefined;
+    if (phase === "final_answer") final = true;
+    if (phase === "commentary" || (phase !== "final_answer" &&
+      (fallback?.source === "segment" || record.stopReason === "toolUse"))) commentary.push(text);
+    else answer.push(text);
+  }
+  return [
+    { text: commentary.join("\n\n"), phase: "commentary" as const,
+      ...(isNativeId(fallback?.itemId) ? { segmentId: fallback.itemId } : {}) },
+    { text: answer.join("\n\n"), ...(final ? { phase: "final" as const } : {}) }
+  ];
+}
+
 export function extractAgentChatMessagesFromSessionHistory(payload: unknown): AgentChatHistoryMessage[] {
   return collectHistoryRecords(payload).flatMap((record, index) => {
     const role = resolveHistoryRecordRole(record);
-
-    if (!role) {
-      return [];
-    }
-
-    const rawText = readMessageText(record);
-    const text = role === "user"
-      ? extractVisibleAgentChatOperatorText(rawText ?? "")
-      : sanitizeAgentChatVisibleText(rawText ?? "");
-
-    if (!text) {
-      return [];
-    }
-
+    if (!role) return [];
     const messageSeq = readHistoryRecordMessageSeq(record);
     const idempotencyKey = readHistoryRecordIdempotencyKey(record);
-
-    return [{
-      id: readHistoryRecordId(record) ?? `history:${role}:${index}`,
-      role,
-      text,
-      timestamp: readHistoryRecordTimestamp(record),
-      ...(messageSeq !== null ? { messageSeq } : {}),
-      ...(idempotencyKey !== null ? { idempotencyKey } : {})
-    }];
+    const runId = isRecord(record.__openclaw) ? record.__openclaw.runId : undefined;
+    const parts = role === "assistant" ? assistantParts(record) : [{ text: readMessageText(record) ?? "" }];
+    return parts.flatMap(part => {
+      const text = role === "user" ? extractVisibleAgentChatOperatorText(part.text) : sanitizeAgentChatVisibleText(part.text);
+      if (!text) return [];
+      return [{
+        ...part, text, role,
+        id: readHistoryRecordId(record) ?? `history:${role}:${index}`,
+        timestamp: readHistoryRecordTimestamp(record),
+        ...(isNativeId(runId) ? { runId } : {}),
+        ...(messageSeq !== null ? { messageSeq } : {}),
+        ...(idempotencyKey !== null ? { idempotencyKey } : {})
+      }];
+    });
   });
 }
 
@@ -397,6 +449,8 @@ function readMessageText(value: unknown): string | null {
   if (!isRecord(value)) {
     return null;
   }
+
+  if (typeof value.type === "string" && /^(?:thinking|redacted_thinking|reasoning|toolCall|toolResult|tool_use|tool_result)$/i.test(value.type)) return null;
 
   if (
     (value.type === "text" || value.type === "output_text") &&

@@ -1,5 +1,7 @@
 "use client";
 
+import { PikoLoader } from "@/components/ui/piko-loader";
+
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -76,8 +78,10 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const [policyOpen, setPolicyOpen] = useState(false);
   const [policyDraft, setPolicyDraft] = useState<string[]>([]);
   const [saving, setSaving] = useState<string | null>(null);
+  const [loadingAgentId, setLoadingAgentId] = useState<string | null>(null);
   const readEmployee = async (agentId: string, force: boolean, signal?: AbortSignal) => {
     const read = ++employeeReadRef.current;
+    setLoadingAgentId(agentId);
     try {
       const state = await readManagement({ setup: true, force, agentId, signal });
       if (signal?.aborted || read !== employeeReadRef.current) return null;
@@ -90,6 +94,8 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
         setConnectionError(readClientError(cause));
       }
       return null;
+    } finally {
+      if (read === employeeReadRef.current) setLoadingAgentId(null);
     }
   };
   const loadManagement = async (force = false) => {
@@ -242,7 +248,14 @@ export function ModelsPageContent({ snapshot, surfaceTheme, refresh }: { snapsho
   const savePolicy = () => void mutate({ action: "set-policy", allow: policyDraft.length ? policyDraft : null }, policyDraft.length ? "Model access policy updated." : "All models are allowed.");
   const statusText = loading ? "Loading OpenClaw catalog..." : error ?? `${displayModels.length} models from OpenClaw`;
 
+  const waitingForAgent = Boolean(connectionPermissionsLoaded && scopedAgentId && loadingAgentId === scopedAgentId);
+  const loadingSetup = needsSetup && (loading || waitingForAgent);
   return <>
+    <PikoLoader
+      open={!showConnection && !agentModelPicker && (Boolean(saving) || loadingSetup || refreshing || catalogLoading)}
+      title={saving ? "Saving model settings" : refreshing ? "Refreshing models" : "Loading models"}
+      description={saving ? "Updating OpenClaw and checking availability." : "Checking providers and models in OpenClaw."}
+    />
     <OperationsPageLayout
       main={<div className="space-y-3">
         {sourceMission && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" href={"/missions/" + encodeURIComponent(sourceMission)}>← Return to task</Link>}

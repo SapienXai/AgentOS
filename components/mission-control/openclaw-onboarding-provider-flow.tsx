@@ -110,8 +110,10 @@ export function OpenClawOnboardingProviderFlow({
   );
   const [isOpeningTerminal, setIsOpeningTerminal] = useState(false);
   const [explicitProviderSummaries, setExplicitProviderSummaries] = useState<ExplicitProviderSummary[]>([]);
+  const [providersLoading, setProvidersLoading] = useState(true);
   const [explicitProviderError, setExplicitProviderError] = useState<string | null>(null);
   const {
+    isLoading: catalogLoading,
     models: sharedCatalogModels,
     error: sharedCatalogError,
     warning: sharedCatalogWarning
@@ -168,7 +170,7 @@ export function OpenClawOnboardingProviderFlow({
   });
 
   useEffect(() => {
-    void loadExplicitProviders();
+    void loadExplicitProviders().finally(() => setProvidersLoading(false));
   }, []);
 
   const providerDescriptors = useMemo(() => {
@@ -582,8 +584,8 @@ export function OpenClawOnboardingProviderFlow({
   return (
     <>
       <PikoLoader
-        open={showLoadingHero || isOpeningTerminal}
-        title={isOpeningTerminal ? "Opening provider terminal" : loadingHeroTitle}
+        open={showLoadingHero || isOpeningTerminal || providersLoading || catalogLoading}
+        title={isOpeningTerminal ? "Opening provider terminal" : showLoadingHero ? loadingHeroTitle : "Loading providers and models"}
         description={
           isOpeningTerminal
             ? "Opening the recovery command for this provider."

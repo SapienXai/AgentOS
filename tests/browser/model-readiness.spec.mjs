@@ -58,8 +58,10 @@ for (const theme of ["light", "dark"]) {
       await new ChannelAcceptanceFixture().install(page);
       const deadline = Date.now() + 3600000;
       let refreshed = false;
+      const pendingRefresh = Promise.withResolvers();
       await page.route("**/api/models/management**", async route => {
         refreshed ||= new URL(route.request().url()).searchParams.get("refresh") === "1";
+        if (refreshed) await pendingRefresh.promise;
         await route.fulfill({ json: {
           checkedAt: new Date().toISOString(), permissions: { canManageSecrets: true }, diagnostics: {},
           models: [], providers: [{
@@ -79,9 +81,63 @@ for (const theme of ["light", "dark"]) {
       await expect(card.locator("time").first()).toHaveAttribute("datetime", new Date(deadline).toISOString());
       expect(await card.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
       await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      const loader = page.getByRole("status", { name: "Refreshing models" });
+      try {
+        await expect(loader).toBeVisible();
+      } finally {
+        pendingRefresh.resolve();
+      }
+      await expect(loader).toHaveCount(0);
       await expect(card.getByText("Connected", { exact: true })).toBeVisible();
       await expect(card.getByText(/Weekly.*100% used/)).toBeVisible();
       await expect(card.getByText("Cooling down")).toHaveCount(0);
     });
   }
 }
+
+test("Piko follows saved sign-in activation through model verification", async ({ page }) => {
+  await new ChannelAcceptanceFixture().install(page);
+  const activation = Promise.withResolvers();
+  const verification = Promise.withResolvers();
+  let checking = false;
+  await page.route("**/api/models/management**", async route => {
+    if (route.request().method() === "POST") {
+      const { action } = route.request().postDataJSON();
+      if (action === "resume-chatgpt-sign-in") {
+        return route.fulfill({ json: { sessionId: "fixture", wizard: {
+          done: false, step: { id: "confirm", type: "confirm", message: "Activate this saved sign-in?" }
+        } } });
+      }
+      if (action === "wizard-next") {
+        await activation.promise;
+        checking = true;
+        return route.fulfill({ json: { wizard: { done: true, status: "done", modelActivation: { modelRef: "openai/fixture" } } } });
+      }
+      return route.fulfill({ json: {} });
+    }
+    if (checking) await verification.promise;
+    await route.fulfill({ json: {
+      checkedAt: new Date().toISOString(), permissions: { canManageSecrets: true }, diagnostics: {},
+      models: [], providers: [{
+        id: "openai", name: "OpenAI", modelCount: 0, availableModelCount: 0, status: "unavailable",
+        authMethods: [], prepareOptions: [],
+        profiles: [{ id: "openai:setup-fixture", reasonCode: "setup_inactive", status: "unavailable" }]
+      }]
+    } });
+  });
+  await page.goto("/models?view=providers&connect=openai");
+  await page.getByRole("button", { name: "Activate sign-in" }).click();
+  const confirm = page.getByRole("button", { name: "Continue", exact: true });
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  try {
+    await expect(confirm).toBeDisabled();
+    await expect(page.getByText("Updating provider connection", { exact: true })).toBeVisible();
+    activation.resolve();
+    await expect(page.getByText("Checking available models", { exact: true })).toBeVisible();
+  } finally {
+    activation.resolve();
+    verification.resolve();
+  }
+  await expect(page.getByText("Checking available models", { exact: true })).toHaveCount(0);
+});

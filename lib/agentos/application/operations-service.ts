@@ -383,7 +383,7 @@ async function hydrateCompletedOperationOutput(
   try {
     const payload = await adapter.getSessionHistory({ sessionKey, limit: 200 }, { timeoutMs: 8_000 });
     const gatewayResults = extractAgentChatMessagesFromSessionHistory(payload)
-      .filter((message) => message.role === "assistant" && message.text.trim())
+      .filter((message) => message.role === "assistant" && message.phase !== "commentary" && message.text.trim())
       .slice(-24)
       .map((message, index): OperationResult => ({
         id: message.id ?? `${job.id}:${latestRun?.id ?? job.lastRunAt}:${index}`,

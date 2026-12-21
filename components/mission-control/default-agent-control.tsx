@@ -1,5 +1,7 @@
 "use client";
 
+import { PikoLoader } from "@/components/ui/piko-loader";
+
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -42,6 +44,7 @@ export function DefaultAgentControl({ defaultAgent, agentId, onChange }: {
 
   return (
     <section aria-label="OpenClaw default agent" className="space-y-2 rounded-xl border border-border bg-muted/25 p-3">
+      <PikoLoader open={saving} title="Saving default agent" description="Updating OpenClaw." />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">OpenClaw default agent</p>

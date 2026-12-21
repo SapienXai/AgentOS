@@ -7,6 +7,7 @@ import Link from "next/link";
 import { resolveEmployeeWorkReadiness } from "@/lib/openclaw/readiness";
 import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 
+import type { ChatExecution } from "@/lib/openclaw/agent-chat-response";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,6 +17,7 @@ import { AgentChatMessageContent } from "@/components/mission-control/agent-chat
 import {
   agentChatStateEventName,
   markAgentChatAsSeen,
+  mergeAgentChatMessagesForRehydration,
   markAgentInboxAsSeen,
   reconcileAgentChatMessages,
   normalizeAgentChatMessagesForDisplay,
@@ -282,6 +284,7 @@ export function AgentChatDrawer({
   const [queueSnapshot, setQueueSnapshot] = useState<{
     chatKey: string;
     sessionId: string | null;
+    execution?: ChatExecution;
     pendingInputs: NativeChatQueue | null;
     before: string | null;
   }>();
@@ -435,9 +438,20 @@ export function AgentChatDrawer({
     const queueUrl = `${endpoint}?${params}`;
     params.delete("queue");
     params.set("watch", "1");
+    const finishedObservers = new Set<string>();
     let syncing = false;
     let needsSync = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let recovery: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    const checkAgain = (delay: number) => {
+      clearTimeout(recovery);
+      if (!controller.signal.aborted) recovery = setTimeout(() => void syncHistory(), delay);
+    };
+    const unavailable = () => {
+      setHistoryUnavailableFor(chatKey);
+      if (failures++ < 4) checkAgain(1000 * 2 ** failures);
+    };
 
     const syncHistory = async () => {
       if (document.visibilityState !== "visible") return;
@@ -446,12 +460,14 @@ export function AgentChatDrawer({
         return;
       }
       syncing = true;
-      const queueOnly = getAgentChatRunSnapshot(chatKey).isRunning;
+      clearTimeout(recovery);
+      const queueOnly = getAgentChatRunSnapshot(chatKey).isRunning && !finishedObservers.size;
+      const finished = new Set(finishedObservers);
       try {
         const response = await fetch(queueOnly ? queueUrl : historyUrl, {
           method: "GET",
           cache: "no-store",
-          signal: controller.signal
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
         });
 
         if (!response.ok) {
@@ -462,7 +478,7 @@ export function AgentChatDrawer({
               setOlderHistory((current) => current?.chatKey === chatKey ? undefined : current);
               writeAgentChatMessages(chatKey, []);
             } else {
-              setHistoryUnavailableFor(chatKey);
+              unavailable();
             }
           }
           return;
@@ -471,24 +487,51 @@ export function AgentChatDrawer({
         const payload = (await response.json().catch(() => null)) as {
           messages?: AgentChatMessage[];
           sessionId?: string | null;
+          execution?: ChatExecution;
           pendingInputs?: NativeChatQueue | null;
           before?: string | null;
         } | null;
 
-        if (controller.signal.aborted || !payload) return;
+        if (controller.signal.aborted) return;
+        if (!payload || (!queueOnly && !Array.isArray(payload.messages))) {
+          setQueueSnapshot(current => current?.chatKey === chatKey ? undefined : current);
+          unavailable();
+          return;
+        }
+        failures = 0;
+        // A quiet run can outlive both its HTTP observer and a dropped terminal SSE event.
+        if (payload.execution?.state === "running" || payload.pendingInputs?.items.some(item => item.state === "queued")) {
+          checkAgain(30_000);
+        }
         setQueueSnapshot((current) => ({
           chatKey,
           sessionId: payload.sessionId ?? null,
+          execution: payload.execution,
           pendingInputs: payload.pendingInputs ?? null,
           before: queueOnly && current?.chatKey === chatKey && current.sessionId === payload.sessionId
             ? current.before : payload.before ?? null
         }));
         setHistoryUnavailableFor((current) => current === chatKey ? undefined : current);
         setChatAccessDeniedFor((current) => current === chatKey ? undefined : current);
-        if (queueOnly || getAgentChatRunSnapshot(chatKey).isRunning || revealingReplies.current.size > 0 || !Array.isArray(payload.messages)) return;
+        if (queueOnly || !Array.isArray(payload.messages)) return;
 
         const currentMessages = readAgentChatMessages(chatKey);
-        const mergedMessages = reconcileAgentChatMessages(currentMessages, payload.messages);
+        let mergedMessages: AgentChatMessage[];
+        if (getAgentChatRunSnapshot(chatKey).isRunning) {
+          // Restore only the finished turns. Other streams still own their local reply placeholders.
+          const replies = payload.messages.filter(m => m.role === "assistant" && m.runId && finished.has(m.runId));
+          const confirmed = new Set(replies.filter(m => m.phase !== "commentary").map(m => m.runId));
+          if (!confirmed.size) return;
+          for (const id of confirmed) if (id) finishedObservers.delete(id);
+          mergedMessages = mergeAgentChatMessagesForRehydration(
+            currentMessages.filter(m => m.role !== "assistant" || !m.runId || !confirmed.has(m.runId)),
+            replies.filter(m => confirmed.has(m.runId))
+          );
+        } else {
+          if (revealingReplies.current.size > 0) return;
+          finishedObservers.clear();
+          mergedMessages = reconcileAgentChatMessages(currentMessages, payload.messages);
+        }
 
         if (agentChatMessagesEqual(currentMessages, mergedMessages)) {
           return;
@@ -498,7 +541,7 @@ export function AgentChatDrawer({
       } catch {
         if (!controller.signal.aborted) {
           setQueueSnapshot((current) => current?.chatKey === chatKey ? undefined : current);
-          setHistoryUnavailableFor(chatKey);
+          unavailable();
         }
       } finally {
         syncing = false;
@@ -519,22 +562,30 @@ export function AgentChatDrawer({
     events.addEventListener("history", scheduleSync);
     events.addEventListener("open", scheduleSync);
     refreshConversation.current = scheduleSync;
-    let wasRunning = getAgentChatRunSnapshot(chatKey).isRunning;
+    let observed = getAgentChatRunSnapshot(chatKey).runs;
     const reconcileAfterSend = (event: Event) => {
       if ((event as CustomEvent<{ agentId: string }>).detail?.agentId !== chatKey) return;
-      const isRunning = getAgentChatRunSnapshot(chatKey).isRunning;
-      if (wasRunning !== isRunning) scheduleSync();
-      wasRunning = isRunning;
+      const next = getAgentChatRunSnapshot(chatKey).runs;
+      if (next.length === observed.length && next.every((run, i) =>
+        run.userMessageId === observed[i].userMessageId && run.runId === observed[i].runId)) return;
+      for (const run of observed) {
+        if (run.runId && !next.some(item => item.userMessageId === run.userMessageId)) finishedObservers.add(run.runId);
+      }
+      observed = next;
+      scheduleSync();
     };
     window.addEventListener(agentChatStateEventName, reconcileAfterSend);
     void syncHistory();
     document.addEventListener("visibilitychange", scheduleSync);
     window.addEventListener("focus", scheduleSync);
+    window.addEventListener("online", scheduleSync);
 
     return () => {
       controller.abort();
       pageLoad.current?.abort();
       events.close();
+      clearTimeout(recovery);
+      window.removeEventListener("online", scheduleSync);
       refreshConversation.current = () => {};
       window.removeEventListener(agentChatStateEventName, reconcileAfterSend);
       clearTimeout(timer);
@@ -613,7 +664,14 @@ export function AgentChatDrawer({
   }, [agent.id, inboxItems.length, isVisible, messages]);
 
   const canSend = !chatAccessDenied && !archived && preparingFilesFor !== chatKey && Boolean(draft.trim());
-  const stopRunId = runSnapshot.runs[0]?.runId;
+  const nativeRunning = queue?.execution?.state === "running";
+  const queuedIds = new Set(queue?.pendingInputs?.items.flatMap(item =>
+    item.state === "queued" && item.runId ? [item.runId] : []));
+  const activeIds = queue?.execution?.runIds.filter(id => !queuedIds.has(id)) ?? [];
+  const localActive = runSnapshot.runs.filter(run => run.runId && !queuedIds.has(run.runId));
+  const stopRunId = activeIds.length === 1 ? activeIds[0] :
+    !activeIds.length && localActive.length === 1 ? localActive[0].runId : null;
+  const working = nativeRunning || runSnapshot.isRunning || Boolean(queue?.pendingInputs?.items.some(item => item.state === "queued"));
 
   const displayedMessages = useMemo(() => {
     if (chatAccessDenied) return [];
@@ -621,7 +679,11 @@ export function AgentChatDrawer({
     const currentIds = new Set(messages.map(({ id }) => id));
     return [...olderPage.messages.filter(({ id }) => !currentIds.has(id)), ...messages];
   }, [chatAccessDenied, messages, olderPage]);
-  const hasConversation = displayedMessages.length > 0 || inboxItems.length > 0;
+  const lastMessage = displayedMessages.at(-1);
+  const hasConversation = working || Boolean(lastMessage) || inboxItems.length > 0;
+  const outcome = queue?.execution?.state;
+  const needsConfirmation = !working && lastMessage?.status === "sent" &&
+    (lastMessage.phase === "commentary" || (lastMessage.role === "user" && !lastMessage.localAction));
 
   const loadOlder = async () => {
     if (!olderCursor || !queue?.sessionId || (pageLoad.current && !pageLoad.current.signal.aborted)) return;
@@ -680,6 +742,7 @@ export function AgentChatDrawer({
         description: error instanceof Error ? error.message : undefined
       });
     } finally {
+      refreshConversation.current();
       setStoppingReply(false);
     }
   };
@@ -790,7 +853,7 @@ export function AgentChatDrawer({
   };
 
   const repairGatewayAccess = async (messageId: string, action: AgentChatGatewayRepairAction) => {
-    if (repairingGatewayMessageId || runSnapshot.isRunning) {
+    if (repairingGatewayMessageId || working) {
       return;
     }
 
@@ -883,7 +946,7 @@ export function AgentChatDrawer({
       {savedConversation && queue?.sessionId && !chatAccessDenied ? (
         <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-1 sm:px-6">
           {archived ? <p className="text-xs text-muted-foreground">Restore this conversation to send messages.</p> : <span />}
-          <Button type="button" variant="ghost" size="sm" disabled={updatingArchive || runSnapshot.isRunning}
+          <Button type="button" variant="ghost" size="sm" disabled={updatingArchive || working}
             onClick={() => archived ? void changeArchive() : setArchiveConfirmation(savedConversation.id)}>
             {archived ? "Restore conversation" : "Archive conversation"}
           </Button>
@@ -911,7 +974,8 @@ export function AgentChatDrawer({
         </p>
       ) : historyUnavailableFor === chatKey ? (
         <p role="status" className="shrink-0 border-b border-border/70 px-4 py-2 text-sm text-muted-foreground sm:px-6">
-          OpenClaw chat history is unavailable. Reopen this chat after the Gateway reconnects.
+          Connection interrupted. The current reply is unconfirmed.{" "}
+          <button type="button" className="underline" onClick={() => refreshConversation.current()}>Check again</button>
         </p>
       ) : null}
       {isVisible && !chatAccessDenied && isWorkspaceManager(agent) && onConnectApps ? (
@@ -928,7 +992,7 @@ export function AgentChatDrawer({
       ) : null}
       {isVisible && !chatAccessDenied && isWorkspaceManager(agent) ? (
         <WorkspaceManagerApprovals key={chatKey} agentId={agent.id} conversationId={conversationId}
-          active={runSnapshot.isRunning} onRefresh={onRefresh} />
+          active={working} onRefresh={onRefresh} />
       ) : null}
       <div className="relative min-h-0 flex-1">
         <div
@@ -957,7 +1021,11 @@ export function AgentChatDrawer({
               const isUser = entry.role === "user";
               const isSystem = entry.role === "system";
               const activeRun = runSnapshot.runs.find((run) => run.assistantMessageId === entry.id);
-              const isPendingUser = isUser && runSnapshot.runs.some((run) => run.userMessageId === entry.id);
+              const userRun = isUser ? runSnapshot.runs.find(run => run.userMessageId === entry.id) : undefined;
+              const isPendingUser = Boolean(userRun && !userRun.runId);
+              const isQueued = Boolean(entry.runId && queuedIds.has(entry.runId));
+              const queuedReply = Boolean(activeRun?.runId && queuedIds.has(activeRun.runId));
+              if (queuedReply && !entry.text) return null;
               const progressiveReply = isVisible && entry.role === "assistant" && entry.submissionId &&
                 entry.id === `${entry.submissionId}:reply` && entry.status !== "error" && !entry.localAction;
               const errorMessage = entry.errorMessage?.trim();
@@ -988,6 +1056,11 @@ export function AgentChatDrawer({
                       ) : isSystem ? (
                         <div className="rounded-xl border-l-2 border-border bg-muted/40 px-4 py-3 text-sm leading-6 text-muted-foreground">
                           <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{entry.text}</p>
+                        </div>
+                      ) : entry.phase === "commentary" ? (
+                        <div className="border-l-2 border-border pl-3 text-sm text-muted-foreground">
+                          <span className="text-xs font-medium">Progress update</span>
+                          <AgentChatMessageContent text={entry.text} />
                         </div>
                       ) : (
                         <AgentChatMessageContent text={entry.text} className="text-[15px] leading-7"
@@ -1020,7 +1093,11 @@ export function AgentChatDrawer({
                         />
                       ) : null}
 
-                      {isPendingUser ? <p className="mt-1.5 text-xs text-muted-foreground">Sending…</p> : null}
+                      {isUser && (userRun || isQueued) ? (
+                        <p className="mt-1.5 text-xs text-muted-foreground">
+                          {isQueued ? "Queued" : isPendingUser ? "Sending…" : "Accepted"}
+                        </p>
+                      ) : null}
 
                       {entry.status === "error" ? (
                         <div className={cn("mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs", isUser && "justify-end")}>
@@ -1046,7 +1123,7 @@ export function AgentChatDrawer({
                               variant="ghost"
                               size="sm"
                               onClick={() => void repairGatewayAccess(entry.id, gatewayRepairAction)}
-                              disabled={Boolean(repairingGatewayMessageId) || runSnapshot.isRunning}
+                              disabled={Boolean(repairingGatewayMessageId) || working}
                               title={gatewayRepairAction.detail}
                               className="h-7 rounded-full px-2 text-xs font-medium text-foreground hover:bg-muted"
                             >
@@ -1110,6 +1187,19 @@ export function AgentChatDrawer({
               ) : null}
             </div>
           ) : null}
+          {!chatAccessDenied && historyUnavailableFor !== chatKey && needsConfirmation && (
+            <div role="status" className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+              {outcome === "failed" ? "OpenClaw reported a failed run." :
+                outcome === "cancelled" ? "Reply stopped." : "Final reply not confirmed."}
+              <button type="button" className="min-h-10 underline" onClick={() => refreshConversation.current()}>Check again</button>
+            </div>
+          )}
+          {!chatAccessDenied && nativeRunning && (
+            <div role="status" aria-live="polite" className="mb-2 flex items-center gap-2 text-sm">
+              <span aria-hidden="true" className="agent-chat-activity-dot size-2 rounded-full bg-violet-500" />
+              Working…
+            </div>
+          )}
           {!chatAccessDenied && queue?.pendingInputs && queue.pendingInputs.total > 0 ? (
             <details className="mb-2 rounded-lg border border-border px-3 py-2 text-sm">
               <summary className="cursor-pointer font-medium">
@@ -1245,7 +1335,7 @@ export function AgentChatDrawer({
               ))}
             </ul>
           ) : null}
-          {runSnapshot.isRunning || queue?.pendingInputs?.items.some(({ state }) => state === "queued") ? (
+          {working ? (
             <Button type="button" size="sm" variant="ghost" disabled={!canSend} onClick={() => void send("steer")}>
               Send as steering input
             </Button>
@@ -1296,6 +1386,7 @@ function agentChatMessagesEqual(left: readonly AgentChatMessage[], right: readon
         message.createdAt === other.createdAt &&
         message.status === other.status &&
         message.errorMessage === other.errorMessage &&
+        message.phase === other.phase &&
         message.runId === other.runId
     );
   });

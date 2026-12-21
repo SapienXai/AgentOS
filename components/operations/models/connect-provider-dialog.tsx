@@ -1,5 +1,7 @@
 "use client";
 
+import { PikoLoader } from "@/components/ui/piko-loader";
+
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, Copy, KeyRound, Link2, LoaderCircle, Plus, Settings2, X } from "lucide-react";
 
@@ -47,6 +49,19 @@ type CustomRemovalImpact = {
 
 type ActionResponse = { error?: string; sessionId?: string; wizard?: ModelSetupWizardResult; impact?: CustomRemovalImpact };
 
+function providerActionTitle(action: unknown) {
+  switch (action) {
+    case "start-auth": return "Starting sign-in";
+    case "start-prepare": return "Preparing model";
+    case "start-activation": return "Activating connection";
+    case "wizard-cancel": return "Cancelling setup";
+    case "logout": return "Disconnecting account";
+    case "inspect-custom-provider-removal": return "Checking affected models";
+    case "remove-custom-provider": return "Removing provider";
+    default: return "Updating provider connection";
+  }
+}
+
 async function requestProviderAction(body: Record<string, unknown>) {
   const response = await fetch("/api/models/management", {
     method: "POST",
@@ -88,7 +103,8 @@ export function ConnectProviderDialog({
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(initialProviderId && initialProviderId !== "custom" ? initialProviderId : null);
   const [authChoice, setAuthChoice] = useState<string | null>(null);
   const [apiKey, setApiKey] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [pendingTitle, setPendingTitle] = useState<string | null>(null);
+  const busy = pendingTitle !== null;
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<ActiveWizard | null>(null);
   const pendingTab = useRef<Window | null>(null);
@@ -124,7 +140,7 @@ export function ConnectProviderDialog({
       setSelectedProviderId(null);
       setAuthChoice(null);
       setApiKey("");
-      setBusy(false);
+      setPendingTitle(null);
       setError(null);
       setWizard(null);
       setWizardValue("");
@@ -149,7 +165,7 @@ export function ConnectProviderDialog({
 
   const runAction = async (body: Record<string, unknown>) => {
     const generation = wizardGenerationRef.current;
-    setBusy(true);
+    setPendingTitle(providerActionTitle(body.action));
     setError(null);
     try {
       return await requestProviderAction(body);
@@ -159,14 +175,24 @@ export function ConnectProviderDialog({
       }
       throw cause;
     } finally {
-      if (wizardGenerationRef.current === generation) setBusy(false);
+      if (wizardGenerationRef.current === generation) setPendingTitle(null);
+    }
+  };
+
+  const checkModels = async (modelRef?: string) => {
+    const generation = wizardGenerationRef.current;
+    setPendingTitle("Checking available models");
+    try {
+      return await onComplete(modelRef);
+    } finally {
+      if (wizardGenerationRef.current === generation) setPendingTitle(null);
     }
   };
 
   const finishSuccessfulWizard = async (active: ActiveWizard, state: Extract<ModelSetupWizardState, { phase: "done" }>) => {
     if (wizardSessionRef.current !== active.sessionId) return;
     if (!state.ready && active.flow === "auth") {
-      await onComplete();
+      await checkModels();
       if (wizardSessionRef.current !== active.sessionId) return;
       wizardSessionRef.current = null;
       setWizard(null);
@@ -177,7 +203,7 @@ export function ConnectProviderDialog({
       setWizard({ ...active, state: { phase: "error", message: active.flow === "prepare" ? "OpenClaw prepared this model, but live activation has not completed." : "OpenClaw did not verify this provider connection yet." } });
       return;
     }
-    const modelReady = await onComplete(state.modelActivation?.modelRef);
+    const modelReady = await checkModels(state.modelActivation?.modelRef);
     if (wizardSessionRef.current !== active.sessionId) return;
     if (state.gatewayRestartRequired) {
       wizardSessionRef.current = null;
@@ -345,7 +371,7 @@ export function ConnectProviderDialog({
     if (sessionId) {
       await runAction({ action: "wizard-cancel", sessionId }).catch(() => undefined);
     } else {
-      setBusy(false);
+      setPendingTitle(null);
       setError(null);
     }
   };
@@ -375,7 +401,7 @@ export function ConnectProviderDialog({
       });
       toast.success(disconnectTarget.profileId ? "Account disconnected." : `${selectedProvider.name} disconnected.`);
       setDisconnectTarget(null);
-      await onComplete();
+      await checkModels();
     } catch {
       // Keep the failure next to the confirmation action.
     }
@@ -386,7 +412,7 @@ export function ConnectProviderDialog({
     try {
       await runAction({ ...action, provider: selectedProvider.id });
       toast.success(success);
-      await onComplete();
+      await checkModels();
       return true;
     } catch {
       return false;
@@ -416,7 +442,7 @@ export function ConnectProviderDialog({
       });
       setCustomApiKey("");
       toast.success("Custom provider saved.", { description: "OpenClaw will include it in the model catalog." });
-      await onComplete();
+      await checkModels();
       onOpenChange(false);
     } catch {
       // The actionable error remains visible inside the dialog.
@@ -432,6 +458,10 @@ export function ConnectProviderDialog({
   const signInUrl = wizard?.authChoice === chatGptChoice && wizard.flow === "auth" &&
     activeStep?.executor !== "gateway" && (activeStep?.type === "note" || activeStep?.type === "text") ? chatGptUrl(activeStep) : null;
 
+  const state = wizard?.state;
+  const preparing = state?.phase === "starting" || state?.phase === "progressing" ||
+    (state?.phase === "step" && (state.busy || state.step?.type === "progress"));
+
   return (
     <MissionControlDialogShell open={open} onOpenChange={handleOpenChange}
       onCloseAutoFocus={onCloseAutoFocus} variant="quiet" surfaceTheme={surfaceTheme}
@@ -446,6 +476,11 @@ export function ConnectProviderDialog({
           </Button>
         </>
       ) : null}>
+          <PikoLoader
+            open={open && !signInUrl && (busy || (preparing && !error))}
+            title={pendingTitle ?? (activeStep?.deviceCode ? "Waiting for sign-in" : "Preparing provider setup")}
+            description={activeStep?.deviceCode ? "Finish sign-in with the displayed code." : "Waiting for OpenClaw."}
+          />
           {removalImpact && selectedProvider ? (
             <div className="space-y-4">
               <div>
@@ -631,9 +666,12 @@ function ChatGptHandoff({ url, step, busy, error, advance }: {
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-semibold">Sign in with ChatGPT</h3>
-      {!error && <p role="status" className="text-sm text-muted-foreground">
-        {manual ? "Paste the final address from the sign-in tab." :
-          "Finish signing in on the computer running OpenClaw. This dialog updates automatically."}
+      <PikoLoader inline open={!error && (!manual || busy)}
+        title={manual ? "Checking sign-in" : "Waiting for ChatGPT sign-in"}
+        description={manual ? "Waiting for OpenClaw." :
+          "Finish signing in on the computer running OpenClaw. This dialog updates automatically."} />
+      {manual && !busy && !error && <p role="status" className="text-sm text-muted-foreground">
+        Paste the final address from the sign-in tab.
       </p>}
       {error && <ErrorNotice message={error} />}
       <Button asChild className="w-full">

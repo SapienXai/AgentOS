@@ -102,3 +102,24 @@ test("a confirmed stop settles the exact run even when its stream errors first",
     { status: "sent", runId: "stop-native-run" }
   ]);
 });
+
+test("admission ends sending before the assistant finishes", async (context) => {
+  let close!: () => void;
+  context.mock.method(globalThis, "fetch", async () => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"type":"admitted","runId":"native"}\n'));
+      close = () => controller.close();
+    }
+  }), { headers: { "Content-Type": "application/x-ndjson" } }));
+  const sending = sendAgentChatMessage({ agentId: "admission", text: "Question" });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  try {
+    const [user] = readAgentChatMessages("admission");
+    assert.equal(user.status, "sent");
+    assert.equal(user.runId, "native");
+    assert.equal(getAgentChatRunSnapshot("admission").isRunning, true);
+  } finally {
+    close();
+    await sending;
+  }
+});

@@ -60,7 +60,7 @@ export type SendAgentChatMessageOptions = {
 };
 
 const activeAgentChatRuns = new Map<string, Set<ActiveAgentChatRun>>();
-const agentChatWaitHeartbeatMs = [15_000, 45_000, 90_000];
+
 
 export function getAgentChatRunSnapshot(chatKey: string): AgentChatRunSnapshot {
   const runs = Array.from(activeAgentChatRuns.get(chatKey) ?? [], (run) => ({ ...run }));
@@ -193,19 +193,6 @@ async function runAgentChatTurn({
       return entry.text.trim() ? [{ ...entry, status: "sent" }] : [];
     }));
   };
-  const startedAt = Date.now();
-  let heartbeatIndex = 0;
-  const heartbeatTimer = globalThis.setInterval(() => {
-    const threshold = agentChatWaitHeartbeatMs[heartbeatIndex];
-
-    if (!threshold || Date.now() - startedAt < threshold) {
-      return;
-    }
-
-    heartbeatIndex += 1;
-    updateAgentChatStatus(chatKey, run, resolveAgentChatWaitStatusMessage(threshold, assistantTextReceived));
-  }, 1000);
-
   try {
     const response = await fetch(`/api/agents/${encodeURIComponent(agentId)}/chat`, {
       method: "POST",
@@ -231,6 +218,9 @@ async function runAgentChatTurn({
       }
       if (event.type === "admitted") {
         run.runId = event.runId;
+        updateAgentChatMessages(chatKey, current => current.map(entry =>
+          entry.id === userMessageId ? { ...entry, runId: event.runId, status: "sent" as const } : entry
+        ));
         updateAgentChatStatus(chatKey, run, "Accepted by OpenClaw…");
         return;
       }
@@ -242,7 +232,7 @@ async function runAgentChatTurn({
       if (event.type === "assistant") {
         const eventText = sanitizeAgentChatVisibleText(event.text);
         if (!eventText) {
-          updateAgentChatStatus(chatKey, run, "Agent is thinking...");
+          updateAgentChatStatus(chatKey, run, "Waiting for a response…");
           return;
         }
 
@@ -327,6 +317,7 @@ async function runAgentChatTurn({
     const message = rejectionConfirmed ? errorMessage : run.runId
       ? "OpenClaw accepted this message. Its reply could not be confirmed. Check the conversation history."
       : "Delivery could not be confirmed. Check the conversation history before sending again.";
+    const observing = Boolean(run.runId && !rejectionConfirmed);
     const partialText = assistantTextReceived ? latestAssistantText.trim() : "";
 
     updateAgentChatMessages(chatKey, (current) =>
@@ -340,6 +331,7 @@ async function runAgentChatTurn({
 
           if (entry.id === assistantMessageId) {
             if (partialText.length > 0) {
+              if (observing) return { ...entry, runId: run.runId, text: partialText, status: "sent" as const, phase: "commentary" as const };
               return { ...entry, text: partialText, status: "error" as const, errorMessage: message };
             }
 
@@ -353,7 +345,6 @@ async function runAgentChatTurn({
 
     onError?.(message, rejectionConfirmed);
   } finally {
-    globalThis.clearInterval(heartbeatTimer);
     const runs = activeAgentChatRuns.get(chatKey);
     runs?.delete(run);
     if (!runs?.size) activeAgentChatRuns.delete(chatKey);
@@ -390,22 +381,6 @@ function renderAgentReplyText(result: MissionResponse) {
     .filter(Boolean)
     .join("\n\n");
   return payloadText || sanitizeAgentChatVisibleText(result.summary);
-}
-
-function resolveAgentChatWaitStatusMessage(thresholdMs: number, assistantTextReceived: boolean) {
-  if (assistantTextReceived) {
-    return "Reply text arrived; waiting for OpenClaw final confirmation...";
-  }
-
-  if (thresholdMs >= 90_000) {
-    return "Still waiting for OpenClaw final confirmation. The agent may be doing work before a reply is available.";
-  }
-
-  if (thresholdMs >= 45_000) {
-    return "OpenClaw is still working. AgentOS has not received reply text yet.";
-  }
-
-  return "Still waiting for OpenClaw to start the reply...";
 }
 
 function readRenamedAgent(meta: MissionResponse["meta"]) {

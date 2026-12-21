@@ -409,20 +409,22 @@ export function AgentModelPickerDialog({
   return (
     <>
       <PikoLoader
-        open={saving || Boolean(removingModelId) || deleteImpactLoading}
+        open={saving || Boolean(removingModelId) || deleteImpactLoading || (open && catalogLoading)}
         title={
           saving
             ? "Changing agent model"
             : removingModelId
               ? "Removing model"
-              : "Checking model impact"
+              : deleteImpactLoading ? "Checking model impact" : "Loading agent models"
         }
         description={
           saving
             ? "Updating the OpenClaw model assignment and refreshing agent state."
             : removingModelId
               ? "Reassigning affected agents and updating OpenClaw configuration."
-              : "Checking affected agents and the OpenClaw global default."
+              : deleteImpactLoading
+                ? "Checking affected agents and the OpenClaw global default."
+                : "Checking available models in OpenClaw."
         }
       />
       <Dialog open={open} onOpenChange={onOpenChange}>

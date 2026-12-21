@@ -1,3 +1,5 @@
+import { chatHistoryPartId } from "@/lib/openclaw/agent-chat-response";
+
 export type AgentChatRole = "user" | "assistant" | "system";
 export type AgentChatStatus = "sending" | "sent" | "error";
 
@@ -11,6 +13,8 @@ export type AgentChatMessage = {
   runId?: string | null;
   submissionId?: string | null;
   messageSeq?: number | null;
+  phase?: "commentary" | "final";
+  segmentId?: string;
   deliverables?: Array<{ path: string; href: string }>;
   localAction?: boolean;
 };
@@ -130,12 +134,14 @@ export function mergeAgentChatMessagesForRehydration(
   const byId = new Map<string, AgentChatMessage>();
   const byIdentity = new Map<string, AgentChatMessage>();
 
-  for (const message of [...currentMessages, ...rehydratedMessages]) {
-    if (!isAgentChatMessage(message)) {
+  for (const row of [...currentMessages, ...rehydratedMessages]) {
+    if (!isAgentChatMessage(row)) {
       continue;
     }
 
-    const identityKey = message.submissionId?.trim()
+    const id = chatHistoryPartId(row.id, row);
+    const message = id === row.id ? row : { ...row, id };
+    const identityKey = message.submissionId?.trim() && message.phase !== "commentary"
       ? `submission:${message.role}:${message.submissionId.trim()}`
       : `message:${message.id}`;
     const existing = byIdentity.get(identityKey);
@@ -236,7 +242,7 @@ export function resolveAgentChatLatestAssistantAt(messages: AgentChatMessage[]) 
   let latest = null as number | null;
 
   for (const message of messages) {
-    if (message.role !== "assistant" || message.status !== "sent") {
+    if (message.role !== "assistant" || message.status !== "sent" || message.phase === "commentary") {
       continue;
     }
 
@@ -256,7 +262,7 @@ export function resolveAgentChatUnreadCount(messages: AgentChatMessage[], lastSe
   const seenAt = typeof lastSeenAt === "number" && Number.isFinite(lastSeenAt) ? lastSeenAt : null;
 
   return messages.reduce((count, message) => {
-    if (message.role !== "assistant" || message.status !== "sent") {
+    if (message.role !== "assistant" || message.status !== "sent" || message.phase === "commentary") {
       return count;
     }
 

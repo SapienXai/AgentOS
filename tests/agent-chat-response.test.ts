@@ -11,6 +11,7 @@ import {
   extractLatestAssistantTextFromSessionHistory,
   incompleteAgentChatConfirmationMessage,
   isCompletedEmptyAgentChatResponse,
+  readChatExecution,
   recoverStreamedAgentChatResponse,
   resolveAgentChatContextFailureMessage,
   resolveAgentChatRuntimeFailureMessage,
@@ -307,4 +308,43 @@ test("agent chat response helper explains OpenClaw reply session conflicts", () 
     ),
     conflictedAgentChatSessionMessage
   );
+});
+
+test("Gateway segment and final with identical transcript identity retain the answer", () => {
+  const row = { role: "assistant", timestamp: 100, __openclaw: { id: "shared", seq: 187, runId: "native-run" } };
+  const messages = extractAgentChatMessagesFromSessionHistory({ messages: [
+    { ...row, openclawStreamFallback: { source: "segment", itemId: "a" }, content: [{ type: "text", text: "Checking" }] },
+    { ...row, stopReason: "stop", content: [
+      { type: "thinking", text: "private" },
+      { type: "text", text: "Done", textSignature: JSON.stringify({ phase: "final_answer" }) }
+    ] }
+  ] });
+  assert.deepEqual(messages.map(m => m.text), ["Checking", "Done"]);
+  assert.deepEqual(messages.map(m => m.phase), ["commentary", "final"]);
+  assert.equal(messages[1].runId, "native-run");
+});
+
+test("a single assistant record separates commentary and final without exposing reasoning", () => {
+  const rows = extractAgentChatMessagesFromSessionHistory({ messages: [{
+    role: "assistant", content: [
+      { type: "text", text: "Checking", textSignature: '{"phase":"commentary"}' },
+      { type: "reasoning", text: "private" },
+      { type: "text", text: "Done", textSignature: '{"phase":"final_answer"}' }
+    ]
+  }] });
+  assert.deepEqual(rows.map(m => m.text), ["Checking", "Done"]);
+});
+
+test("native execution evidence is scoped, minimal and never infers idle from missing state", () => {
+  const snapshot = (sessionInfo: object) => readChatExecution({ sessionKey: "key", sessionId: "s", sessionInfo }, "key");
+  const unknown = { state: "unknown", runIds: [] };
+  assert.deepEqual(snapshot({}), unknown);
+  assert.deepEqual(snapshot({ hasActiveRun: true, key: "other" }), unknown);
+  assert.deepEqual(snapshot({ hasActiveRun: true, sessionId: "other" }), unknown);
+  assert.deepEqual(snapshot({ hasActiveRun: false, activeRunIds: ["a"] }), unknown);
+  assert.deepEqual(snapshot({ hasActiveRun: true, activeRunIds: ["a", "a", null], owner: "private" }),
+    { state: "running", runIds: ["a"] });
+  assert.deepEqual(snapshot({ hasActiveRun: false, status: "done" }), { state: "idle", runIds: [] });
+  assert.deepEqual(snapshot({ hasActiveRun: false, status: "failed" }), { state: "failed", runIds: [] });
+  assert.deepEqual(snapshot({ hasActiveRun: false, abortedLastRun: true }), { state: "cancelled", runIds: [] });
 });
