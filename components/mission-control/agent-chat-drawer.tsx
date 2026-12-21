@@ -471,7 +471,7 @@ export function AgentChatDrawer({
     let failures = 0;
     const checkAgain = (delay: number) => {
       clearTimeout(recovery);
-      if (!controller.signal.aborted) recovery = setTimeout(() => void syncHistory(), delay);
+      if (timer === undefined && !controller.signal.aborted) recovery = setTimeout(() => void syncHistory(), delay);
     };
     const unavailable = () => {
       setHistoryUnavailableFor(chatKey);
@@ -613,6 +613,8 @@ export function AgentChatDrawer({
     };
     const scheduleSync = () => {
       if (timer !== undefined || controller.signal.aborted) return;
+      // An earlier event-driven read supersedes the fallback poll.
+      clearTimeout(recovery);
       timer = setTimeout(() => {
         timer = undefined;
         void syncHistory();
@@ -652,7 +654,8 @@ export function AgentChatDrawer({
       scheduleSync();
     };
     window.addEventListener(agentChatStateEventName, reconcileAfterSend);
-    void syncHistory();
+    // Let a same-tick unmount abort the initial read before it reaches the Gateway.
+    queueMicrotask(() => void syncHistory());
     document.addEventListener("visibilitychange", scheduleSync);
     window.addEventListener("focus", scheduleSync);
     // Losing internet access can still leave a loopback Gateway reachable.
