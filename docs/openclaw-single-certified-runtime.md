@@ -77,7 +77,9 @@ CI starts a loopback Gateway and uses the official AgentOS client with a determi
 
 Two additional checks can run in the same command by setting environment variables.
 
-- Set `AGENTOS_CHAT_BROWSER=1` after a production build with Playwright Chromium installed. The test starts a temporary Next server, checks unauthenticated access is rejected, sends two messages, reloads while the second is pending and checks both exchanges and the request counts. The provider is deterministic.
+- Set `AGENTOS_CHAT_BROWSER=1` after a production build with Playwright Chromium installed. The test starts a temporary Next server and checks that unauthenticated access is rejected. Two browser contexts talk to separate agents in one disposable workspace. The first queues a follow-up and goes offline while the second answers. After reconnection and reload, the test checks transcript isolation, three submissions and three inferences. The provider is deterministic.
 - Set `AGENTOS_CHAT_OLLAMA_MODEL` to the exact name and tag of an installed local model on loopback port 11434. This checks real incremental output, saved model identity and cancellation during a second response. The test does not download a model.
 
 The browser and local inference checks have separate report entries. Their absence means those checks were not requested. This procedure does not establish live channel delivery, hosted model access or release readiness.
+
+For repeatable UI fault injection, run `pnpm exec playwright test tests/browser/agent-chat-*.spec.mjs`. These tests simulate long elapsed time, unavailable history, delayed streams, agent switching and rapid submissions. They check the operator view, including draft preservation and recovery without automatic resubmission. The Gateway remains authoritative for run and queue state. A missing active ID triggers a history read. Only a matching final reply can retire a still-open observer as completed.
