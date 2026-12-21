@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-21T10:43:20.662Z",
+  "generatedAt": "2026-12-21T11:43:17.341Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "agentosHead": "9cd8d8662e63469c9900ac2838c1b8c02c0fbb62",
-    "certifiedCodeHead": "9cd8d8662e63469c9900ac2838c1b8c02c0fbb62",
-    "branch": "",
+    "agentosHead": "c8bb17e8aa70df9e44fd4cb173ba60b5862e9898",
+    "certifiedCodeHead": "c8bb17e8aa70df9e44fd4cb173ba60b5862e9898",
+    "branch": "main",
     "workingTreeClean": true,
     "repositoryDirtyFilesCount": 0,
-    "gitDescribe": "archive/branches/2026-12-07/codex/reuse-gateway-snapshot-inventory-104-g9cd8d866",
+    "gitDescribe": "archive/branches/2026-12-07/codex/reuse-gateway-snapshot-inventory-108-gc8bb17e8",
     "openClaw": {
       "version": "2026.12.7",
       "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
@@ -126,8 +126,8 @@
       "talk-session-close-disposition",
       "update-run-consent-identity-v1"
     ],
-    "connectionId": "63a50153-2f53-42ae-9d2e-3dfc0f1b42d3",
-    "deviceId": "0bdf2265c277667eb10762134154fda4cb6ff752a7dfc8a4f14ea8aa2b59716d"
+    "connectionId": "b9e9894b-df09-48b5-bccc-fc9a52790911",
+    "deviceId": "12769954bf35897a7264308eb1d5cfd20e4e45b9e42404cc2e19317482bebdb7"
   },
   "auth": {
     "defaultSharedStateMode": "managed-write",
@@ -721,8 +721,8 @@
     }
   ],
   "observations": {
-    "firstConnectionId": "63a50153-2f53-42ae-9d2e-3dfc0f1b42d3",
-    "reconnectConnectionId": "39d01722-488f-4ed9-aa3a-b2d635ea6baa",
+    "firstConnectionId": "b9e9894b-df09-48b5-bccc-fc9a52790911",
+    "reconnectConnectionId": "71bafd49-2d24-421f-aac0-9e6909273ca0",
     "deviceIdStableAcrossRestart": true,
     "eventBridgeStarted": true,
     "eventBridgeReconnected": true,
