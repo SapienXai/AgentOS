@@ -147,3 +147,28 @@ test("parallel work, a queued message and the active reply stay distinct during 
   expect(state.posts).toHaveLength(0);
   expect(state.patches).toHaveLength(0);
 });
+
+test("a confirmed dismissal survives stale native history without hiding new work", async ({ page }) => {
+  const retired = { id: "old", state: "cancelled", runId: "cancelled-run", text: "" };
+  const state = await openChat(page, [retired]);
+  const dismiss = page.getByRole("button", { name: "Dismiss", exact: true });
+  state.result = { dismissedIds: ["other"] };
+  await dismiss.click();
+  await expect(page.getByRole("status").filter({ hasText: "Dismissal unconfirmed" })).toBeVisible();
+  state.result = { dismissedIds: [retired.id] };
+  await dismiss.click();
+  await expect(page.getByText(/Pending inputs/)).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText("Working…", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Pending inputs/)).toHaveCount(0);
+  state.items = [retired, { id: "new", state: "queued", runId: "next", queued: true, text: "Next question" }];
+  await refresh(page);
+  await expect(page.getByText(/Pending inputs \(1\)/)).toBeVisible();
+  await expect(page.getByText("Next question")).toBeVisible();
+  await expect(dismiss).toHaveCount(0);
+  state.items = [{ ...retired, state: "queued", queued: true, text: "Requeued" }];
+  await refresh(page);
+  await expect(page.getByText("Requeued")).toBeVisible();
+  expect(state.posts).toHaveLength(0);
+  expect(state.patches).toHaveLength(2);
+});

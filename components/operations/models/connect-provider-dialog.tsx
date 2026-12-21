@@ -105,6 +105,7 @@ export function ConnectProviderDialog({
   const [apiKey, setApiKey] = useState("");
   const [pendingTitle, setPendingTitle] = useState<string | null>(null);
   const busy = pendingTitle !== null;
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [wizard, setWizard] = useState<ActiveWizard | null>(null);
   const pendingTab = useRef<Window | null>(null);
@@ -141,6 +142,7 @@ export function ConnectProviderDialog({
       setAuthChoice(null);
       setApiKey("");
       setPendingTitle(null);
+      setRecoveryNotice(null);
       setError(null);
       setWizard(null);
       setWizardValue("");
@@ -166,6 +168,7 @@ export function ConnectProviderDialog({
   const runAction = async (body: Record<string, unknown>) => {
     const generation = wizardGenerationRef.current;
     setPendingTitle(providerActionTitle(body.action));
+    setRecoveryNotice(null);
     setError(null);
     try {
       return await requestProviderAction(body);
@@ -223,6 +226,15 @@ export function ConnectProviderDialog({
 
   const applyWizardResult = async (active: ActiveWizard, result: ModelSetupWizardResult) => {
     if (wizardSessionRef.current !== active.sessionId) return;
+    if (result.credentialRecovery) {
+      const refreshed = await checkModels().then(() => true, () => false);
+      if (wizardSessionRef.current !== active.sessionId) return;
+      wizardSessionRef.current = null;
+      setWizard(null);
+      setWizardValue("");
+      setRecoveryNotice(refreshed ? result.error ?? null : "Your sign-in is saved. Refresh Models to check the connection.");
+      return;
+    }
     const nextState = wizardStateFromResult(active.authChoice, result);
     const nextActive = { ...active, state: nextState };
     setWizard(nextActive);
@@ -372,6 +384,7 @@ export function ConnectProviderDialog({
       await runAction({ action: "wizard-cancel", sessionId }).catch(() => undefined);
     } else {
       setPendingTitle(null);
+      setRecoveryNotice(null);
       setError(null);
     }
   };
@@ -481,6 +494,9 @@ export function ConnectProviderDialog({
             title={pendingTitle ?? (activeStep?.deviceCode ? "Waiting for sign-in" : "Preparing provider setup")}
             description={activeStep?.deviceCode ? "Finish sign-in with the displayed code." : "Waiting for OpenClaw."}
           />
+          {recoveryNotice && selectedProvider?.id === "openai" ? (
+            <p role="status" className="mb-3 rounded-xl border border-border bg-muted p-3 text-sm">{recoveryNotice}</p>
+          ) : null}
           {removalImpact && selectedProvider ? (
             <div className="space-y-4">
               <div>
@@ -527,7 +543,7 @@ export function ConnectProviderDialog({
           ) : signInUrl && activeStep && wizard?.state.phase === "step" ? (
             <ChatGptHandoff url={signInUrl} step={activeStep} busy={busy}
               error={error || wizard.state.validationError} advance={advanceWizard} />
-          ) : wizard ? <WizardStepView busy={busy} error={error} providerId={selectedProvider?.id} hasDeviceCodeLogin={selectedProvider?.authMethods.some((method) => method.kind === "device-code") ?? false} state={wizard.state} value={wizardValue} onValueChange={setWizardValue} onBack={() => void cancelWizard()} onAnswer={(value, includeValue = true) => { if (!activeStep) return; if (activeStep.executor === "gateway") { void advanceWizard(); return; } const normalized = answerForModelSetupWizardStep(activeStep, value); void advanceWizard({ stepId: activeStep.id, ...(includeValue ? { value: normalized } : {}) }); }} /> : advanced ? <CustomProviderForm busy={busy} providerId={customProviderId} baseUrl={customBaseUrl} apiKey={customApiKey} modelId={customModelId} onChange={{ setProviderId: setCustomProviderId, setBaseUrl: setCustomBaseUrl, setApiKey: setCustomApiKey, setModelId: setCustomModelId }} onSave={() => void saveCustomProvider()} onBack={() => setAdvanced(false)} /> : selectedProvider ? <ProviderAuthChooser provider={selectedProvider} busy={busy} authChoice={authChoice} apiKey={apiKey} error={error} onBack={() => { setSelectedProviderId(null); setAuthChoice(null); setError(null); }} onAuthChoice={setAuthChoice} onApiKey={setApiKey} onConnectApiKey={() => void connectWithApiKey()} onStartChatGpt={startChatGpt} onStartInteractive={() => void startInteractiveAuth()} onStartPrepare={(option) => void startPrepare(option)} onDisconnect={(profileId) => { setError(null); setDisconnectTarget({ profileId }); }}
+          ) : wizard ? <WizardStepView busy={busy} error={error} providerId={selectedProvider?.id} hasDeviceCodeLogin={selectedProvider?.authMethods.some((method) => method.kind === "device-code") ?? false} state={wizard.state} value={wizardValue} onValueChange={setWizardValue} onBack={() => void cancelWizard()} onAnswer={(value, includeValue = true) => { if (!activeStep) return; if (activeStep.executor === "gateway") { void advanceWizard(); return; } const normalized = answerForModelSetupWizardStep(activeStep, value); void advanceWizard({ stepId: activeStep.id, ...(includeValue ? { value: normalized } : {}) }); }} /> : advanced ? <CustomProviderForm busy={busy} providerId={customProviderId} baseUrl={customBaseUrl} apiKey={customApiKey} modelId={customModelId} onChange={{ setProviderId: setCustomProviderId, setBaseUrl: setCustomBaseUrl, setApiKey: setCustomApiKey, setModelId: setCustomModelId }} onSave={() => void saveCustomProvider()} onBack={() => setAdvanced(false)} /> : selectedProvider ? <ProviderAuthChooser provider={selectedProvider} busy={busy} authChoice={authChoice} apiKey={apiKey} error={error} onBack={() => { setSelectedProviderId(null); setAuthChoice(null); setError(null); setRecoveryNotice(null); }} onAuthChoice={setAuthChoice} onApiKey={setApiKey} onConnectApiKey={() => void connectWithApiKey()} onStartChatGpt={startChatGpt} onStartInteractive={() => void startInteractiveAuth()} onStartPrepare={(option) => void startPrepare(option)} onDisconnect={(profileId) => { setError(null); setDisconnectTarget({ profileId }); }}
             onSaveCustom={saveCustomConnection} onReviewRemoval={() => void reviewCustomRemoval()}
             onBrowse={onBrowse} onResumeSignIn={(profileId) => void startWizard("activation", { action: "resume-chatgpt-sign-in", profileId }, "openai-token-sharing")} /> : <div className="space-y-4">
             {error ? <ErrorNotice message={error} /> : null}

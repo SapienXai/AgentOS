@@ -1,3 +1,13 @@
+export function openAiConnectionIssue(output: string) {
+  if (/OAuth token refresh failed for openai: Auth profile credential authority is unavailable/i.test(output)) {
+    return "OpenClaw cannot access saved OpenAI credentials. Open Models on the Gateway computer and activate the saved sign-in.";
+  }
+  if (/Provider openai has auth issue \(skipping all models\)/i.test(output)) {
+    return "OpenClaw skipped OpenAI because authentication failed. Check the account for this agent in Models before retrying.";
+  }
+  return null;
+}
+
 export function isOpenAiAuthRefreshFailure(output: string) {
   const normalized = output.trim();
 

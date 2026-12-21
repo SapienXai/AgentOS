@@ -191,3 +191,29 @@ test("connection changes stop the old wizard before an answer crosses Gateway id
   );
   assert.equal(nextCalls, 0);
 });
+
+const authorityFailure = "Your sign-in is saved. OAuth token refresh failed for openai: Auth profile credential authority is unavailable; retry after owner recovery. Please try again or re-authenticate.";
+
+test("the Models wizard diagnoses a saved grant and invokes recovery once for its original agent", async () => {
+  const calls: string[] = [];
+  setOpenClawAdapterForTesting(createAdapter({
+    onCall(method, params) {
+      calls.push(method);
+      if (method === "openclaw.setup.auth.start") return { sessionId: params.sessionId,
+        done: false, status: "running", step: { id: "activate", type: "confirm", message: "Activate?" } };
+      if (method === "wizard.next") return { done: true, status: "error", error: authorityFailure };
+      throw new Error("Unexpected call");
+    }
+  }));
+  const { sessionId } = await startModelSetupWizard({
+    method: "openclaw.setup.auth.start", authChoice: "openai-token-sharing", agentId: "worker", actorId: "owner"
+  });
+  const recover = async (agent?: string) => { calls.push("recover:" + agent); return "verified" as const; };
+  await assert.rejects(advanceModelSetupWizardSession(sessionId, undefined, undefined, "other", recover), /not owned/);
+  const result = await advanceModelSetupWizardSession(sessionId, { stepId: "activate", value: true }, undefined, "owner", recover);
+  assert.deepEqual(calls, ["openclaw.setup.auth.start", "wizard.next", "recover:worker"]);
+  assert.equal(result.credentialRecovery, "verified");
+  assert.equal(result.modelActivation, undefined, "checking the existing route never promotes the new grant");
+  assert.doesNotMatch(result.error ?? "", /credential authority|token refresh/i);
+  await assert.rejects(advanceModelSetupWizardSession(sessionId, undefined, undefined, "owner", recover), /no longer active/);
+});

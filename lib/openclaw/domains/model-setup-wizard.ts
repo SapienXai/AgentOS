@@ -44,7 +44,10 @@ export type ModelSetupWizardActivation = {
   gatewayRestartRequired?: true;
 };
 
+export type CredentialRecovery = "verified" | "busy" | "local-required" | "unverified" | "cooldown";
+
 export type ModelSetupWizardResult = {
+  credentialRecovery?: CredentialRecovery;
   done: boolean;
   step?: ModelSetupWizardStep;
   status?: ModelSetupWizardStatus;

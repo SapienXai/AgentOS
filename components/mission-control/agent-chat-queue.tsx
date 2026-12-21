@@ -33,7 +33,17 @@ function describeInput(item: PendingInput) {
   return "Waiting for the current reply.";
 }
 
-export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, conversationId, refresh }: {
+// History can still contain retired inputs after OpenClaw acknowledges dismissal.
+// Keep only receipts for this tab and native session, never message content.
+function readDismissals(key: string) {
+  try {
+    const ids: unknown = JSON.parse(sessionStorage.getItem(key) ?? "[]");
+    if (Array.isArray(ids)) return ids.filter((id): id is string => typeof id === "string").slice(-100);
+  } catch { /* Storage is optional. */ }
+  return [];
+}
+
+export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, conversationId, refresh, focusComposer }: {
   queue: NativeChatQueue;
   compact?: boolean;
   endpoint: string;
@@ -41,7 +51,12 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
   chatKey: string;
   conversationId?: string;
   refresh: () => void;
+  focusComposer: () => void;
 }) {
+  const storageKey = "agentos:chat:dismissed:" + JSON.stringify([chatKey, sessionId]);
+  const [dismissed, setDismissed] = useState(() => readDismissals(storageKey));
+  const items = queue.items.filter(item => item.state === "queued" || !dismissed.includes(item.id));
+  const total = queue.total - (queue.items.length - items.length);
   const [expanded, setExpanded] = useState(() =>
     !compact && (typeof window === "undefined" || !window.matchMedia("(max-height: 640px)").matches)
   );
@@ -74,7 +89,15 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
       } else {
         const result = await request();
         if (action === "dismiss") {
-          setNotice(result.dismissedIds?.includes(item.id) ? "Input dismissed." : "Dismissal unconfirmed.");
+          if (!Array.isArray(result.dismissedIds) || !result.dismissedIds.includes(item.id)) {
+            setNotice("Dismissal unconfirmed.");
+            return;
+          }
+          const next = [...dismissed, item.id].slice(-100);
+          setDismissed(next);
+          try { sessionStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* In-memory only. */ }
+          setNotice("Input dismissed.");
+          if (total === 1) focusComposer();
         } else {
           switch (result.status) {
             case "accepted": setNotice("Steering accepted."); break;
@@ -106,14 +129,15 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
       </Button>
     );
   };
+  if (total <= 0) return null;
   return (
     <details open={expanded} onToggle={event => setExpanded(event.currentTarget.open)} className="mb-2 rounded-xl border border-border bg-card px-3 text-sm">
       <summary className="min-h-10 cursor-pointer py-2.5 font-medium">
-        Pending inputs ({queue.total})
+        Pending inputs ({total})
         {queue.queuedCount !== undefined && <span className="ml-2 text-xs text-muted-foreground">{queue.queuedCount} queued</span>}
       </summary>
       <ul className="max-h-[min(22dvh,11rem)] divide-y divide-border overflow-y-auto overscroll-contain">
-        {queue.items.map(item => (
+        {items.map(item => (
           <li key={item.id} className="flex flex-wrap items-center gap-x-2 py-1">
             <div className="min-w-24 flex-1 [overflow-wrap:anywhere]">
               <p className="line-clamp-2" title={item.text}>{item.text || "Pending message"}</p>
@@ -131,7 +155,7 @@ export function AgentChatQueue({ queue, compact, endpoint, sessionId, chatKey, c
           </li>
         ))}
       </ul>
-      {queue.total > queue.items.length && <p className="pb-2 text-xs text-muted-foreground">Showing {queue.items.length} of {queue.total} inputs.</p>}
+      {total > items.length && <p className="pb-2 text-xs text-muted-foreground">Showing {items.length} of {total} inputs.</p>}
       <p role="status" className="text-xs text-muted-foreground empty:hidden py-2">
         {sessionId ? notice : "Waiting for OpenClaw to confirm this session."}
       </p>

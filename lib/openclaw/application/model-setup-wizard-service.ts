@@ -15,6 +15,8 @@ import {
   parseModelSetupWizardResult,
   parseModelSetupWizardStartResult,
   parseModelSetupWizardStatus,
+  type CredentialRecovery,
+  type ModelSetupWizardResult,
   type ModelSetupWizardStep,
 } from "@/lib/openclaw/domains/model-setup-wizard";
 
@@ -32,7 +34,10 @@ type SetupStartMethod =
   | "openclaw.setup.prepare.start"
   | "openclaw.setup.activate.start";
 
+type RecoverCredentials = (agentId?: string) => Promise<CredentialRecovery>;
+
 type SetupStartInput = {
+  recoverCredentials?: RecoverCredentials;
   actorId?: string;
   method: SetupStartMethod;
   authChoice?: string;
@@ -53,12 +58,30 @@ type CapturedAdapter = {
 };
 
 type ManagedWizardSession = CapturedAdapter & {
+  credentialScope?: { agentId?: string };
   ownerActorId?: string;
   lifecycle: ModelSetupWizardLifecycle;
 };
 
 const activeSessions = new Map<string, ManagedWizardSession>();
 const pendingStarts = new Map<string, { lifecycle: ModelSetupWizardLifecycle; ownerActorId?: string }>();
+
+// Only terminal native setup results can initiate recovery. Never trust chat text
+// or a client-provided diagnosis as permission to restart the Gateway.
+async function finishSetup(result: ModelSetupWizardResult, scope?: { agentId?: string }, recover?: RecoverCredentials): Promise<ModelSetupWizardResult> {
+  if (!recover || !scope || !result.done || result.status !== "error" ||
+      !/^Your sign-in is saved\. OAuth token refresh failed for openai: Auth profile credential authority is unavailable; retry after owner recovery\./i.test(result.error?.trim() ?? "")) return result;
+
+  const credentialRecovery = await recover(scope.agentId).catch(() => "unverified" as const);
+  const messages = {
+    verified: "OpenClaw verified your current OpenAI connection. Choose Activate sign-in to use the saved account.",
+    busy: "OpenClaw is busy. Wait for active work to finish, then choose Activate sign-in.",
+    "local-required": "OpenClaw needs local recovery. Ask the owner to open Models on the Gateway computer and activate the saved sign-in.",
+    cooldown: "Gateway recovery was already requested. Wait a minute before activating the saved sign-in.",
+    unverified: "OpenClaw could not verify the connection. Check Gateway health, then choose Activate sign-in."
+  };
+  return { done: true, status: "error", credentialRecovery, error: "Your sign-in is saved. " + messages[credentialRecovery] };
+}
 
 export async function startModelSetupWizard(input: SetupStartInput) {
   const sessionId = randomUUID();
@@ -100,15 +123,19 @@ export async function startModelSetupWizard(input: SetupStartInput) {
   try {
     const wizard = await lifecycle.start();
     pendingStarts.delete(sessionId);
+    const credentialScope = (input.method === "openclaw.setup.auth.start" && input.authChoice === "openai-token-sharing") ||
+      (input.method === "openclaw.setup.activate.start" && input.nativeOnly && input.kind?.startsWith("saved-auth:openai%3Asetup-"))
+      ? { agentId: input.agentId } : undefined;
     if (!wizard.done) {
       activeSessions.set(sessionId, {
         ...captured,
+        credentialScope,
         ownerActorId: input.actorId,
         connection: captured.adapter.getConnectionIdentity?.() ?? captured.connection,
         lifecycle
       });
     }
-    return { sessionId, wizard };
+    return { sessionId, wizard: await finishSetup(wizard, credentialScope, input.recoverCredentials) };
   } catch (error) {
     if (lifecycle.phase !== "abandoned-awaiting-cleanup") pendingStarts.delete(sessionId);
     throw error;
@@ -122,7 +149,8 @@ const savedSignInCandidateSchema = z.object({
   modelRef: z.string().regex(/^openai\/[\w.-]+$/)
 });
 
-export async function startSavedChatGptSignIn({ profileId, actorId, agentId, signal }: {
+export async function startSavedChatGptSignIn({ profileId, actorId, agentId, signal, recoverCredentials }: {
+  recoverCredentials?: RecoverCredentials;
   profileId: string;
   actorId: string;
   agentId?: string;
@@ -142,7 +170,7 @@ export async function startSavedChatGptSignIn({ profileId, actorId, agentId, sig
     entry.success && entry.data.kind === kind && /^Saved Sign in with ChatGPT(?: \(Beta\))? sign-in$/i.test(entry.data.label));
   if (!candidate?.success) throw new Error("OpenClaw did not report this staged ChatGPT sign-in.");
   return startModelSetupWizard({
-    method: "openclaw.setup.activate.start", kind, modelRef: candidate.data.modelRef, actorId, agentId, signal, nativeOnly: true
+    method: "openclaw.setup.activate.start", kind, modelRef: candidate.data.modelRef, actorId, agentId, signal, recoverCredentials, nativeOnly: true
   });
 }
 
@@ -156,7 +184,8 @@ export async function advanceModelSetupWizardSession(
   sessionId: string,
   answer?: { stepId: string; value?: unknown },
   signal?: AbortSignal,
-  actorId?: string
+  actorId?: string,
+  recoverCredentials?: RecoverCredentials
 ) {
   const managed = activeSessions.get(sessionId);
   if (!managed) throw new Error("Provider setup session is no longer active.");
@@ -164,7 +193,11 @@ export async function advanceModelSetupWizardSession(
   assertCurrentConnection(managed);
   try {
     const result = await managed.lifecycle.advance(answer, signal);
-    if (result.done) activeSessions.delete(sessionId);
+    if (result.done && activeSessions.get(sessionId) === managed) {
+      assertCurrentConnection(managed);
+      activeSessions.delete(sessionId);
+      return finishSetup(result, managed.credentialScope, recoverCredentials);
+    }
     return result;
   } catch (error) {
     activeSessions.delete(sessionId);

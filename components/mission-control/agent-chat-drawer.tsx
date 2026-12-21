@@ -872,7 +872,13 @@ export function AgentChatDrawer({
         onRefresh,
         onSnapshotChange,
         onError: (message, confirmed) => {
-          if (confirmed) toast.error("Chat message failed.", { description: message });
+          const auth = resolveAgentChatMessageAuthAction("error", message, agent.modelId);
+          if (confirmed && auth && onConnectModelProvider) {
+            toast.error("Chat message failed.", {
+              description: auth.detail,
+              action: { label: auth.cta, onClick: () => onConnectModelProvider(auth.provider) }
+            });
+          } else if (confirmed) toast.error("Chat message failed.", { description: message });
           else toast.info(message);
         }
       });
@@ -1263,6 +1269,7 @@ export function AgentChatDrawer({
               <AgentChatQueue
                 key={JSON.stringify([chatKey, queue.sessionId])} queue={queue.pendingInputs} compact={Boolean(queue.delegation)}
                 endpoint={endpoint} sessionId={queue.sessionId} chatKey={chatKey}
+                focusComposer={() => textareaRef.current?.focus({ preventScroll: true })}
                 conversationId={conversationId} refresh={() => refreshConversation.current()}
               />
             ) : null}

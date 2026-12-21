@@ -136,3 +136,14 @@ test("agent chat gateway repair action detects gateway token mismatch diagnostic
   assert.equal(action?.label, "Gateway token");
   assert.equal(action?.apiAction, "generateLocalToken");
 });
+
+test("OpenAI provider skips do not prove that a ChatGPT session expired", () => {
+  for (const error of [
+    "All models failed (1): openai/gpt-6.3-astra: Provider openai has auth issue (skipping all models) (auth)",
+    "OAuth token refresh failed for openai: Auth profile credential authority is unavailable; retry after owner recovery."
+  ]) {
+    const action = resolveAgentChatAuthAction(error);
+    assert.equal(action?.cta, "Check OpenAI");
+    assert.doesNotMatch(action.detail, /expired|token refresh/i);
+  }
+});

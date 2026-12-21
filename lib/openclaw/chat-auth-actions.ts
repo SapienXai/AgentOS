@@ -1,3 +1,4 @@
+import { openAiConnectionIssue } from "@/lib/openclaw/model-auth-errors";
 import {
   formatModelProviderLabel,
   modelProviderRegistry,
@@ -36,6 +37,10 @@ export function resolveAgentChatAuthAction(
 ): AgentChatAuthAction | null {
   const normalizedMessage = message?.trim() ?? "";
 
+  const issue = openAiConnectionIssue(normalizedMessage);
+  if (issue || /OpenClaw (?:cannot access saved OpenAI credentials|skipped OpenAI because authentication failed)/i.test(normalizedMessage)) {
+    return { provider: "openai", label: "OpenAI", detail: issue ?? normalizedMessage, cta: "Check OpenAI" };
+  }
   if (!normalizedMessage || !isLikelyAuthFailure(normalizedMessage)) {
     return null;
   }

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { readLocalCredentialOwner, restartAfterSignIn } from "@/lib/openclaw/application/credential-recovery-service";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -6,14 +6,8 @@ import {
   applySiwcModel, cancelSiwcFlow, getSiwcAuthorizationUrl, readSiwcFlow, readSiwcModelCatalog,
   retrySavedSiwcFlow, selectSiwcAccount, startSiwcFlow
 } from "@/lib/openclaw/application/siwc-onboarding-service";
-import { auditResultForNativeDoctorMutation, executeNativeDoctorMutation, getNativeDoctorSnapshot, reconcileNativeDoctorMutation } from "@/lib/openclaw/application/native-doctor-service";
-import { resolveGatewayRuntimeIdentity } from "@/lib/openclaw/lifecycle/runtime-discovery";
 import { SIWC_THINKING_LEVELS, type SiwcFailure } from "@/lib/openclaw/siwc-onboarding";
-import { recordAgentOsAuditEvent } from "@/lib/security/agentos-audit";
-import { readInstanceSessionCookie } from "@/lib/security/instance-protection";
 import { requireSameOriginMutation } from "@/lib/security/instance-protection-route";
-import { evaluateLocalOperatorRequest, isLoopbackHost } from "@/lib/security/local-operator";
-import { requireAgentOsProductPermission, requireOwnerProductPermission } from "@/lib/security/agentos-product-authorization";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,49 +29,10 @@ const actionSchema = z.discriminatedUnion("action", [
 ]);
 
 async function getOwner(request: Request) {
-  const permission = await requireAgentOsProductPermission(request, "secrets.manage");
-  if ("response" in permission || !permission.actor.authenticated ||
-      !requireOwnerProductPermission(permission.actor, "secrets.manage")) {
-    return { response: failure("owner", 403) };
-  }
-  const actor = permission.actor;
-  const runtime = resolveGatewayRuntimeIdentity();
-  const localBrowser = evaluateLocalOperatorRequest({
-    method: request.method, url: request.url, headers: request.headers,
-    allowSafeMethods: false, allowTrustedRemote: false
-  }).ok;
-  if (runtime.deploymentMode !== "local" || runtime.ownership !== "agentos-managed" ||
-      !isLoopbackHost(new URL(runtime.gatewayUrl).host) ||
-      !localBrowser) {
-    return { response: failure("local-required", 409) };
-  }
-  const cookie = readInstanceSessionCookie(request.headers);
-  if (actor.authenticationMethod === "instance-session" && !cookie) return { response: failure("owner", 403) };
-  const key = createHash("sha256").update(JSON.stringify([actor.actorId, actor.authenticationMethod, cookie ?? null])).digest("hex");
-  return { key, actor };
-}
-
-async function restartAfterSignIn(request: Request, ownerKey: string, signal: AbortSignal) {
-  const commandOptions = { signal };
-  const before = await getNativeDoctorSnapshot({ commandOptions, discoverAvailability: false });
-  const owner = await getOwner(request);
-  signal.throwIfAborted();
-  if (!owner.key || owner.key !== ownerKey || !requireOwnerProductPermission(owner.actor, "lifecycle.manage") ||
-      before.identity.authenticated !== true || !before.identity.connectionId || !before.identity.deviceId ||
-      before.identity.connectionGeneration === null) return false;
-
-  const mutation = await executeNativeDoctorMutation({ action: "gateway.restart.request", input: {
-    reason: "AgentOS ChatGPT setup credential recovery", skipDeferral: false
-  } }, { commandOptions });
-  const result = await reconcileNativeDoctorMutation(mutation, { before, commandOptions });
-  await recordAgentOsAuditEvent({
-    actor: owner.actor,
-    operation: "gateway.restart.request",
-    targetKind: "gateway",
-    targetId: before.identity.connectionId,
-    result: auditResultForNativeDoctorMutation(result.outcome, result.verification.status)
-  }).catch(() => {});
-  return result.verification.status === "verified";
+  const owner = await readLocalCredentialOwner(request);
+  return "reason" in owner
+    ? { response: failure(owner.reason, owner.reason === "owner" ? 403 : 409) }
+    : owner;
 }
 
 export async function GET(request: Request) {

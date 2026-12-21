@@ -3,6 +3,7 @@ import {
   buildOpenAiAuthLoginCommand,
   buildOpenAiAuthRepairCommand,
   isOpenAiAuthFailure,
+  openAiConnectionIssue,
   isOpenAiProviderPluginMissing,
   resolveOpenAiAuthRecoveryMessage,
   resolveOpenAiProviderPluginRecoveryMessage
@@ -69,6 +70,9 @@ export function classifyOpenClawRuntimeSmokeTestFailure(
       )
     };
   }
+
+  const connectionIssue = openAiConnectionIssue(normalized);
+  if (connectionIssue) return { kind: "provider-auth", detail: connectionIssue };
 
   if (
     isOpenAiAuthFailure(normalized) ||

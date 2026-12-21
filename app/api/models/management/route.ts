@@ -9,6 +9,7 @@ import {
   setModelManagementFallbacks,
   setModelManagementPolicy
 } from "@/lib/openclaw/application/model-management-service";
+import { recoverOpenAiCredentialAuthority } from "@/lib/openclaw/application/credential-recovery-service";
 import {
   advanceModelSetupWizardSession,
   cancelModelSetupWizardSession,
@@ -172,6 +173,7 @@ export async function POST(request: Request) {
   }
 
   try {
+    const recoverCredentials = (agentId?: string) => recoverOpenAiCredentialAuthority(request, permission.actor.actorId, agentId);
     let message = "OpenClaw model settings updated.";
     switch (input.action) {
       case "add-models":
@@ -214,6 +216,7 @@ export async function POST(request: Request) {
           method: "openclaw.setup.auth.start",
           authChoice: input.authChoice,
           presentDeviceCodes: true,
+          recoverCredentials,
           agentId: input.agentId,
           workspace: input.workspace,
           signal: request.signal
@@ -246,12 +249,12 @@ export async function POST(request: Request) {
         return NextResponse.json(redactSecrets({ ok: true, message: "OpenClaw model activation started.", sessionId, wizard }), { status: 200 });
       }
       case "resume-chatgpt-sign-in": {
-        const wizard = await startSavedChatGptSignIn({ profileId: input.profileId, actorId: permission.actor.actorId,
+        const wizard = await startSavedChatGptSignIn({ recoverCredentials, profileId: input.profileId, actorId: permission.actor.actorId,
           agentId: input.agentId, signal: request.signal });
         return NextResponse.json(redactSecrets(wizard), { headers: { "Cache-Control": "private, no-store" } });
       }
       case "wizard-next": {
-        const wizard = await advanceModelSetupWizardSession(input.sessionId, input.answer, request.signal, permission.actor.actorId);
+        const wizard = await advanceModelSetupWizardSession(input.sessionId, input.answer, request.signal, permission.actor.actorId, recoverCredentials);
         return NextResponse.json(redactSecrets({ ok: true, message: "OpenClaw setup advanced.", sessionId: input.sessionId, wizard }), { status: 200 });
       }
       case "wizard-status": {
