@@ -75,6 +75,16 @@ jobs:
           node-version: 26.12.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Certify direct chat on a disposable OpenClaw Gateway
+        run: pnpm openclaw:official-production-cert
+        env:
+          OPENCLAW_OFFICIAL_PRODUCTION_PACKAGE: packages/openclaw-agentos/node_modules/openclaw
+          OPENCLAW_OFFICIAL_PRODUCTION_OUTPUT: ${{ runner.temp }}/native-chat.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-chat
+          path: ${{ runner.temp }}/native-chat.json
+          if-no-files-found: error
       - run: pnpm openclaw:populated-work-cert
         env:
           AGENTOS_WORK_EVIDENCE: populated-work.json

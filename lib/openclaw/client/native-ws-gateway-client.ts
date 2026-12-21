@@ -3100,12 +3100,27 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
     options: OpenClawCommandOptions
   ) {
     if (options.allowCliFallback === false) {
-      return this.nativeOnly<OpenClawSessionHistoryPayload>(
+      const read = (request: OpenClawCommandOptions) => this.nativeOnly<OpenClawSessionHistoryPayload>(
         "chat.history",
         buildChatHistoryParams(input),
-        options,
+        request,
         (payload) => parseObjectGatewayPayload<OpenClawSessionHistoryPayload>("chat.history", payload)
       );
+      const deadline = Date.now() + resolveNativeTimeoutMs(options.timeoutMs ?? this.options.timeoutMs, "chat.history");
+      try {
+        return await read(options);
+      } catch (error) {
+        // OpenClaw can discard a snapshot when a new run starts mid-read.
+        // Only the latest page can be read again without invalidating a cursor.
+        if (input.cursor != null || !(error instanceof NativeGatewayRequestError) ||
+            error.method !== "chat.history" ||
+            error.message !== "session run changed while reading history; reload the conversation" ||
+            options.signal?.aborted || deadline - Date.now() <= 100) throw error;
+        await wait(100, undefined, { signal: options.signal });
+        const timeoutMs = deadline - Date.now();
+        if (timeoutMs <= 0) throw error;
+        return read({ ...options, timeoutMs });
+      }
     }
     if (this.options.forceCli || isCliGatewayClientForcedByEnv()) {
       return this.fallback.getSessionHistory(input, options);

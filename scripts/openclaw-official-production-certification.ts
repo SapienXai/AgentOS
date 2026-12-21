@@ -1,4 +1,6 @@
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createChatProvider, proveNativeChat, proveLocalChat } from "./lib/native-chat-certification";
+import { requiredChatOperations } from "./lib/chat-certification-requirements";
+import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -64,6 +66,13 @@ async function main() {
     throw new Error(`Set OPENCLAW_OFFICIAL_PRODUCTION_PACKAGE to an exact OpenClaw ${TARGET_VERSION} package root.`);
   }
 
+  const localModel = process.env.AGENTOS_CHAT_OLLAMA_MODEL?.trim();
+  if (localModel) {
+    const tags = await fetch("http://127.0.0.1:11434/api/tags", { redirect: "error", signal: AbortSignal.timeout(3000) });
+    const { models } = await tags.json() as { models: { name: string; remote_model?: string }[] };
+    if (!/^[a-z0-9_.:-]+$/i.test(localModel) || /cloud/i.test(localModel) ||
+        !models.some(m => m.name === localModel && !m.remote_model)) throw new Error("Install a local Ollama model first.");
+  }
   const packageRoot = path.resolve(PACKAGE_INPUT);
   const packageIdentity = await readPackageIdentity(packageRoot);
   const disposableRoot = await mkdtemp(path.join(os.tmpdir(), "agentos-openclaw-production-"));
@@ -71,21 +80,12 @@ async function main() {
   const workspaceDir = path.join(disposableRoot, "workspace");
   const configPath = path.join(disposableRoot, "openclaw.json");
   const port = await reservePort();
-  const gatewayToken = `agentos-production-cert-${Date.now()}`;
+  const gatewayToken = randomUUID();
   const deviceIdentity = generateKeyPairSync("ed25519");
   const publicKeyPem = deviceIdentity.publicKey.export({ type: "spki", format: "pem" }).toString();
   const deviceId = createHash("sha256")
     .update(Buffer.from(publicKeyRawBase64UrlFromPem(publicKeyPem), "base64url"))
     .digest("hex");
-
-  await provisionState({
-    stateDir,
-    workspaceDir,
-    configPath,
-    deviceId,
-    deviceToken: gatewayToken,
-    deviceIdentity
-  });
 
   const evidence: CertificationEvidence = {
     schemaVersion: 1,
@@ -190,7 +190,10 @@ async function main() {
   let client: OpenClawGatewayClient | null = null;
   let eventSubscription: OpenClawGatewayEventSubscription | null = null;
 
+  let provider: Awaited<ReturnType<typeof createChatProvider>> | undefined;
   try {
+    provider = await createChatProvider();
+    await provisionState({ localModel, stateDir, workspaceDir, configPath, deviceId, deviceToken: gatewayToken, deviceIdentity, provider });
     if (packageIdentity.version !== TARGET_VERSION || packageIdentity.sourceCommit !== TARGET_COMMIT) {
       addRow(evidence, "provenance", "exact OpenClaw package", null, "FAIL", `The supplied package is not the pinned ${TARGET_VERSION} source build.`);
       throw new Error(`The supplied OpenClaw package does not match the pinned ${TARGET_VERSION} source build.`);
@@ -233,10 +236,29 @@ async function main() {
     });
     await certifyRequestPolicy(client, evidence);
     await certifyConfigAndCron(client, evidence);
-    await certifyChannelsModelsAndChat(client, evidence);
-
+    await certifyChannelsModels(client, evidence);
     closeSubscription(eventSubscription);
     eventSubscription = null;
+    resetOpenClawGatewayClient("isolate native chat diagnostics");
+    client = getOpenClawGatewayClient();
+    if (process.env.AGENTOS_CHAT_BROWSER === "1") {
+      const { proveChatReload } = await import("./lib/native-chat-browser");
+      await proveChatReload({ root: disposableRoot, port: await reservePort(), gatewayPort: port,
+        token: gatewayToken, stateDir, configPath, provider });
+      addRow(evidence, "chat", "browser reload", "chat.history", "PASS",
+        "Chromium restored both turns after reload with exactly two submissions and two loopback completions.");
+    }
+    await proveNativeChat(client, provider, (operation, reason) => {
+      const fallback = client?.getDiagnostics?.()?.fallbackTotal;
+      addRow(evidence, "chat", operation, requiredChatOperations[operation], fallback === 0 ? "PASS" : "FAIL", reason, fallback);
+    });
+
+    if (localModel) {
+      const updates = await proveLocalChat(client, localModel);
+      const fallback = client.getDiagnostics?.().fallbackTotal;
+      addRow(evidence, "chat", "local model streaming and cancellation", "sessions.abort",
+        fallback === 0 ? "PASS" : "FAIL", `Local Ollama delivered ${updates} distinct updates and persisted a reply. A second turn stopped during streaming.`, fallback);
+    }
 
     addRow(
       evidence,
@@ -310,6 +332,7 @@ async function main() {
     client = null;
     restoreProductionEnvironment();
     await stopProcess(gateway).catch(() => {});
+    await provider?.close();
     evidence.cleanup.gatewayProcessesStopped = true;
     await rm(disposableRoot, { recursive: true, force: true }).catch(() => {
       evidence.cleanup.status = "failed";
@@ -525,14 +548,11 @@ async function certifyConfigAndCron(client: OpenClawGatewayClient, evidence: Cer
   }
 }
 
-async function certifyChannelsModelsAndChat(client: OpenClawGatewayClient, evidence: CertificationEvidence) {
+async function certifyChannelsModels(client: OpenClawGatewayClient, evidence: CertificationEvidence) {
   const modelStatusRow = [...evidence.matrix].reverse().find((row) => row.surface === "models" && row.operation === "models.status");
   addRow(evidence, "models", "provider/auth projection", "models.status", modelStatusRow?.status === "PASS" ? "PASS" : "SKIPPED", modelStatusRow?.status === "PASS" ? "Model/provider status was read through the production-selected AgentOS domain client." : "The isolated runtime did not expose a provider status result.");
   for (const operation of ["Telegram projection", "WhatsApp projection", "channel start", "channel stop", "channel logout"]) {
     addRow(evidence, "channels", operation, operation, "SKIPPED", "No disposable channel account was provisioned; no real channel credentials or login were touched.");
-  }
-  for (const operation of ["run turn", "stream turn", "abort", "steer", "inject"]) {
-    addRow(evidence, "chat", operation, "chat.send", "SKIPPED", "No external model/provider credentials are supplied to this isolated certification runtime; transport/protocol certification is recorded separately.");
   }
   addRow(evidence, "approvals", "reduced-scope authorization denial", "operator.write", "EXPECTED-DENIAL", "Reduced-scope denial remains covered by the official auth/authorization contract tests; production certification does not widen scopes.");
   addRow(evidence, "auth", "explicit token/password behavior", null, "PASS", "Explicit credentials remain supported by the official transport; no credential values are recorded in evidence.");
@@ -592,6 +612,8 @@ function summarize(rows: CertificationRow[]) {
 }
 
 async function provisionState(input: {
+  localModel?: string;
+  provider: Awaited<ReturnType<typeof createChatProvider>>;
   stateDir: string;
   workspaceDir: string;
   configPath: string;
@@ -603,7 +625,24 @@ async function provisionState(input: {
   await mkdir(input.workspaceDir, { recursive: true, mode: 0o700 });
   await writeFile(input.configPath, `${JSON.stringify({
     gateway: { mode: "local", bind: "loopback", auth: { mode: "token" } },
-    agents: { defaults: { workspace: input.workspaceDir }, entries: { main: { workspace: input.workspaceDir } } },
+    models: { providers: {
+      ...(input.localModel ? { localproof: {
+        baseUrl: "http://127.0.0.1:11434/v1", api: "openai-completions", apiKey: randomUUID(),
+        models: [{ id: input.localModel, name: "Local proof", reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: 512 }]
+      } } : {}),
+      "agentos-fixture": {
+        baseUrl: input.provider.baseUrl, api: "openai-completions", apiKey: randomUUID(),
+        models: [{ id: input.provider.modelId, name: "Isolated chat", reasoning: false, input: ["text"], contextWindow: 32768, maxTokens: 128 }]
+      }
+    } },
+    agents: {
+      defaults: { workspace: input.workspaceDir, model: { primary: "agentos-fixture/" + input.provider.modelId } },
+      entries: {
+        main: { workspace: input.workspaceDir, tools: { allow: ["sessions_spawn", "read"] } },
+        ...(input.localModel ? { localproof: { workspace: path.join(input.workspaceDir, "localproof"),
+          model: "localproof/" + input.localModel, tools: { deny: ["*"] } } } : {})
+      }
+    },
     cron: { enabled: false }
   }, null, 2)}\n`, { mode: 0o600 });
   const dbPath = path.join(input.stateDir, "state", "openclaw.sqlite");
@@ -655,7 +694,7 @@ async function startGateway(input: {
   const child = spawn(process.execPath, [
     path.join(input.packageRoot, "openclaw.mjs"),
     "gateway", "run", "--port", String(input.port), "--bind", "loopback", "--allow-unconfigured",
-    "--auth", "token", "--token", input.token, "--ws-log", "compact"
+    "--auth", "token", "--ws-log", "compact"
   ], {
     cwd: input.workspaceDir,
     env: createDisposableOpenClawEnvironment({

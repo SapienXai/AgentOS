@@ -374,3 +374,27 @@ async function writePackageFixture(root: string, name: string) {
 function gitCommit(ref: string) {
   return execFileSync("git", ["rev-parse", ref], { encoding: "utf8" }).trim();
 }
+
+test("official production requires every native chat action exactly once with its own method and no fallback", () => {
+  const matrix = Object.entries({
+    "run turn": "chat.send", "stream turn": "chat.send", abort: "sessions.abort", steer: "chat.send",
+    inject: "chat.inject", "queue withdrawal": "chat.abort", "reconnect replay": "chat.history",
+    "delegated work": "sessions.list"
+  }).map(([operation, method]) => ({ surface: "chat", operation, method, status: "PASS", fallbackTotal: 0 }));
+  const assess = (rows: unknown[], head = repositoryHead, clean = true) => assessOpenClawCertificationArtifact("official-production", {
+    success: true, provenance: { openClaw: { version: TARGET_VERSION }, certifiedCodeHead: head, workingTreeClean: clean },
+    factory: { selectedTransport: "official" }, matrix: rows
+  }, repositoryHead).status;
+  assert.equal(assess(matrix), "PASS");
+  assert.equal(assess(matrix, repositoryParent), "FAIL");
+  assert.equal(assess(matrix, repositoryHead, false), "FAIL");
+  assert.equal(assess([]), "FAIL");
+  for (const row of matrix) {
+    const others = matrix.filter(item => item !== row);
+    assert.equal(assess(others), "FAIL");
+    assert.equal(assess([...matrix, row]), "FAIL");
+    for (const patch of [{ status: "SKIPPED" }, { method: "unrelated" }, { fallbackTotal: 1 }, { fallbackTotal: undefined }]) {
+      assert.equal(assess([...others, { ...row, ...patch }]), "FAIL");
+    }
+  }
+});

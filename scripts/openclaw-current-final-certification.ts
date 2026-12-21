@@ -1,3 +1,4 @@
+import { requiredChatOperations } from "@/scripts/lib/chat-certification-requirements";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
@@ -212,11 +213,12 @@ async function main() {
     failures.push("OPENCLAW_FINAL_CERTIFICATION_EVIDENCE_COMMIT must resolve to a Git commit in the repository");
   }
 
+  const certifiedCodeHead = await gitOutput(["rev-parse", CERTIFIED_CODE_HEAD_INPUT || "HEAD"]);
   for (const [name, relativePath] of REQUIRED_ARTIFACTS) {
     try {
       const artifact = JSON.parse(await readFile(path.resolve(relativePath), "utf8")) as JsonRecord;
       artifacts[name] = artifact;
-      const result = assessOpenClawCertificationArtifact(name, artifact);
+      const result = assessOpenClawCertificationArtifact(name, artifact, certifiedCodeHead);
       matrix[name] = { path: relativePath, ...result };
       if (result.status !== "PASS") failures.push(`${name}: ${String(result.reason ?? "artifact did not pass")}`);
     } catch (error) {
@@ -226,7 +228,6 @@ async function main() {
   }
 
   const deploymentPin = await readRepositoryDeploymentPin();
-  const certifiedCodeHead = await gitOutput(["rev-parse", CERTIFIED_CODE_HEAD_INPUT || "HEAD"]);
   if (!resolveRepositoryCommit(certifiedCodeHead)) failures.push("The certified code HEAD does not resolve to a Git commit in the repository");
   if (EVIDENCE_COMMIT_INPUT && EVIDENCE_COMMIT_INPUT.toLowerCase() === certifiedCodeHead.toLowerCase()) failures.push("Certified code and evidence commits must be distinct bindings");
   const report = buildOpenClawFinalCertificationReport({
@@ -523,7 +524,7 @@ function readRuntimeProvenance(artifact: JsonRecord | undefined) {
   };
 }
 
-export function assessOpenClawCertificationArtifact(name: string, artifact: JsonRecord) {
+export function assessOpenClawCertificationArtifact(name: string, artifact: JsonRecord, certifiedCodeHead?: string) {
   const statuses = collectStatusValues(artifact);
   const failures: string[] = [];
   if (name === "contract-diff") {
@@ -620,6 +621,20 @@ export function assessOpenClawCertificationArtifact(name: string, artifact: Json
     if (!hasPassingBooleanChecks(artifact.checks)) failures.push("native update checks are empty or contain a failed check");
   } else if (artifact.success !== true && !(typeof artifact.gate === "string" && artifact.gate.endsWith("PASS")) && artifact.result !== "PASS") {
     failures.push("artifact success/gate/result is not PASS");
+  }
+  if (name === "official-production") {
+    const provenance = asRecord(artifact.provenance);
+    if (!certifiedCodeHead || provenance.certifiedCodeHead !== certifiedCodeHead || provenance.workingTreeClean !== true ||
+        asRecord(artifact.factory).selectedTransport !== "official" || artifact.success !== true) {
+      failures.push("Native chat evidence must come from the clean certified code and official Gateway transport");
+    }
+    const rows = Array.isArray(artifact.matrix) ? artifact.matrix.map(asRecord) : [];
+    for (const [operation, method] of Object.entries(requiredChatOperations)) {
+      const matches = rows.filter(row => row.surface === "chat" && row.operation === operation);
+      if (matches.length !== 1 || matches[0].method !== method || matches[0].status !== "PASS" || matches[0].fallbackTotal !== 0) {
+        failures.push(`Missing or invalid native chat proof for ${operation}`);
+      }
+    }
   }
   if (statuses.includes("FAIL") || statuses.includes("UNKNOWN")) failures.push("artifact contains FAIL or UNKNOWN status");
   if (!collectStrings(artifact).includes(TARGET_VERSION)) failures.push(`artifact does not identify OpenClaw ${TARGET_VERSION}`);

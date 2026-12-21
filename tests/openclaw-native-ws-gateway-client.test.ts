@@ -5732,3 +5732,31 @@ test("native chat reports only scoped tool starts and results, including pre-adm
   assert.deepEqual(activity, [["start", "web_search"], ["end", "web_search", false], ["end", "read", true]]);
   assert.deepEqual(fallback.calls, []);
 });
+
+test("native direct history retries one run transition, without retrying pagination or unrelated failures", async () => {
+  const transition = "session run changed while reading history; reload the conversation";
+  for (const scenario of ["recover", "persistent", "denied", "cursor"]) {
+    const fallback = new FallbackGatewayClient();
+    let reads = 0;
+    const { transport, sentFrames } = createFakeGatewayTransport((socket, frame) => {
+      queueMicrotask(() => {
+        const connected = frame.method === "connect";
+        const ok = connected || (++reads === 2 && scenario === "recover");
+        socket.emitMessage({
+          type: "res", id: frame.id, ok,
+          payload: connected ? { protocol: 4, features: { methods: ["chat.history"] } } : { messages: [] },
+          error: ok ? undefined : { message: scenario === "denied" ? "missing scope" : transition }
+        });
+      });
+    });
+    const client = new NativeWsOpenClawGatewayClient({ fallback, transport, url: "ws://127.0.0.1:18789", timeoutMs: 500 });
+    const input = { sessionKey: "agent:main:direct", cursor: scenario === "cursor" ? "page" : undefined };
+    const read = client.getSessionHistory(input, { allowCliFallback: false, timeoutMs: 500 });
+    if (scenario === "recover") assert.deepEqual(await read, { messages: [] });
+    else await assert.rejects(read, scenario === "denied" ? /missing scope/ : /session run changed/);
+    assert.equal(reads, scenario === "recover" || scenario === "persistent" ? 2 : 1);
+    if (reads === 2) assert.deepEqual(sentFrames[1].params, sentFrames[2].params);
+    assert.deepEqual(fallback.calls, []);
+    await client.close();
+  }
+});
