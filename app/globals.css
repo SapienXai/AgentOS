@@ -1501,28 +1501,6 @@
   }
 }
 
-@keyframes agent-chat-activity-dot {
-  0%,
-  100% {
-    opacity: 0.5;
-    transform: scale(0.88);
-  }
-
-  50% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.agent-chat-activity-dot {
-  animation: agent-chat-activity-dot 1.9s ease-in-out infinite;
-}
-
-.agent-chat-activity-label {
-  display: block;
-  color: hsl(var(--muted-foreground));
-}
-
 .agent-chat-composer {
   border-color: hsl(var(--muted-foreground) / 0.42);
 }
@@ -1689,14 +1667,15 @@ body .agent-chat-overlay {
   }
 
   .agent-chat-sheet {
-    top: calc(var(--agent-chat-viewport-offset-top, 0px) + max(3dvh, env(safe-area-inset-top))) !important;
+    top: var(--agent-chat-viewport-offset-top, 0px) !important;
+    padding-top: env(safe-area-inset-top);
     bottom: auto !important;
-    height: min(94dvh, calc(var(--agent-chat-viewport-height, 100dvh) - max(3dvh, env(safe-area-inset-top)))) !important;
-    max-height: calc(var(--agent-chat-viewport-height, 100dvh) - max(3dvh, env(safe-area-inset-top))) !important;
+    height: var(--agent-chat-viewport-height, 100dvh) !important;
+    max-height: var(--agent-chat-viewport-height, 100dvh) !important;
     translate: 0 var(--agent-chat-sheet-drag-y, 0px);
     transition: translate 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
     will-change: translate;
-    border-radius: 24px 24px 0 0;
+    border-radius: 0;
   }
 
   .agent-chat-sheet[data-state="open"]:not(.agent-chat-sheet--dragging) {
@@ -1710,10 +1689,6 @@ body .agent-chat-overlay {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-chat-activity-dot {
-    animation: none;
-  }
-
   .agent-chat-sheet,
   .agent-chat-sheet[data-state="open"] {
     animation: none;
@@ -2885,4 +2860,47 @@ select option:disabled {
     --agentos-text-default: 215 24% 94%;
     --agentos-text-muted: 218 13% 66%;
   }
+}
+
+/* The same conversation occupies the visual viewport, including above a mobile keyboard. */
+[data-chat-full="true"] {
+  position: fixed !important;
+  inset: var(--agent-chat-viewport-offset-top, 0px) 0 auto !important;
+  z-index: 65;
+  width: 100% !important;
+  height: var(--agent-chat-viewport-height, 100dvh) !important;
+  max-width: none !important;
+  max-height: none !important;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  background: hsl(var(--background));
+  border-radius: 0;
+  translate: none;
+  transition: none;
+}
+
+[data-chat-full="true"] .mission-inspector {
+  border-radius: 0;
+  border: 0;
+}
+
+.agent-chat-sheet[data-chat-full] {
+  transform: none;
+}
+
+body:has([data-chat-full="true"]) {
+  overflow: hidden;
+}
+
+[data-chat-obscured] {
+  visibility: hidden;
+}
+
+.workforce-chat-panel > [data-chat-full],
+.agent-chat-sheet[data-chat-full] {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* Leave the current reply and the send/stop controls reachable above the keyboard. */
+:is([data-chat-full], .agent-chat-sheet) .agent-chat-composer textarea {
+  max-height: clamp(52px, calc(var(--agent-chat-viewport-height, 100dvh) - 290px), 160px);
 }

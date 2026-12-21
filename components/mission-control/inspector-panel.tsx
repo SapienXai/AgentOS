@@ -115,6 +115,7 @@ type InspectorPanelProps = {
   onReviewTask?: (task: WorkItemRecord) => void;
   collapsed: boolean;
   onToggleCollapsed: () => void;
+  chatControls?: ReactNode;
   detailExpanded: boolean;
   onExpandDetail: () => void;
   onSelectScope: (scope: InspectorScopeShortcut) => void;
@@ -165,6 +166,7 @@ function InspectorPanelContent({
   onReviewTask,
   collapsed,
   onToggleCollapsed,
+  chatControls,
   detailExpanded,
   onExpandDetail,
   onSelectScope,
@@ -426,6 +428,7 @@ function InspectorPanelContent({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">
+                  {isChatView && chatControls}
                   <div
                     aria-label="Inspector scope"
                     className="hidden items-center gap-1 lg:flex"

@@ -29,6 +29,12 @@ type LoaderMotion = {
   velocityY: number;
 };
 
+function subscribeMotionPreference(notify: () => void) {
+  const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+  preference.addEventListener("change", notify);
+  return () => preference.removeEventListener("change", notify);
+}
+
 /**
  * Shows work in progress in an inline status or a portal above the active dialog.
  */
@@ -38,7 +44,12 @@ export function PikoLoader({ open, title, description, className, inline = false
     () => true,
     () => false
   );
-  const videoSource = mounted && open ? resolveRuntimePikoVideoSource() : null;
+  const reducedMotion = useSyncExternalStore(
+    subscribeMotionPreference,
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    () => true
+  );
+  const videoSource = mounted && open && !reducedMotion ? resolveRuntimePikoVideoSource() : null;
   const [videoFailedSource, setVideoFailedSource] = useState<string | null>(null);
   const videoFailed = Boolean(videoSource && videoFailedSource === videoSource.src);
   const loaderRef = useRef<HTMLDivElement | null>(null);
@@ -54,7 +65,7 @@ export function PikoLoader({ open, title, description, className, inline = false
   });
 
   useEffect(() => {
-    if (!open || inline) {
+    if (!open || inline || reducedMotion) {
       return;
     }
 
@@ -119,7 +130,7 @@ export function PikoLoader({ open, title, description, className, inline = false
         motion.frame = null;
       }
     };
-  }, [open, inline]);
+  }, [open, inline, reducedMotion]);
 
   if (!mounted || !open) {
     return null;
@@ -147,7 +158,7 @@ export function PikoLoader({ open, title, description, className, inline = false
           aria-hidden="true"
         >
           <span className="absolute inset-2 rounded-full border border-cyan-100/25" />
-          <LoaderCircle className="h-8 w-8 text-cyan-200 motion-safe:animate-spin" strokeWidth={1.6} />
+          <LoaderCircle className="h-8 w-8 text-primary motion-safe:animate-spin" strokeWidth={1.6} />
         </span>
       )}
     </div>
@@ -159,7 +170,7 @@ export function PikoLoader({ open, title, description, className, inline = false
         {graphic}
         <div className="min-w-0">
           <p className="text-sm font-semibold">{title}</p>
-          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]">{description}</p>
         </div>
       </div>
     );

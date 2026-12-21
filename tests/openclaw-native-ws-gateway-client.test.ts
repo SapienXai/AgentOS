@@ -5695,3 +5695,40 @@ test("an unsupported observer after stream admission cannot replay an accepted t
   assert.equal(sentFrames.filter(frame => frame.method === "chat.send").length, 1);
   assert.deepEqual(fallback.calls, []);
 });
+
+test("native chat reports only scoped tool starts and results, including pre-admission events", async () => {
+  const fallback = new FallbackGatewayClient();
+  const sessionKey = "agent:agent-1:canonical";
+  const activity: unknown[] = [];
+  let sub: { emitMessage: (frame: Record<string, unknown>) => void } | undefined;
+  const { transport } = createFakeGatewayTransport((socket, frame) => {
+    queueMicrotask(() => {
+      if (frame.method === "sessions.messages.subscribe") sub = socket;
+      if (frame.method === "chat.send") {
+        const emit = (data: object, identity = {}) => sub?.emitMessage({
+          type: "event", event: "agent", payload: { sessionKey, runId: "r", stream: "tool", data, ...identity }
+        });
+        emit({ phase: "start", name: "other" }, { runId: "other" });
+        emit({ phase: "start", name: "wrong" }, { sessionKey: "other" });
+        emit({ phase: "start", name: "hidden", hideFromChannelProgress: true });
+        emit({ phase: "start", name: "web_search", args: { secret: "private" } });
+        emit({ phase: "update", name: "web_search", partialResult: "private" });
+        emit({ phase: "result", name: "web_search", isError: false, result: "private" });
+        emit({ phase: "result", name: "read", isError: true, error: "private" });
+        sub?.emitMessage({ type: "event", event: "chat", payload: { sessionKey, runId: "r", state: "final" } });
+      }
+      const responses: Record<string, unknown> = {
+        connect: { protocol: 4, features: { methods: ["sessions.messages.subscribe", "chat.send"], events: ["agent", "chat"] } },
+        "chat.send": { runId: "r", status: "started" }
+      };
+      socket.emitMessage({ type: "res", id: frame.id, ok: true, payload: responses[frame.method] ?? { ok: true } });
+    });
+  });
+  const client = new NativeWsOpenClawGatewayClient({ fallback, transport, url: "ws://127.0.0.1:18789", timeoutMs: 250 });
+  await client.streamAgentTurn({ agentId: "agent-1", sessionKey, message: "hello", timeoutSeconds: 1 }, {
+    onToolStart(name) { activity.push(["start", name]); },
+    onToolEnd(name, failed) { activity.push(["end", name, failed]); }
+  }, { allowCliFallback: false });
+  assert.deepEqual(activity, [["start", "web_search"], ["end", "web_search", false], ["end", "read", true]]);
+  assert.deepEqual(fallback.calls, []);
+});

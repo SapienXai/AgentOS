@@ -128,3 +128,122 @@ test("a settled turn can restore its final while another POST is still queued", 
   await expect(page.getByText("Question B", { exact: true })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Stop reply" })).toBeVisible();
 });
+
+test("one pinned Piko shows active tool and elapsed time across reload, then retires on completion", async ({ page }) => {
+  await new ChannelAcceptanceFixture().install(page);
+  const { agentId } = CHANNEL_FIXTURE_IDS;
+  const startedAt = Date.now() - 75_000;
+  let running = true;
+  let reads = 0;
+  await page.route(`**/api/agents/${agentId}/chat**`, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("watch")) return route.fulfill({ contentType: "text/event-stream", body: "retry: 30000\n\n" });
+    if (params.has("conversations")) return route.fulfill({ json: { conversations: [] } });
+    reads++;
+    return route.fulfill({ json: { sessionId: "s", messages: [],
+      pendingInputs: running ? { total: 1, items: [{ id: "q", runId: "next", state: "queued", text: "Later" }] } : null,
+      execution: running ? { state: "running", runIds: ["current"], startedAt,
+        recentActivity: ["Web search completed", "Using browser…"] } : { state: "idle", runIds: [] }
+    } });
+  });
+  await page.goto(`/chat?employee=${agentId}`);
+  const panel = page.getByRole("region", { name: "Reply progress" });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator("video source[src*='pikoLoader']")).toHaveCount(1);
+  await expect(panel.getByText("Using browser…")).toBeVisible();
+  await expect(panel.getByRole("timer")).toHaveText(/^1:[1-5]\d$/);
+  const time = await panel.getByRole("timer").innerText();
+  const before = reads;
+  await expect(panel.getByRole("timer")).not.toHaveText(time);
+  expect(reads).toBeLessThanOrEqual(before + 1);
+  await panel.getByText("Recent activity").click();
+  await expect(panel.getByText("Web search completed")).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  await expect(panel.getByText("Using browser…")).toBeVisible();
+  await expect(panel.locator("video")).toHaveCount(0);
+  await expect(panel.getByRole("timer")).toHaveText(/^1:[1-5]\d$/);
+  running = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(panel).toHaveCount(0);
+});
+
+test("an already open run receives tool updates without a new POST, polling, or leakage from a different run", async ({ page }) => {
+  await new ChannelAcceptanceFixture().install(page);
+  const { agentId } = CHANNEL_FIXTURE_IDS;
+  const traffic = [];
+  await page.addInitScript(() => {
+    const Native = window.EventSource;
+    window.EventSource = class extends Native {
+      constructor(url, options) {
+        super(url, options);
+        if (String(url).includes("/chat?watch=1")) window.chatEvents = this;
+      }
+    };
+  });
+  await page.route(`**/api/agents/${agentId}/chat**`, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("watch")) return route.fulfill({ contentType: "text/event-stream", body: "retry: 30000\n\n" });
+    if (params.has("conversations")) return route.fulfill({ json: { conversations: [] } });
+    traffic.push(route.request().method());
+    return route.fulfill({ json: { sessionId: "s", execution: { state: "running", runIds: ["active"] }, messages: [] } });
+  });
+  await page.goto(`/chat?employee=${agentId}`);
+  const panel = page.getByRole("region", { name: "Reply progress" });
+  await expect(panel).toBeVisible();
+  await page.evaluate(() => {
+    for (const [runId, message] of [["active", "Using browser…"], ["other", "Wrong run"]]) {
+      window.chatEvents.dispatchEvent(new MessageEvent("activity", { data: JSON.stringify({ runId, message }) }));
+    }
+  });
+  await expect(panel.getByText("Using browser…")).toBeVisible();
+  await expect(panel.getByText("Wrong run")).toHaveCount(0);
+  expect(traffic.every(method => method === "GET")).toBe(true);
+});
+
+test("delegated work remains visible after the parent finishes and recovers without sending", async ({ page }) => {
+  await new ChannelAcceptanceFixture().install(page);
+  const { agentId } = CHANNEL_FIXTURE_IDS;
+  await page.setViewportSize({ width: 360, height: 720 });
+  let phase = "running";
+  const methods = [];
+  await page.route(`**/api/agents/${agentId}/chat**`, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("watch")) return route.fulfill({ contentType: "text/event-stream", body: "retry: 30000\n\n" });
+    if (params.has("conversations")) return route.fulfill({ json: { conversations: [] } });
+    methods.push(route.request().method());
+    if (phase === "denied") return route.fulfill({ status: 403, json: {} });
+    const active = phase === "running";
+    return route.fulfill({ json: { sessionId: "s", messages: [], execution: { state: "idle", runIds: [] },
+      delegation: phase === "missing" ? { active: true, partial: true, items: [] } : {
+        active, partial: false, items: [
+          { id: "a", label: "Review sources", state: active ? "running" : "completed" },
+          { id: "b", label: "Check metrics", state: active ? "queued" : "failed" }
+        ]
+      } } });
+  });
+  await page.goto(`/chat?employee=${agentId}`);
+  const panel = page.getByRole("region", { name: "Delegated work" });
+  await expect(panel.getByText(/1 running/)).toBeVisible();
+  await expect(panel.getByText(/1 queued/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop reply" })).toHaveCount(0);
+  await page.reload();
+  await panel.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("Review sources")).toBeVisible();
+  await expect(panel.getByText("Check metrics")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Send an agent message" })).toBeInViewport();
+  phase = "missing";
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(panel.getByText("Review sources")).toHaveCount(0);
+  await expect(panel.getByText(/unavailable/i)).toBeVisible();
+  phase = "done";
+  await panel.getByRole("button", { name: "Check again" }).click();
+  await expect(panel.getByText(/1 completed/)).toBeVisible();
+  await expect(panel.getByText(/1 failed/)).toBeVisible();
+  await expect(panel.getByText(/1 running/)).toHaveCount(0);
+  phase = "denied";
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(panel).toHaveCount(0);
+  expect(methods.every(method => method === "GET")).toBe(true);
+});

@@ -348,3 +348,30 @@ test("native execution evidence is scoped, minimal and never infers idle from mi
   assert.deepEqual(snapshot({ hasActiveRun: false, status: "failed" }), { state: "failed", runIds: [] });
   assert.deepEqual(snapshot({ hasActiveRun: false, abortedLastRun: true }), { state: "cancelled", runIds: [] });
 });
+
+test("live activity restores only the active run's verified start and public tool milestones", () => {
+  const startedAt = Date.now() - 98_000;
+  const sessionInfo = { hasActiveRun: true, activeRunIds: ["active"], lastRunId: "active", startedAt, status: "running" };
+  const history = {
+    sessionKey: "chat", sessionInfo,
+    messages: ["active", "earlier"].map(runId => ({ __openclaw: { runId, id: runId + "-message" } })),
+    activity: [
+      { messageId: "active-message", items: [
+        { kind: "tool", name: "web_search", phase: "end", status: "completed", title: "secret query" },
+        { kind: "tool", name: "read", phase: "end", status: "failed", meta: { path: "private path" } },
+        { kind: "tool", name: "browser", phase: "start", status: "running", args: "private args" },
+        { kind: "reasoning", name: "private", phase: "start" }
+      ] },
+      { messageId: "earlier-message", items: [{ kind: "tool", name: "stale", phase: "start" }] }
+    ]
+  };
+  assert.deepEqual(readChatExecution(history, "chat"), {
+    state: "running", runIds: ["active"], startedAt,
+    recentActivity: ["Web search completed", "Read failed", "Using browser…"]
+  });
+  for (const change of [{ lastRunId: "other" }, { endedAt: Date.now() }, { startedAt: Date.now() + 60000 }]) {
+    assert.equal(readChatExecution({ ...history, sessionInfo: { ...sessionInfo, ...change } }, "chat").startedAt, undefined);
+  }
+  assert.deepEqual(readChatExecution({ ...history, sessionInfo: { ...sessionInfo, activeRunIds: [], hasActiveRun: false } }, "chat"),
+    { state: "idle", runIds: [] });
+});

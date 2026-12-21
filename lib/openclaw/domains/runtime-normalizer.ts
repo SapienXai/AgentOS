@@ -114,20 +114,33 @@ export function mapSessionCatalogEntryToRuntime(
   };
 }
 
-function resolveDelegatedSessionStatus(session: SessionsPayload["sessions"][number]): RuntimeRecord["status"] | null {
-  if (session.subagentRunState === "paused") return "idle";
-  if (session.subagentRunState === "interrupted") return "stalled";
+// Preserve native distinctions for chat before projecting into the coarser workforce states.
+export function delegatedSessionState(session: SessionsPayload["sessions"][number]) {
+  if (session.subagentRunState === "paused") return "paused";
+  if (session.subagentRunState === "interrupted") return "interrupted";
+  if (session.status === "queued") return "queued";
   if (session.hasActiveSubagentRun === true || session.subagentRunState === "active") return "running";
-
   switch (session.status) {
-    case "queued": return "queued";
     case "running": return "running";
     case "done": return "completed";
+    case "failed": return "failed";
+    case "interrupted": return "interrupted";
+    case "timeout":
+    case "timed_out": return "timed out";
+    case "killed": return "cancelled";
+    default: return "unknown";
+  }
+}
+
+function resolveDelegatedSessionStatus(session: SessionsPayload["sessions"][number]): RuntimeRecord["status"] | null {
+  const state = delegatedSessionState(session);
+  switch (state) {
+    case "paused": return "idle";
     case "failed":
     case "interrupted":
-    case "timed_out": return "stalled";
-    case "killed": return "cancelled";
-    default: return null;
+    case "timed out": return "stalled";
+    case "unknown": return null;
+    default: return state;
   }
 }
 
@@ -179,7 +192,7 @@ function extractAgentIdFromSessionKey(key: string | undefined) {
   return match?.[1];
 }
 
-function prettifyAgentName(agentId: string | undefined) {
+export function prettifyAgentName(agentId: string | undefined) {
   if (!agentId) {
     return "OpenClaw";
   }

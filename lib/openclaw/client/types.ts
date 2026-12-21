@@ -163,6 +163,7 @@ export interface OpenClawStreamCallbacks {
   onSession?: (session: OpenClawTurnSession) => void;
   onAdmission?: (runId: string) => void;
   onToolStart?: (name: string) => void;
+  onToolEnd?: (name: string, failed: boolean) => void;
 }
 
 export type OpenClawTurnSession = {
@@ -1083,6 +1084,7 @@ export interface OpenClawListSessionsInput {
 }
 
 export type OpenClawSessionsPayload = {
+  hasMore?: boolean;
   sessions: Array<Record<string, unknown> & {
     archived?: boolean;
     agentId?: string;

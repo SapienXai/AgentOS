@@ -4,6 +4,7 @@ import { z } from "zod";
 import { clearMissionControlCaches, getMissionControlSnapshot, updateAgent } from "@/lib/agentos/control-plane";
 import {
   chatHistoryPartId,
+  formatChatToolActivity,
   emptyAgentChatResponseMessage,
   extractAgentChatEmptyResponseDiagnosticText,
   extractAssistantTextFromAgentChatStreamLine,
@@ -14,6 +15,8 @@ import {
   resolveAgentChatRuntimeFailureMessage,
   sanitizeAgentChatVisibleText
 } from "@/lib/openclaw/agent-chat-response";
+import { isChatChildChange, readChatDelegation } from "@/lib/openclaw/domains/agent-chat-delegation";
+import { chatQueueCommand, readChatQueue } from "@/lib/openclaw/domains/agent-chat-queue";
 import { extractDirectAgentRenameName } from "@/lib/openclaw/chat-actions";
 import { directChatAttachmentBytes, directChatAttachmentCount, directChatAttachmentTypes } from "@/lib/openclaw/chat-attachments";
 import { getOpenClawAdapter } from "@/lib/openclaw/adapter/openclaw-adapter";
@@ -34,6 +37,7 @@ import { isOpenAiAuthFailure } from "@/lib/openclaw/model-auth-errors";
 import { resolveOpenClawRuntimeFailureMessage } from "@/lib/openclaw/runtime-compatibility";
 import { resolveOpenClawModelReadinessIssue } from "@/lib/openclaw/readiness";
 import type { StatusPayload } from "@/lib/openclaw/client/types";
+import { normalizeGatewayToolEvent } from "@/lib/openclaw/client/native-ws-gateway-mappers";
 import { classifyNativeMutationError } from "@/lib/openclaw/client/native-ws-gateway-errors";
 import { redactErrorMessage, redactSecretText, redactSecrets } from "@/lib/security/redaction";
 import { requireAgentOsOpenClawPreflight } from "@/lib/security/agentos-openclaw-request";
@@ -45,23 +49,9 @@ export const dynamic = "force-dynamic";
 
 const conversationSchema = z.string().uuid().transform((value) => value.toLowerCase()).optional();
 const nativeIdSchema = z.string().trim().min(1).max(240);
-const queueItemSchema = z.object({
-  id: nativeIdSchema,
-  runId: nativeIdSchema.optional(),
-  message: z.unknown(),
-  state: z.enum(["queued", "cancelled", "interrupted"]),
-  steerNow: z.object({
-    status: z.enum(["available", "blocked"]),
-    tools: z.array(z.string())
-  }).optional()
-});
-const queueSchema = z.object({
-  items: z.array(queueItemSchema).max(20),
-  total: z.number().int().nonnegative()
-});
 const stopSchema = z.object({
   conversationId: conversationSchema,
-  runId: nativeIdSchema
+  runId: z.string().trim().min(1).max(256)
 }).strict();
 const archiveSchema = z.object({
   action: z.literal("set-archived"),
@@ -70,12 +60,12 @@ const archiveSchema = z.object({
   archived: z.boolean()
 }).strict();
 const queueActionSchema = z.discriminatedUnion("action", [
-  stopSchema.extend({ action: z.literal("steer"), sessionId: nativeIdSchema }),
+  stopSchema.extend({ action: z.enum(["steer", "retry-steer", "remove"]), sessionId: nativeIdSchema }),
   z.object({
     action: z.literal("dismiss"),
     conversationId: conversationSchema,
     sessionId: nativeIdSchema,
-    inputId: nativeIdSchema
+    inputId: z.string().trim().min(1).max(256)
   }).strict()
 ]);
 
@@ -186,15 +176,17 @@ export async function GET(
     const catalog = url.searchParams.get("conversations") === "1";
     const watch = url.searchParams.get("watch") === "1";
     const queueOnly = url.searchParams.get("queue") === "1";
-    const authorization = await requireAgentOsOpenClawPreflight(request, {
-      operation: "agent.chat.read",
-      method: catalog ? "sessions.list" : watch ? "sessions.messages.subscribe" : "chat.history",
-      targetKind: "agent-session",
-      targetId: agentId,
-      securityClass: "read",
-      requireNativeIdentity: true,
-      productPermission: "agents.chat"
-    });
+    const authorizeRead = (method: "sessions.list" | "sessions.messages.subscribe" | "chat.history") =>
+      requireAgentOsOpenClawPreflight(request, {
+        operation: "agent.chat.read",
+        method,
+        targetKind: "agent-session",
+        targetId: agentId,
+        securityClass: "read",
+        requireNativeIdentity: true,
+        productPermission: "agents.chat"
+      });
+    const authorization = await authorizeRead(catalog ? "sessions.list" : watch ? "sessions.messages.subscribe" : "chat.history");
     if ("response" in authorization) {
       if (watch && authorization.response.status === 503) {
         return new Response("retry: 5000\n\n", {
@@ -241,15 +233,17 @@ export async function GET(
     );
     const sessionId = typeof history.sessionId === "string" ? history.sessionId : null;
     const execution = readChatExecution(history, sessionKey);
-    const queuePage = queueSchema.safeParse(history.pendingInputs);
-    const pendingInputs = queuePage.success ? {
-      total: queuePage.data.total,
-      items: queuePage.data.items.map(({ message, ...entry }) => ({
-        ...entry,
-        text: extractAgentChatMessagesFromSessionHistory({ messages: [message] })[0]?.text ?? ""
-      }))
-    } : null;
-    if (queueOnly) return NextResponse.json(redactSecrets({ sessionId, pendingInputs, execution }), { headers });
+    const pendingInputs = readChatQueue(history.pendingInputs);
+    const delegation = cursor.data || url.searchParams.has("deliverable") ? undefined : await readChatDelegation(history, sessionKey, async input => {
+      const access = await authorizeRead("sessions.list");
+      if ("response" in access || access.actor.actorId !== permission.actor.actorId) {
+        throw new Error("Delegated work is unavailable.");
+      }
+      return getOpenClawAdapter().listSessions(input, {
+        timeoutMs: 3_000, signal: request.signal, allowCliFallback: false
+      });
+    });
+    if (queueOnly) return NextResponse.json(redactSecrets({ sessionId, pendingInputs, execution, delegation }), { headers });
     const messages: RehydratedAgentChatMessage[] = extractAgentChatMessagesFromSessionHistory(history)
       .map((message, index) => ({
         id: chatHistoryPartId(`openclaw-history:${sessionId ?? sessionKey}:${message.messageSeq ?? message.id}`, message),
@@ -302,6 +296,7 @@ export async function GET(
       sessionId,
       pendingInputs,
       execution,
+      delegation,
       before: typeof history.olderCursor === "string" ? history.olderCursor : null,
       source: "openclaw-session",
       messages
@@ -518,8 +513,10 @@ export async function POST(
               void send({ type: "admitted", runId });
             },
             onToolStart: (name) => {
-              const tool = name.trim().replace(/[_-]+/g, " ").slice(0, 80);
-              void send({ type: "status", message: tool ? `Agent is using ${tool}…` : "Agent is using a tool…" });
+              void send({ type: "status", message: formatChatToolActivity(name, "running") });
+            },
+            onToolEnd: (name, failed) => {
+              void send({ type: "status", message: formatChatToolActivity(name, failed ? "failed" : "completed") });
             }
           },
           {
@@ -674,12 +671,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ agent
     if (!agent) return NextResponse.json({ error: "Agent could not be found." }, { status: 404 });
     const sessionKey = buildDirectAgentChatSessionKey(agent, permission.actor.actorId, input.conversationId);
     const action = "action" in input ? input.action : "stop";
-    const method = action === "steer" ? "chat.steerNow" : action === "dismiss" ? "chat.pendingInputs.dismiss" :
-      action === "set-archived" ? "sessions.patch" : "sessions.abort";
-    const params = !("action" in input) ? { key: sessionKey, runId: input.runId } : input.action === "steer"
-      ? { sessionKey, sessionId: input.sessionId, runId: input.runId }
-      : input.action === "dismiss" ? { sessionKey, sessionId: input.sessionId, inputIds: [input.inputId] }
-        : { key: sessionKey, expectedSessionId: input.sessionId, archived: input.archived, expectedArchived: !input.archived };
+    const { method, params } = !("action" in input)
+      ? { method: "sessions.abort", params: { key: sessionKey, runId: input.runId } }
+      : input.action === "set-archived"
+        ? { method: "sessions.patch", params: { key: sessionKey, expectedSessionId: input.sessionId, archived: input.archived, expectedArchived: !input.archived } }
+        : chatQueueCommand(sessionKey, input);
     const authorization = await requireAgentOsOpenClawPreflight(request, {
       operation: `agent.chat.${action}`,
       method,
@@ -703,7 +699,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ agent
         if (result.ok !== true) throw new Error("OpenClaw did not confirm the archive change.");
         return NextResponse.json({ archived: input.archived }, { headers });
       }
-      return NextResponse.json(redactSecrets({ status: result.status, dismissedIds: result.dismissedIds }), { headers });
+      if (input.action === "remove") {
+        if (typeof result.aborted !== "boolean") throw new Error("OpenClaw did not confirm removal.");
+        return NextResponse.json({ aborted: result.aborted }, { headers });
+      }
+      return NextResponse.json(redactSecrets({
+        status: result.status, reason: result.reason, dismissedIds: result.dismissedIds
+      }), { headers });
     }
     const result = await adapter.abortAgentTurn({ sessionKey, agentId, runId: input.runId }, options);
     return NextResponse.json({ aborted: result.status === "aborted" }, { headers });
@@ -742,8 +744,9 @@ function streamAgentChatInvalidations(request: Request, sessionKey: string, acto
       let subscription: { close: () => void } | undefined;
       let closed = false;
       let checkingPermission = false;
+      let pendingActivity: { runId: string; message: string } | undefined;
       flush = () => {
-        if (closed || !pendingInvalidation || checkingPermission || (controller.desiredSize ?? 0) <= 0) return;
+        if (closed || (!pendingInvalidation && !pendingActivity) || checkingPermission || (controller.desiredSize ?? 0) <= 0) return;
         checkingPermission = true;
         void requireAgentOsProductPermission(request, "agents.chat").then((permission) => {
           if (closed) return;
@@ -751,8 +754,13 @@ function streamAgentChatInvalidations(request: Request, sessionKey: string, acto
             close?.();
             return;
           }
-          pendingInvalidation = false;
-          controller.enqueue(encoder.encode("event: history\ndata: {}\n\n"));
+          if (pendingActivity) {
+            controller.enqueue(encoder.encode(`event: activity\ndata: ${JSON.stringify(redactSecrets(pendingActivity))}\n\n`));
+            pendingActivity = undefined;
+          } else {
+            pendingInvalidation = false;
+            controller.enqueue(encoder.encode("event: history\ndata: {}\n\n"));
+          }
         }).catch(() => close?.()).finally(() => {
           checkingPermission = false;
           flush?.();
@@ -781,7 +789,17 @@ function streamAgentChatInvalidations(request: Request, sessionKey: string, acto
           { includeSessions: false, sessionKeys: [sessionKey] },
           {
             onEvent: ({ event, payload }) => {
-              if (!isRecord(payload) || (payload.sessionKey !== sessionKey && payload.key !== sessionKey)) return;
+              if (!isRecord(payload)) return;
+              if (isChatChildChange(event, payload, sessionKey)) return invalidate();
+              if (payload.sessionKey !== sessionKey && payload.key !== sessionKey) return;
+              if (event === "agent" && payload.sessionKey === sessionKey && typeof payload.runId === "string") {
+                const tool = normalizeGatewayToolEvent(payload);
+                if (tool) {
+                  pendingActivity = { runId: payload.runId, message: formatChatToolActivity(tool.name, tool.phase) };
+                  flush?.();
+                  return;
+                }
+              }
               // The POST carries tokens. Re-read native history on lifecycle changes, not every token.
               if (event === "session.message" || event === "sessions.changed" ||
                 (event === "chat" && payload.state !== "delta") ||

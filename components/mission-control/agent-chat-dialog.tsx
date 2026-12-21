@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { ArrowLeft, Bot } from "lucide-react";
 
+import { ChatFocusButton } from "@/components/mission-control/agent-chat-view";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { AgentRecord } from "@/lib/agentos/contracts";
 import { formatAgentDisplayName } from "@/lib/openclaw/presenters";
@@ -25,6 +26,10 @@ export function AgentChatDialog({
     height: null,
     offsetTop: 0
   });
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const focusButton = useRef<HTMLButtonElement>(null);
+  const focused = Boolean(focusedId && focusedId === agent?.id);
+  if (focusedId && (!open || !focused)) setFocusedId(null);
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
@@ -103,8 +108,15 @@ export function AgentChatDialog({
           closeLabel={`Close chat with ${displayName}`}
           closeClassName="hidden right-4 top-4 h-8 w-8 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:flex"
           style={dialogStyle}
+          data-chat-full={focused || undefined}
+          onEscapeKeyDown={event => {
+            if (!focused || event.isComposing || !window.matchMedia("(min-width: 768px)").matches) return;
+            event.preventDefault();
+            setFocusedId(null);
+            focusButton.current?.focus({ preventScroll: true });
+          }}
           className={cn(
-            "agent-chat-sheet fixed left-1/2 top-auto bottom-0 z-50 flex h-[94dvh] max-h-[96dvh] w-full max-w-none -translate-x-1/2 translate-y-0 flex-col gap-0 overflow-hidden rounded-t-[24px] border border-border bg-background p-0 text-foreground shadow-[0_24px_72px_rgba(0,0,0,0.24)]",
+            "agent-chat-sheet fixed left-1/2 top-auto bottom-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full max-w-none -translate-x-1/2 translate-y-0 flex-col gap-0 overflow-hidden rounded-none border border-border bg-background p-0 text-foreground shadow-[0_24px_72px_rgba(0,0,0,0.24)]",
             "md:top-1/2 md:bottom-auto md:h-[min(84dvh,820px)] md:max-h-[calc(100dvh-48px)] md:w-[min(92vw,860px)] md:-translate-y-1/2 md:rounded-[22px]",
             isDragging && "agent-chat-sheet--dragging"
           )}
@@ -135,13 +147,17 @@ export function AgentChatDialog({
                   <Bot className="h-4 w-4" aria-hidden="true" />
                 )}
               </div>
-              <div className="min-w-0 flex-1 md:pr-10">
+              <div className="min-w-0 flex-1">
                 <DialogTitle className="truncate font-display text-base font-semibold tracking-tight md:text-lg">
                   {displayName}
                 </DialogTitle>
                 <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
                   {statusLabel || agent.currentAction?.trim() || agent.status}
                 </DialogDescription>
+              </div>
+              <div className="mr-9 hidden md:block">
+                <ChatFocusButton buttonRef={focusButton} focused={focused}
+                  toggle={() => setFocusedId(focused ? null : agent.id)} />
               </div>
             </div>
           </DialogHeader>

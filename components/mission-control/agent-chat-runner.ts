@@ -35,6 +35,7 @@ type AgentChatStreamEvent =
     };
 
 type ActiveAgentChatRun = {
+  queueMode: "followup" | "steer";
   userMessageId: string;
   assistantMessageId: string;
   runId: string | null;
@@ -51,7 +52,7 @@ export type AgentChatRunSnapshot = {
 export type SendAgentChatMessageOptions = {
   agentId: string;
   conversationId?: string;
-  queueMode?: "steer";
+  queueMode?: "followup" | "steer";
   attachments?: DirectChatAttachment[];
   text: string;
   onRefresh?: () => Promise<void>;
@@ -81,7 +82,7 @@ export function observeAgentChatStop(chatKey: string, runId: string, request: ()
 export function sendAgentChatMessage({
   agentId,
   conversationId,
-  queueMode,
+  queueMode = "followup",
   attachments,
   text,
   onRefresh,
@@ -120,6 +121,7 @@ export function sendAgentChatMessage({
   };
 
   const run: ActiveAgentChatRun = {
+    queueMode,
     userMessageId,
     assistantMessageId,
     runId: null,
@@ -169,7 +171,7 @@ async function runAgentChatTurn({
   chatKey: string;
   payload: {
     conversationId?: string;
-    queueMode?: "steer";
+    queueMode?: "followup" | "steer";
     attachments?: DirectChatAttachment[];
     message: string;
     rawMessage: string;

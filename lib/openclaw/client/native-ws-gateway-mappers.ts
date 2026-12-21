@@ -240,6 +240,17 @@ export function buildNativeSessionCreateParams(input: OpenClawAgentTurnInput, se
   };
 }
 
+// Only expose public tool milestones. Never project inputs, outputs or reasoning.
+export function normalizeGatewayToolEvent(payload: Record<string, unknown>) {
+  const data = payload.data;
+  if (payload.stream !== "tool" || !isObjectRecord(data) || data.hideFromChannelProgress === true ||
+    typeof data.name !== "string" || (data.phase !== "start" && data.phase !== "result")) return null;
+  return {
+    name: data.name,
+    phase: data.phase === "start" ? "running" as const : data.isError === true ? "failed" as const : "completed" as const
+  };
+}
+
 export function normalizeGatewayTurnEvent(
   frame: GatewayEventFrame,
   sessionKey: string,

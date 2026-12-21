@@ -8,7 +8,7 @@ test("overlapping sends keep distinct submission IDs and retire only their own r
   const agentId = "queue-fixture";
   const encoder = new TextEncoder();
   const requests: Array<{
-    payload: { idempotencyKey: string; message: string };
+    payload: { idempotencyKey: string; message: string; queueMode?: string };
     controller: ReadableStreamDefaultController<Uint8Array>;
   }> = [];
 
@@ -42,6 +42,7 @@ test("overlapping sends keep distinct submission IDs and retire only their own r
   requests[1].controller.enqueue(encoder.encode('{"type":"settled"}\n'));
   requests[1].controller.close();
   await second;
+  assert.deepEqual(requests.map(({ payload }) => payload.queueMode), ["followup", "followup"]);
   assert.equal(getAgentChatRunSnapshot(agentId).isRunning, false);
   assert.deepEqual(readAgentChatMessages(agentId).map(({ text, status }) => ({ text, status })), [
     { text: "First", status: "sent" },

@@ -276,3 +276,10 @@ test("source documents do not require a second file unless an output was request
   assert.equal(missionRequestsFileArtifact("Read MEMORY.md and export a PDF."), true);
   assert.equal(missionRequestsFileArtifact("Summarize the file input.csv and save output.md."), true);
 });
+
+test("delegated parallel sessions preserve OpenClaw timeout and queued states", () => {
+  const child = { key: "agent:worker:subagent:one", spawnedBy: "agent:manager:chat:me" };
+  const status = (fields: object) => mapSessionCatalogEntryToRuntime({ ...child, ...fields }, [], []).status;
+  assert.equal(status({ status: "timeout" }), "stalled");
+  assert.equal(status({ status: "queued", hasActiveSubagentRun: true, subagentRunState: "active" }), "queued");
+});

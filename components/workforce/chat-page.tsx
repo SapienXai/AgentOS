@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, FileText, MessageCircle, Search } from "lucide-react";
 
+import { useChatView } from "@/components/mission-control/agent-chat-view";
 import { AgentChatDrawer } from "@/components/mission-control/agent-chat-drawer";
 import { OperationsShell, type OperationsShellContext } from "@/components/operations/operations-shell";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
   const heading = useRef<HTMLHeadingElement>(null);
   const roster = snapshot.agents;
   const employee = requested ? roster.find(agent => agent.id === requested) ?? null : null;
+  const { ref: chatPanelRef, full: chatFull, control: chatControl } = useChatView<HTMLElement>(employee?.id ?? null, "(max-width: 767px)");
   const [checkedEmployee, setCheckedEmployee] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const missingRoster = requested && rootSnapshot.agents.length === 0 ? requested : null;
@@ -113,13 +115,13 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
           {roster.length ? "No employees match your search." : "Add an employee in Team to start a conversation."}
         </p> : null}
       </section>
-      <section aria-label={conversationTitle} className={cn("flex min-h-0 min-w-0 flex-col bg-background", !employee && "hidden md:flex")}>
+      <section ref={chatPanelRef} data-chat-full={chatFull || undefined} aria-label={conversationTitle} className={cn("flex min-h-0 min-w-0 flex-col bg-background", !employee && "hidden md:flex")}>
         {employee ? (
           <>
             <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border px-3 sm:px-5">
               <Button variant="ghost" size="icon" aria-label="Back to employees" className="size-11 md:hidden" onClick={() => selectEmployee(null)}><ArrowLeft className="size-4" /></Button>
               <EmployeeAvatar agent={employee} name={conversationTitle} className="size-9 rounded-lg" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <h2 ref={heading} tabIndex={-1} className="truncate text-base font-semibold outline-none">{conversationTitle}</h2>
                 <Link href={`/agents/${encodeURIComponent(employee.id)}`} className="text-xs font-medium text-muted-foreground hover:underline">{employee.workerProfile?.employment.role || "Employee"} · Profile</Link>
               </div>
@@ -127,6 +129,7 @@ function ChatPageContent({ snapshot, rootSnapshot, activeWorkspaceId, refresh, r
                 <Link href={`/agents/${encodeURIComponent(employee.id)}?tab=knowledge`} className="hover:underline">Knowledge</Link>
                 <Link href={`/agents/${encodeURIComponent(employee.id)}?tab=capabilities`} className="hover:underline">Abilities</Link>
               </div>
+              {chatControl}
             </header>
             {latestResult?.dispatchId ? (
               <Link href={`/missions/${encodeURIComponent(latestResult.dispatchId)}#deliverable`}

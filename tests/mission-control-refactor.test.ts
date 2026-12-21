@@ -1471,7 +1471,7 @@ test("agent chat uses a focused responsive sheet, safe composer, and readable ma
   const chatSource = readFileSync(path.join(rootDir, "components/workforce/chat-page.tsx"), "utf8");
   assert.match(detailSource, /\/chat\?employee=/);
   assert.match(chatSource, /<AgentChatDrawer agent=\{employee\}/);
-  assert.match(shellSource, /agent-chat-sheet fixed[\s\S]*h-\[94dvh\]/);
+  assert.match(shellSource, /agent-chat-sheet fixed[\s\S]*h-\[100dvh\]/);
   assert.match(shellSource, /md:w-\[min\(92vw,860px\)\]/);
   assert.match(shellSource, /window\.visualViewport/);
   assert.match(shellSource, /onPointerUp=\{finishDrag\}/);
@@ -1485,21 +1485,23 @@ test("agent chat uses a focused responsive sheet, safe composer, and readable ma
   assert.match(markdownSource, /remarkPlugins=\{messagePlugins\}/);
   assert.match(markdownSource, /skipHtml/);
   assert.match(globalStyles, /max-width: 767px[\s\S]*agent-chat-sheet/);
-  assert.match(globalStyles, /prefers-reduced-motion: reduce[\s\S]*agent-chat-activity-dot/);
+  assert.match(globalStyles, /prefers-reduced-motion: reduce[\s\S]*agent-chat-sheet/);
 });
 
 test("agent chat exposes real OpenClaw activity as a subdued live feed", () => {
   const drawerSource = readFileSync(path.join(rootDir, "components/mission-control/agent-chat-drawer.tsx"), "utf8");
   const runnerSource = readFileSync(path.join(rootDir, "components/mission-control/agent-chat-runner.ts"), "utf8");
   const routeSource = readFileSync(path.join(rootDir, "app/api/agents/[agentId]/chat/route.ts"), "utf8");
-  const globalStyles = readFileSync(path.join(rootDir, "app/globals.css"), "utf8");
+  const pikoSource = readFileSync(path.join(rootDir, "components/ui/piko-loader.tsx"), "utf8");
 
-  assert.match(drawerSource, /role="status"[\s\S]*aria-live="polite"/);
-  assert.match(drawerSource, /currentActivity/);
+  assert.match(pikoSource, /role="status"/);
+  assert.match(pikoSource, /prefers-reduced-motion: reduce/);
+  assert.match(drawerSource, /<PikoLoader inline open/);
+  assert.match(drawerSource, /description=\{currentActivity\}/);
+  assert.match(drawerSource, /aria-label="Recent activity"/);
+  assert.match(drawerSource, /role="timer"/);
   assert.match(drawerSource, /previousActivity/);
-  assert.match(drawerSource, /agent-chat-activity-label/);
-  assert.match(drawerSource, /<details[\s\S]*Recent activity/);
-  assert.match(drawerSource, /statusHistory=\{activeRun\.statusHistory\}/);
+  assert.match(routeSource, /onToolEnd: \(name, failed\)/);
   assert.match(drawerSource, /<AgentChatMessageContent text=\{entry\.text\}/);
   assert.doesNotMatch(drawerSource, /rounded-\[14px\] border px-3 py-2\.5/);
   assert.doesNotMatch(drawerSource, /Show details|Reading your message|Live activity/);
@@ -1509,9 +1511,6 @@ test("agent chat exposes real OpenClaw activity as a subdued live feed", () => {
   assert.match(routeSource, /onAdmission: \(runId\)/);
   assert.match(routeSource, /await send\(\{ type: "cancelled" \}\)/);
   assert.match(runnerSource, /if \(!finalResponse && !settled\)/);
-  assert.match(globalStyles, /@keyframes agent-chat-activity-dot/);
-  assert.match(globalStyles, /\.agent-chat-activity-label \{[\s\S]*color: hsl\(var\(--muted-foreground\)\)/);
-  assert.match(globalStyles, /prefers-reduced-motion: reduce[\s\S]*agent-chat-activity-dot/);
 });
 
 test("agent chat gives OpenClaw ownership of message history and context", () => {

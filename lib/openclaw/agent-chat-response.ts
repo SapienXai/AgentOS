@@ -92,7 +92,36 @@ export function chatHistoryPartId(base: string, part: Pick<AgentChatHistoryMessa
 export type ChatExecution = {
   state: "running" | "idle" | "unknown" | "failed" | "cancelled";
   runIds: string[];
+  startedAt?: number;
+  recentActivity?: string[];
 };
+
+export function formatChatToolActivity(name: string, phase: "running" | "completed" | "failed" | "blocked" | "skipped") {
+  // Tool titles, arguments, output and command metadata may contain private data.
+  const label = /^[a-z][a-z0-9_.:-]{0,79}$/i.test(name) ? name.replace(/[_-]+/g, " ") : "tool";
+  if (phase === "running") return `Using ${label === "tool" ? "a tool" : label}…`;
+  return `${label.charAt(0).toUpperCase() + label.slice(1)} ${phase}`;
+}
+
+function readRunActivity(history: Record<string, unknown>, runId: string) {
+  const ids = new Set(readRecordArray(history.messages).flatMap(message => {
+    const meta = message.__openclaw;
+    return isRecord(meta) && meta.runId === runId && isNativeId(meta.id) ? [meta.id] : [];
+  }));
+  const lines: string[] = [];
+  for (const group of readRecordArray(history.activity)) {
+    if (!isNativeId(group.messageId) || !ids.has(group.messageId)) continue;
+    for (const item of readRecordArray(group.items)) {
+      if (item.kind !== "tool" || item.hideFromChannelProgress === true || typeof item.name !== "string") continue;
+      const status = item.status;
+      if (status === "running" || status === "completed" || status === "failed" || status === "blocked" || status === "skipped") {
+        const line = formatChatToolActivity(item.name, status);
+        if (lines.at(-1) !== line) lines.push(line);
+      }
+    }
+  }
+  return lines.slice(-5);
+}
 
 function isNativeId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 240 && !/\s/.test(value);
@@ -107,7 +136,18 @@ export function readChatExecution(history: unknown, sessionKey: string): ChatExe
     (info.sessionId && history.sessionId && info.sessionId !== history.sessionId)) return unknown;
   const runIds = Array.isArray(info.activeRunIds) ? [...new Set(info.activeRunIds.filter(isNativeId))] : [];
   if (info.hasActiveRun === false && runIds.length) return unknown;
-  if (info.hasActiveRun === true || runIds.length) return { state: "running", runIds };
+  if (info.hasActiveRun === true || runIds.length) {
+    const execution: ChatExecution = { state: "running", runIds };
+    if (runIds.length === 1) {
+      // Session timestamps can still refer to a previous turn during handoff.
+      if (info.lastRunId === runIds[0] && info.endedAt == null &&
+        typeof info.startedAt === "number" && Number.isSafeInteger(info.startedAt) &&
+        info.startedAt > 0 && info.startedAt <= Date.now()) execution.startedAt = info.startedAt;
+      const activity = readRunActivity(history, runIds[0]);
+      if (activity.length) execution.recentActivity = activity;
+    }
+    return execution;
+  }
   if (info.hasActiveRun !== false) return unknown;
   if (info.abortedLastRun === true || info.status === "cancelled") return { state: "cancelled", runIds };
   if (info.status === "failed" || info.status === "error") return { state: "failed", runIds };

@@ -35,11 +35,13 @@ import { workspaceTaskCardFiltersStorageKey } from "@/components/mission-control
 import { CreateAgentDialog } from "@/components/mission-control/create-agent-dialog";
 import { ContextEngineDialog } from "@/components/mission-control/context-engine-dialog";
 import { GatewayBindRecovery, useGatewayBindRecovery } from "@/components/mission-control/gateway-bind-recovery";
+import { ChatWidthButton, useChatView } from "@/components/mission-control/agent-chat-view";
 import { InspectorPanel } from "@/components/mission-control/inspector-panel";
 import {
   clampInspectorWidth,
   inspectorCompactWidth,
   inspectorDetailWidth,
+  inspectorMaximumWidth,
   isInspectorDetailWidth
 } from "@/components/mission-control/inspector-resize";
 import { MissionControlShellDialogs } from "@/components/mission-control/mission-control-shell.dialogs";
@@ -636,6 +638,7 @@ export function MissionControlShell({
   });
   const activeChatAgentId =
     isInspectorOpen && activeInspectorTab === "chat" ? selectedNodeId : null;
+  const { ref: chatPanelRef, full: chatFull, control: chatControl, focused: chatFocused } = useChatView<HTMLDivElement>(activeChatAgentId, "(max-width: 1023px)");
   const taskSummary = useTaskSummary(snapshot, activeWorkspaceId, attentionRefreshGeneration);
   const taskCount = taskSummary?.needsYou || undefined;
   const uiSnapshot = useMemo(() => {
@@ -5130,10 +5133,12 @@ export function MissionControlShell({
                 )
               : "translate-y-full w-full lg:w-[52px] lg:translate-y-0 lg:transition-[width] lg:duration-300"
           )}
+          ref={chatPanelRef}
+          data-chat-full={chatFull || undefined}
           style={{ "--inspector-width": `${inspectorWidth}px` } as CSSProperties}
           inert={!isInspectorOpen && isCompactViewport}
         >
-          {isInspectorOpen ? (
+          {isInspectorOpen && !chatFull ? (
             <button
               type="button"
               role="separator"
@@ -5192,6 +5197,15 @@ export function MissionControlShell({
             onBackFromChat={handleBackFromInspectorChat}
             onAbortTask={requestTaskAbort}
             onReviewTask={openTaskReview}
+            chatControls={(
+              <div className="hidden items-center lg:flex">
+                {!chatFocused && (
+                  <ChatWidthButton expanded={isInspectorDetailExpanded}
+                    toggle={() => updateInspectorWidth(isInspectorDetailExpanded ? inspectorCompactWidth : inspectorMaximumWidth)} />
+                )}
+                {chatControl}
+              </div>
+            )}
             detailExpanded={isInspectorDetailExpanded}
             onExpandDetail={() => setInspectorWidth((current) => Math.max(current, inspectorDetailWidth))}
           />

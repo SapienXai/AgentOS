@@ -54,6 +54,7 @@ import {
   buildSessionReferenceParams,
   buildSessionSteerParams,
   hasArtifactListScope,
+  normalizeGatewayToolEvent,
   normalizeGatewayTurnEvent,
   resolveAgentTurnWaitMs,
   shouldIgnoreNativeAgentWaitError,
@@ -2466,9 +2467,10 @@ export class NativeWsOpenClawGatewayClient implements OpenClawGatewayClient {
         const payload = frame.payload;
         if (!dispatchedRunId || !isObjectRecord(payload) ||
           payload.runId !== dispatchedRunId || payload.sessionKey !== session.sessionKey) return;
-        if (frame.event === "agent" && payload.stream === "tool" && isObjectRecord(payload.data) &&
-          payload.data.phase === "start" && typeof payload.data.name === "string") {
-          callbacks.onToolStart?.(payload.data.name);
+        if (frame.event === "agent") {
+          const tool = normalizeGatewayToolEvent(payload);
+          if (tool?.phase === "running") callbacks.onToolStart?.(tool.name);
+          else if (tool) callbacks.onToolEnd?.(tool.name, tool.phase === "failed");
         }
         if (frame.event !== "chat") return;
       }

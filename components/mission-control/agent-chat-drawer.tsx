@@ -7,9 +7,14 @@ import Link from "next/link";
 import { resolveEmployeeWorkReadiness } from "@/lib/openclaw/readiness";
 import { modelsHref } from "@/lib/openclaw/domains/models-navigation";
 
+import { AgentChatDelegation } from "@/components/mission-control/agent-chat-delegation";
+import type { ChatDelegation } from "@/lib/openclaw/domains/agent-chat-delegation";
+import { AgentChatQueue, ChatDeliveryChoice } from "@/components/mission-control/agent-chat-queue";
+import type { NativeChatQueue } from "@/lib/openclaw/domains/agent-chat-queue";
 import type { ChatExecution } from "@/lib/openclaw/agent-chat-response";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PikoLoader } from "@/components/ui/piko-loader";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/sonner";
 import { reportAgentChatVisibility, requestAgentChatSound } from "@/components/mission-control/agent-chat-sounds";
@@ -63,17 +68,6 @@ function readDirectChatAttachment(file: File): Promise<DirectChatAttachment> {
     reader.readAsDataURL(file);
   });
 }
-
-type NativeChatQueue = {
-  total: number;
-  items: Array<{
-    id: string;
-    runId?: string;
-    text: string;
-    state: "queued" | "cancelled" | "interrupted";
-    steerNow?: { status: "available" | "blocked"; tools: string[] };
-  }>;
-};
 
 function formatChatTime(timestamp: number) {
   if (!Number.isFinite(timestamp)) {
@@ -132,39 +126,74 @@ function shouldShowChatDateSeparator(previousTimestamp: number | undefined, time
   return !isSameCalendarDay(new Date(previousTimestamp), new Date(timestamp));
 }
 
-function AssistantThinkingActivity({
-  statusMessage,
-  statusHistory
-}: {
-  statusMessage: string | null;
-  statusHistory: string[];
-}) {
-  const activityLines = (statusHistory.length > 0 ? statusHistory : statusMessage ? [statusMessage] : []).slice(-5);
-  const recentActivityLines = activityLines.slice(-3);
-  const currentActivity = recentActivityLines.at(-1) || "Waiting for OpenClaw status...";
-  const previousActivity = recentActivityLines.slice(0, -1);
+function ReplyTimer({ startedAt }: { startedAt?: number }) {
+  const [observedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(observedAt);
+  useEffect(() => {
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const tick = () => setNow(Date.now());
+    const sync = () => {
+      clearInterval(interval);
+      if (document.visibilityState !== "visible") return;
+      tick();
+      interval = setInterval(tick, 1000);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
 
+  const seconds = Math.max(0, Math.floor((now - (startedAt ?? observedAt)) / 1000));
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const label = startedAt ? "Elapsed time" : "Time observed in this view";
   return (
-    <div className="mt-3 flex min-w-0 items-start gap-2 text-xs text-muted-foreground">
-      <span role="status" aria-live="polite" aria-atomic="true" className="flex min-w-0 items-center gap-2">
-        <span aria-hidden="true" className="agent-chat-activity-dot h-1.5 w-1.5 shrink-0 rounded-full bg-violet-500" />
-        <span className="agent-chat-activity-label min-w-0 truncate leading-5">{currentActivity}</span>
-      </span>
-      {previousActivity.length > 0 ? (
-        <details className="group relative ml-auto shrink-0 text-[11px] leading-5">
-          <summary className="cursor-pointer list-none rounded px-1 text-muted-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Recent activity
-          </summary>
-          <div className="absolute right-0 top-full z-10 mt-1 w-64 max-w-[calc(100vw-3rem)] rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-lg">
-            {previousActivity.map((line, index) => (
-              <p key={`${line}-${index}`} className="truncate py-1 text-[11px] leading-4 text-muted-foreground">
-                {line}
-              </p>
-            ))}
-          </div>
-        </details>
-      ) : null}
-    </div>
+    <span role="timer" aria-label={label} title={label} className="shrink-0 text-xs tabular-nums text-muted-foreground">
+      {!startedAt && "In view "}
+      {seconds >= 3600 && Math.floor(seconds / 3600) + ":"}
+      {seconds >= 3600 ? pad(Math.floor(seconds / 60) % 60) : Math.floor(seconds / 60)}:{pad(seconds % 60)}
+    </span>
+  );
+}
+
+function ReplyProgress({ run, execution }: {
+  run?: AgentChatRunSnapshot["runs"][number];
+  execution?: ChatExecution;
+}) {
+  const running = execution?.state === "running";
+  const native = execution?.recentActivity ?? [];
+  const [expanded, setExpanded] = useState(false);
+  const local = run?.statusHistory ?? [];
+  const lines = local.length > 2 || !native.length ? local : native;
+  const currentActivity = lines.at(-1) ?? "Awaiting update.";
+  const previousActivity = lines.slice(0, -1);
+  return (
+    <section aria-label="Reply progress" className="mb-2 rounded-xl border border-border bg-muted/30 px-2">
+      <div className="flex items-center justify-between gap-2">
+        <PikoLoader inline open
+          title={running ? "Working…" : run?.runId ? "Waiting for OpenClaw…" : "Sending…"}
+          description={currentActivity}
+          className="min-w-0 gap-2 border-0 bg-transparent p-0 py-1.5 [&>div:first-child]:size-10" />
+        <div className="flex shrink-0 flex-col items-end">
+          <ReplyTimer startedAt={execution?.startedAt} />
+          {previousActivity.length > 0 && (
+            <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
+              className="inline-flex min-h-8 items-center gap-1 rounded-md text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label="Recent activity">
+              Recent activity
+              <ChevronUp aria-hidden="true" className={cn("size-3", !expanded && "rotate-180")} />
+            </button>
+          )}
+        </div>
+      </div>
+      {expanded && previousActivity.length > 0 && (
+        <ol className="space-y-1 border-t border-border px-1 py-2 text-xs text-muted-foreground">
+          {previousActivity.map((line, index) => <li key={index} className="[overflow-wrap:anywhere]">{line}</li>)}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -285,6 +314,7 @@ export function AgentChatDrawer({
     chatKey: string;
     sessionId: string | null;
     execution?: ChatExecution;
+    delegation?: ChatDelegation;
     pendingInputs: NativeChatQueue | null;
     before: string | null;
   }>();
@@ -299,7 +329,7 @@ export function AgentChatDrawer({
   const olderCursor = olderPage ? olderPage.before : queue?.before;
   const pageLoad = useRef<AbortController | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [queueAction, setQueueAction] = useState<{ chatKey: string; inputId: string }>();
+  const [steerTarget, setSteerTarget] = useState<string>();
   const refreshConversation = useRef<() => void>(() => {});
   const revealingReplies = useRef(new Set<string>());
   const handleReplyRevealChange = useCallback((id: string, revealing: boolean) => {
@@ -312,7 +342,6 @@ export function AgentChatDrawer({
   }, []);
   const chatAccessDenied = chatAccessDeniedFor === chatKey;
   const [isNearBottom, setIsNearBottom] = useState(true);
-  const [hasUnreadBelow, setHasUnreadBelow] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -356,7 +385,6 @@ export function AgentChatDrawer({
     list.scrollTo({ top: list.scrollHeight, behavior });
     isNearBottomRef.current = true;
     setIsNearBottom(true);
-    setHasUnreadBelow(false);
   };
 
   const handleTimelineScroll = () => {
@@ -365,13 +393,9 @@ export function AgentChatDrawer({
       return;
     }
 
-    const nextIsNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+    const nextIsNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 2;
     isNearBottomRef.current = nextIsNearBottom;
     setIsNearBottom(nextIsNearBottom);
-
-    if (nextIsNearBottom) {
-      setHasUnreadBelow(false);
-    }
   };
 
   const applyQuickPrompt = (text: string) => {
@@ -410,7 +434,6 @@ export function AgentChatDrawer({
     syncAgentChatState();
     isNearBottomRef.current = true;
     setIsNearBottom(true);
-    setHasUnreadBelow(false);
 
     const handleChatStateChange = (event: Event) => {
       const detail = (event as CustomEvent<{ agentId?: string }>).detail;
@@ -488,6 +511,7 @@ export function AgentChatDrawer({
           messages?: AgentChatMessage[];
           sessionId?: string | null;
           execution?: ChatExecution;
+          delegation?: ChatDelegation;
           pendingInputs?: NativeChatQueue | null;
           before?: string | null;
         } | null;
@@ -500,13 +524,14 @@ export function AgentChatDrawer({
         }
         failures = 0;
         // A quiet run can outlive both its HTTP observer and a dropped terminal SSE event.
-        if (payload.execution?.state === "running" || payload.pendingInputs?.items.some(item => item.state === "queued")) {
+        if (payload.execution?.state === "running" || payload.delegation?.active || payload.pendingInputs?.items.some(item => item.state === "queued")) {
           checkAgain(30_000);
         }
         setQueueSnapshot((current) => ({
           chatKey,
           sessionId: payload.sessionId ?? null,
           execution: payload.execution,
+          delegation: payload.delegation,
           pendingInputs: payload.pendingInputs ?? null,
           before: queueOnly && current?.chatKey === chatKey && current.sessionId === payload.sessionId
             ? current.before : payload.before ?? null
@@ -559,6 +584,23 @@ export function AgentChatDrawer({
       }, 150);
     };
     const events = new EventSource(`${endpoint}?${params}`);
+    // On reload the original POST is gone. The same subscription still carries
+    // scoped activity, without a history RPC for every tool event.
+    events.addEventListener("activity", (event) => {
+      if (controller.signal.aborted || document.visibilityState !== "visible") return;
+      let update: { runId: string; message: string };
+      try { update = JSON.parse(event.data); } catch { return; }
+      if (typeof update?.message !== "string" || typeof update.runId !== "string" ||
+          getAgentChatRunSnapshot(chatKey).runs.some(run => run.runId === update.runId)) return;
+      setQueueSnapshot(current => {
+        const execution = current?.execution;
+        if (!current || current.chatKey !== chatKey || execution?.state !== "running" ||
+            execution.runIds.length !== 1 || execution.runIds[0] !== update.runId) return current;
+        const recent = execution.recentActivity ?? [];
+        if (recent.at(-1) === update.message) return current;
+        return { ...current, execution: { ...execution, recentActivity: [...recent, update.message].slice(-5) } };
+      });
+    });
     events.addEventListener("history", scheduleSync);
     events.addEventListener("open", scheduleSync);
     refreshConversation.current = scheduleSync;
@@ -617,7 +659,7 @@ export function AgentChatDrawer({
     textarea.style.height = "auto";
     const nextHeight = Math.min(Math.max(textarea.scrollHeight, 52), 160);
     textarea.style.height = `${nextHeight}px`;
-    textarea.style.overflowY = textarea.scrollHeight > 160 ? "auto" : "hidden";
+    textarea.style.overflowY = "auto";
   }, [draft, isVisible]);
 
   useEffect(() => {
@@ -653,14 +695,7 @@ export function AgentChatDrawer({
       return;
     }
 
-    if (isNearBottomRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
-      return;
-    }
-
-    if (messages.length > 0 || inboxItems.length > 0) {
-      setHasUnreadBelow(true);
-    }
+    if (isNearBottomRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [agent.id, inboxItems.length, isVisible, messages]);
 
   const canSend = !chatAccessDenied && !archived && preparingFilesFor !== chatKey && Boolean(draft.trim());
@@ -671,7 +706,17 @@ export function AgentChatDrawer({
   const localActive = runSnapshot.runs.filter(run => run.runId && !queuedIds.has(run.runId));
   const stopRunId = activeIds.length === 1 ? activeIds[0] :
     !activeIds.length && localActive.length === 1 ? localActive[0].runId : null;
-  const working = nativeRunning || runSnapshot.isRunning || Boolean(queue?.pendingInputs?.items.some(item => item.state === "queued"));
+  const progressRun = nativeRunning
+    ? localActive.find(run => run.runId && activeIds.includes(run.runId))
+    : runSnapshot.runs.find(run => !run.runId || !queuedIds.has(run.runId));
+  const working = nativeRunning || runSnapshot.isRunning || queue?.delegation?.active || Boolean(queue?.pendingInputs?.items.some(item => item.state === "queued"));
+
+  // A choice is scoped to one turn. Never carry steering to another conversation or run.
+  const deliveryTarget = isVisible && !archived && !chatAccessDenied && historyUnavailableFor !== chatKey &&
+    (nativeRunning || localActive.length > 0)
+    ? JSON.stringify([chatKey, queue?.sessionId, stopRunId]) : undefined;
+  if (steerTarget && steerTarget !== deliveryTarget) setSteerTarget(undefined);
+  const steering = Boolean(steerTarget && steerTarget === deliveryTarget);
 
   const displayedMessages = useMemo(() => {
     if (chatAccessDenied) return [];
@@ -680,7 +725,7 @@ export function AgentChatDrawer({
     return [...olderPage.messages.filter(({ id }) => !currentIds.has(id)), ...messages];
   }, [chatAccessDenied, messages, olderPage]);
   const lastMessage = displayedMessages.at(-1);
-  const hasConversation = working || Boolean(lastMessage) || inboxItems.length > 0;
+  const hasConversation = working || Boolean(queue?.delegation) || Boolean(lastMessage) || inboxItems.length > 0;
   const outcome = queue?.execution?.state;
   const needsConfirmation = !working && lastMessage?.status === "sent" &&
     (lastMessage.phase === "commentary" || (lastMessage.role === "user" && !lastMessage.localAction));
@@ -747,36 +792,8 @@ export function AgentChatDrawer({
     }
   };
 
-  const updateQueue = async (item: NativeChatQueue["items"][number], action: "steer" | "dismiss") => {
-    const resultInput = action === "steer" ? { runId: item.runId } : { inputId: item.id };
-    if (!queue?.sessionId || queueAction?.chatKey === chatKey || (action === "steer" && !item.runId)) return;
-    const operation = { chatKey, inputId: item.id };
-    setQueueAction(operation);
-    try {
-      const response = await fetch(endpoint, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, conversationId, sessionId: queue.sessionId, ...resultInput })
-      });
-      const result = await response.json().catch(() => null) as
-        { status?: string; dismissedIds?: string[]; error?: string } | null;
-      if (!response.ok) throw new Error(result?.error || "OpenClaw could not update the queue.");
-      if (action === "dismiss") {
-        toast.info(result?.dismissedIds?.includes(item.id) ? "Input dismissed." : "This input is no longer pending.");
-      } else {
-        toast.info(result?.status === "interrupted" ? "OpenClaw interrupted the delaying tools." :
-          result?.status === "blocked" ? "The running tools cannot be interrupted." :
-            "This input no longer has tools that OpenClaw can interrupt.");
-      }
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "OpenClaw could not update the queue.");
-    } finally {
-      refreshConversation.current();
-      setQueueAction((current) => current === operation ? undefined : current);
-    }
-  };
-
-  const send = async (queueMode?: "steer") => {
+  const send = async () => {
+    const queueMode = steering ? "steer" : "followup";
     const text = draft.trim();
     if (chatAccessDenied || archived || !text || preparingFiles.current.has(chatKey) ||
         (submittedDraft.current?.chatKey === chatKey && submittedDraft.current.text === text)) return;
@@ -797,6 +814,7 @@ export function AgentChatDrawer({
       setDraftFiles((current) => ({ ...current, [chatKey]: [] }));
     }
 
+    setSteerTarget(undefined);
     requestAgentChatSound("send");
     setDraft("");
     submittedDraft.current = { chatKey, text };
@@ -994,13 +1012,16 @@ export function AgentChatDrawer({
         <WorkspaceManagerApprovals key={chatKey} agentId={agent.id} conversationId={conversationId}
           active={working} onRefresh={onRefresh} />
       ) : null}
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-16 flex-1">
         <div
+          role="region"
+          aria-label="Conversation messages"
+          tabIndex={0}
           ref={listRef}
           onScroll={handleTimelineScroll}
           className="h-full min-h-0 overflow-y-auto overscroll-contain"
         >
-          <div ref={timelineRef} className="mx-auto flex w-full max-w-2xl flex-col gap-7 px-5 py-6 sm:px-8 sm:py-7">
+          <div ref={timelineRef} className="mx-auto flex w-full max-w-2xl flex-col gap-7 px-5 py-6 sm:px-8 sm:py-7 [@media(max-height:640px)]:py-2">
             {!chatAccessDenied && olderCursor ? (
               <Button type="button" size="sm" variant="ghost" className="self-center" disabled={loadingOlder} onClick={() => void loadOlder()}>
                 {loadingOlder ? "Loading older messages…" : "Load older messages"}
@@ -1024,8 +1045,7 @@ export function AgentChatDrawer({
               const userRun = isUser ? runSnapshot.runs.find(run => run.userMessageId === entry.id) : undefined;
               const isPendingUser = Boolean(userRun && !userRun.runId);
               const isQueued = Boolean(entry.runId && queuedIds.has(entry.runId));
-              const queuedReply = Boolean(activeRun?.runId && queuedIds.has(activeRun.runId));
-              if (queuedReply && !entry.text) return null;
+              if (activeRun && !entry.text) return null;
               const progressiveReply = isVisible && entry.role === "assistant" && entry.submissionId &&
                 entry.id === `${entry.submissionId}:reply` && entry.status !== "error" && !entry.localAction;
               const errorMessage = entry.errorMessage?.trim();
@@ -1086,16 +1106,10 @@ export function AgentChatDrawer({
                         </time>
                       ) : null}
 
-                      {activeRun ? (
-                        <AssistantThinkingActivity
-                          statusMessage={activeRun.statusMessage}
-                          statusHistory={activeRun.statusHistory}
-                        />
-                      ) : null}
-
                       {isUser && (userRun || isQueued) ? (
                         <p className="mt-1.5 text-xs text-muted-foreground">
-                          {isQueued ? "Queued" : isPendingUser ? "Sending…" : "Accepted"}
+                          {isQueued ? "Queued" : isPendingUser ? "Sending…" :
+                            userRun?.queueMode === "steer" ? "Steering requested" : "Accepted"}
                         </p>
                       ) : null}
 
@@ -1155,7 +1169,7 @@ export function AgentChatDrawer({
           </div>
         </div>
 
-        {hasUnreadBelow && !isNearBottom ? (
+        {!isNearBottom ? (
           <button
             type="button"
             aria-label="Scroll to the latest message"
@@ -1170,73 +1184,58 @@ export function AgentChatDrawer({
 
       <div
         className={cn(
-          "shrink-0 border-t border-border/70 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6",
+          "flex min-h-0 max-h-[82%] flex-col border-t border-border/70 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6",
           surface === "transparent" ? "bg-transparent" : "bg-background/95 backdrop-blur-sm"
         )}
       >
-        <div className="relative mx-auto w-full max-w-2xl">
-          {setup ? (
-            <div id={setupPanelId} hidden={setupMinimized} className="mb-2 rounded-xl border border-violet-500/30 bg-violet-500/5 px-3 py-2.5 pr-14">
-              <p className="text-sm font-semibold">{setup.topic.title}</p>
-              <p className="text-xs leading-relaxed text-muted-foreground">{setup.topic.description}. Send a message to get the next step.</p>
-              {setupResource || (draft && draft !== setup.topic.starter) ? (
-                <div className="mt-1 flex flex-wrap items-center gap-1">
-                  {setupResource ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={setupResource.open}>{setupResource.label}</Button> : null}
-                  {draft && draft !== setup.topic.starter ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={() => { setDraft(setup.topic.starter); textareaRef.current?.focus(); }}>Use suggested message</Button> : null}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-          {!chatAccessDenied && historyUnavailableFor !== chatKey && needsConfirmation && (
-            <div role="status" className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-              {outcome === "failed" ? "OpenClaw reported a failed run." :
-                outcome === "cancelled" ? "Reply stopped." : "Final reply not confirmed."}
-              <button type="button" className="min-h-10 underline" onClick={() => refreshConversation.current()}>Check again</button>
-            </div>
-          )}
-          {!chatAccessDenied && nativeRunning && (
-            <div role="status" aria-live="polite" className="mb-2 flex items-center gap-2 text-sm">
-              <span aria-hidden="true" className="agent-chat-activity-dot size-2 rounded-full bg-violet-500" />
-              Working…
-            </div>
-          )}
-          {!chatAccessDenied && queue?.pendingInputs && queue.pendingInputs.total > 0 ? (
-            <details className="mb-2 rounded-lg border border-border px-3 py-2 text-sm">
-              <summary className="cursor-pointer font-medium">
-                Pending inputs ({queue.pendingInputs.total})
-              </summary>
-              <ul className="mt-2 max-h-44 space-y-2 overflow-y-auto">
-                {queue.pendingInputs.items.map((item) => (
-                  <li key={item.id} className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      {item.text ? <p className="truncate" title={item.text}>{item.text}</p> : null}
-                      <p className="text-xs capitalize text-muted-foreground">
-                        {item.state}{item.steerNow?.status === "blocked" ? " · Running tools cannot be interrupted" : ""}
-                      </p>
-                    </div>
-                    {item.state !== "queued" || (item.steerNow?.status === "available" && item.runId) ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={!queue.sessionId || queueAction?.chatKey === chatKey}
-                        onClick={() => void updateQueue(item, item.state === "queued" ? "steer" : "dismiss")}
-                      >
-                        {item.state === "queued" ? "Steer now" : "Dismiss"}
-                      </Button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
-          {resolveEmployeeWorkReadiness(snapshot, agent.modelId).label === "Connect a model" &&
-            <Link href={modelsHref("all", agent.id)} className="flex min-h-11 items-center px-2 text-sm font-medium text-primary hover:underline">
-              Connect a model before sending a message
-            </Link>}
+        <div className="relative mx-auto flex min-h-0 w-full max-w-2xl flex-col">
+          <div className="min-h-0 overflow-y-auto overscroll-contain">
+            {setup ? (
+              <div id={setupPanelId} hidden={setupMinimized} className="mb-2 rounded-xl border border-violet-500/30 bg-violet-500/5 px-3 py-2.5 pr-14">
+                <p className="text-sm font-semibold">{setup.topic.title}</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{setup.topic.description}. Send a message to get the next step.</p>
+                {setupResource || (draft && draft !== setup.topic.starter) ? (
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {setupResource ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={setupResource.open}>{setupResource.label}</Button> : null}
+                    {draft && draft !== setup.topic.starter ? <Button type="button" variant="ghost" size="sm" className="min-h-10 px-2" onClick={() => { setDraft(setup.topic.starter); textareaRef.current?.focus(); }}>Use suggested message</Button> : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {!chatAccessDenied && historyUnavailableFor !== chatKey && needsConfirmation && (
+              <div role="status" className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+                {outcome === "failed" ? "OpenClaw reported a failed run." :
+                  outcome === "cancelled" ? "Reply stopped." : "Final reply not confirmed."}
+                <button type="button" className="min-h-10 underline" onClick={() => refreshConversation.current()}>Check again</button>
+              </div>
+            )}
+            {isVisible && !chatAccessDenied && historyUnavailableFor !== chatKey && (nativeRunning || progressRun) && (
+              <ReplyProgress key={JSON.stringify(["reply", chatKey, progressRun?.userMessageId ?? activeIds])}
+                execution={queue?.execution} run={progressRun} />
+            )}
+            {isVisible && !chatAccessDenied && historyUnavailableFor !== chatKey && queue?.delegation && (
+              <AgentChatDelegation key={JSON.stringify(["work", chatKey, queue.sessionId])}
+                work={queue.delegation} refresh={() => refreshConversation.current()} />
+            )}
+            {!chatAccessDenied && queue?.pendingInputs && queue.pendingInputs.total > 0 ? (
+              <AgentChatQueue
+                key={JSON.stringify([chatKey, queue.sessionId])} queue={queue.pendingInputs} compact={Boolean(queue.delegation)}
+                endpoint={endpoint} sessionId={queue.sessionId} chatKey={chatKey}
+                conversationId={conversationId} refresh={() => refreshConversation.current()}
+              />
+            ) : null}
+            {deliveryTarget && (
+              <ChatDeliveryChoice id={composerId} steering={steering}
+                onChange={selected => setSteerTarget(selected ? deliveryTarget : undefined)} />
+            )}
+            {resolveEmployeeWorkReadiness(snapshot, agent.modelId).label === "Connect a model" &&
+              <Link href={modelsHref("all", agent.id)} className="flex min-h-11 items-center px-2 text-sm font-medium text-primary hover:underline">
+                Connect a model before sending a message
+              </Link>}
+          </div>
           <form
             aria-label="Send an agent message"
-            className="agent-chat-composer flex items-end gap-1 rounded-[20px] border bg-card px-1.5 shadow-sm"
+            className="agent-chat-composer flex shrink-0 items-end gap-1 rounded-[20px] border bg-card px-1.5 shadow-sm"
             onSubmit={(event) => {
               event.preventDefault();
               void send();
@@ -1273,7 +1272,8 @@ export function AgentChatDrawer({
             <Textarea
               id={composerId}
               name="message"
-              disabled={chatAccessDenied || archived}
+              disabled={chatAccessDenied || archived || preparingFilesFor === chatKey}
+              aria-describedby={deliveryTarget ? composerId + "-hint" : undefined}
               ref={textareaRef}
               rows={1}
               value={draft}
@@ -1314,6 +1314,8 @@ export function AgentChatDrawer({
               <Button
                 type="submit"
                 aria-label="Send message"
+                aria-describedby={deliveryTarget ? composerId + "-hint" : undefined}
+                title={steering ? "Steer current reply" : deliveryTarget ? "Send follow-up" : "Send message"}
                 disabled={!canSend}
                 className="h-11 w-11 rounded-full p-0 shadow-none"
               >
@@ -1322,7 +1324,7 @@ export function AgentChatDrawer({
             </div>
           </form>
           {files.length ? (
-            <ul className="mt-2 flex flex-wrap gap-2" aria-label="Attachments to send">
+            <ul className="mt-2 flex max-h-24 flex-wrap gap-2 overflow-y-auto" aria-label="Attachments to send">
               {files.map((file, index) => (
                 <li key={`${file.name}:${file.lastModified}:${index}`} className="flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-border pl-2 text-xs">
                   <span className="truncate" title={file.name}>{file.name}</span>
@@ -1334,11 +1336,6 @@ export function AgentChatDrawer({
                 </li>
               ))}
             </ul>
-          ) : null}
-          {working ? (
-            <Button type="button" size="sm" variant="ghost" disabled={!canSend} onClick={() => void send("steer")}>
-              Send as steering input
-            </Button>
           ) : null}
         </div>
       </div>
