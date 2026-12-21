@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-20T20:32:00.921Z",
+  "generatedAt": "2026-12-21T09:57:51.533Z",
   "provenance": {
     "repository": "SapienXai/AgentOS",
-    "agentosHead": "d78ac2a46e6c758033f2f692304c49440548f7ef",
-    "certifiedCodeHead": "d78ac2a46e6c758033f2f692304c49440548f7ef",
-    "branch": "main",
+    "agentosHead": "9fe1325f4b552d20e3f708789ed532dbcb28cb03",
+    "certifiedCodeHead": "9fe1325f4b552d20e3f708789ed532dbcb28cb03",
+    "branch": "",
     "workingTreeClean": true,
     "repositoryDirtyFilesCount": 0,
-    "gitDescribe": "archive/branches/2026-12-07/codex/reuse-gateway-snapshot-inventory-96-gd78ac2a4",
+    "gitDescribe": "archive/branches/2026-12-07/codex/reuse-gateway-snapshot-inventory-101-g9fe1325f",
     "openClaw": {
       "version": "2026.12.7",
       "sourceCommit": "717efdcffbbea0a66b5c6113889e1d0562550e3c",
@@ -126,8 +126,8 @@
       "talk-session-close-disposition",
       "update-run-consent-identity-v1"
     ],
-    "connectionId": "7e3dce73-3252-48b4-a3fa-081ddb298b72",
-    "deviceId": "c6ce8b7a216704093397455c6612b1bcf6a15278163e44999eb93c736cfa0a54"
+    "connectionId": "e5292206-ff18-4213-8764-339f6d055fbd",
+    "deviceId": "235faf991394ff726b28c1a4a4353a664e7100f6116bd17ebbe656c55272a3ff"
   },
   "auth": {
     "defaultSharedStateMode": "managed-write",
@@ -554,41 +554,6 @@
       "reason": "No disposable channel account was provisioned; no real channel credentials or login were touched."
     },
     {
-      "surface": "chat",
-      "operation": "run turn",
-      "method": "chat.send",
-      "status": "SKIPPED",
-      "reason": "No external model/provider credentials are supplied to this isolated certification runtime; transport/protocol certification is recorded separately."
-    },
-    {
-      "surface": "chat",
-      "operation": "stream turn",
-      "method": "chat.send",
-      "status": "SKIPPED",
-      "reason": "No external model/provider credentials are supplied to this isolated certification runtime; transport/protocol certification is recorded separately."
-    },
-    {
-      "surface": "chat",
-      "operation": "abort",
-      "method": "chat.send",
-      "status": "SKIPPED",
-      "reason": "No external model/provider credentials are supplied to this isolated certification runtime; transport/protocol certification is recorded separately."
-    },
-    {
-      "surface": "chat",
-      "operation": "steer",
-      "method": "chat.send",
-      "status": "SKIPPED",
-      "reason": "No external model/provider credentials are supplied to this isolated certification runtime; transport/protocol certification is recorded separately."
-    },
-    {
-      "surface": "chat",
-      "operation": "inject",
-      "method": "chat.send",
-      "status": "SKIPPED",
-      "reason": "No external model/provider credentials are supplied to this isolated certification runtime; transport/protocol certification is recorded separately."
-    },
-    {
       "surface": "approvals",
       "operation": "reduced-scope authorization denial",
       "method": "operator.write",
@@ -601,6 +566,85 @@
       "method": null,
       "status": "PASS",
       "reason": "Explicit credentials remain supported by the official transport; no credential values are recorded in evidence."
+    },
+    {
+      "surface": "chat",
+      "operation": "browser reload",
+      "method": "chat.history",
+      "status": "PASS",
+      "reason": "Chromium restored both turns after reload with exactly two submissions and two loopback completions."
+    },
+    {
+      "surface": "chat",
+      "operation": "run turn",
+      "method": "chat.send",
+      "status": "PASS",
+      "reason": "The official client persisted one loopback provider reply.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "stream turn",
+      "method": "chat.send",
+      "status": "PASS",
+      "reason": "AgentOS received a partial assistant delta before the persisted answer.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "inject",
+      "method": "chat.inject",
+      "status": "PASS",
+      "reason": "One native transcript note with no additional inference.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "queue withdrawal",
+      "method": "chat.abort",
+      "status": "PASS",
+      "reason": "Removing the exact follow-up left the initial turn active.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "abort",
+      "method": "sessions.abort",
+      "status": "PASS",
+      "reason": "The targeted native run stopped before its delayed reply.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "steer",
+      "method": "chat.send",
+      "status": "PASS",
+      "reason": "The Gateway received a steering input during an active turn and applied the update once.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "reconnect replay",
+      "method": "chat.history",
+      "status": "PASS",
+      "reason": "A second client recovered the queue and both replies. Replay preserved two inferences and one copy of each message.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "delegated work",
+      "method": "sessions.list",
+      "status": "PASS",
+      "reason": "The parent projection exposed a running child and its terminal outcome.",
+      "fallbackTotal": 0
+    },
+    {
+      "surface": "chat",
+      "operation": "local model streaming and cancellation",
+      "method": "sessions.abort",
+      "status": "PASS",
+      "reason": "Local Ollama delivered 2 distinct updates and persisted a reply. A second turn stopped during streaming.",
+      "fallbackTotal": 0
     },
     {
       "surface": "factory",
@@ -670,8 +714,8 @@
     }
   ],
   "observations": {
-    "firstConnectionId": "7e3dce73-3252-48b4-a3fa-081ddb298b72",
-    "reconnectConnectionId": "3e79a7ba-38c0-4e8e-b867-bb9326fdbfd8",
+    "firstConnectionId": "e5292206-ff18-4213-8764-339f6d055fbd",
+    "reconnectConnectionId": "efddb8f9-0826-46c6-8c15-fe83274d9186",
     "deviceIdStableAcrossRestart": true,
     "eventBridgeStarted": true,
     "eventBridgeReconnected": true,
@@ -686,10 +730,10 @@
     "disposableRootRemoved": true
   },
   "summary": {
-    "total": 71,
-    "passed": 46,
+    "total": 76,
+    "passed": 56,
     "failed": 0,
-    "skipped": 24,
+    "skipped": 19,
     "expectedDenials": 1,
     "notApplicable": 0
   },
